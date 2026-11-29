@@ -112,7 +112,7 @@ fun AppSegmentedRow(
 ) {
     Row(
         modifier = modifier
-            .width(IntrinsicSize.Min)
+            .width(IntrinsicSize.Max)
             .height(36.dp)
             .clip(CircleShape)
             .background(AppTheme.colors.fill)
@@ -144,6 +144,7 @@ fun RowScope.AppSegment(
             .semantics { this.selected = selected }
             .clickable(interactionSource = null, indication = null, enabled = enabled, role = Role.Tab, onClick = onClick)
             .enabledAlpha(enabled)
+            .defaultMinSize(minWidth = 44.dp)
             .padding(horizontal = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
