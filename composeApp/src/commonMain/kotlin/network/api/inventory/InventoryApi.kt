@@ -1,6 +1,7 @@
 package io.github.vrcmteam.vrcm.network.api.inventory
 
 import io.github.vrcmteam.vrcm.network.api.inventory.data.InventoryData
+import io.github.vrcmteam.vrcm.network.api.inventory.data.InventoryItemData
 import io.github.vrcmteam.vrcm.network.api.inventory.data.InventoryTemplateData
 import io.github.vrcmteam.vrcm.network.api.inventory.data.RewardRedemptionRequestData
 import io.github.vrcmteam.vrcm.network.api.inventory.data.RewardRedemptionResult
@@ -55,6 +56,14 @@ class InventoryApi(private val client: HttpClient) {
         require(ID_PATTERN.matches(templateId)) { "Invalid inventory template ID" }
 
         return client.get("inventory/template/$templateId").checkSuccess()
+    }
+
+    /** Returns an inventory item held by [userId], used to resolve incoming inventory Boop emojis. */
+    suspend fun getUserInventoryItem(userId: String, inventoryItemId: String): InventoryItemData {
+        require(ID_PATTERN.matches(userId)) { "Invalid user ID" }
+        require(ID_PATTERN.matches(inventoryItemId)) { "Invalid inventory item ID" }
+
+        return client.get("user/$userId/inventory/$inventoryItemId").checkSuccess()
     }
 
     suspend fun redeemReward(code: String): List<RewardRedemptionResult> =

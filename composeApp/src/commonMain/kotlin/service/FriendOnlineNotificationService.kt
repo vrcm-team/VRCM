@@ -6,24 +6,31 @@ import io.github.vrcmteam.vrcm.network.api.attributes.FavoriteType
 import io.github.vrcmteam.vrcm.network.api.attributes.NotificationType
 import io.github.vrcmteam.vrcm.network.api.inventory.InventoryApi
 import io.github.vrcmteam.vrcm.network.api.notification.NotificationApi
+import io.github.vrcmteam.vrcm.network.api.notification.data.BoopImageReference
+import io.github.vrcmteam.vrcm.network.api.notification.data.BoopNotificationMetadata
 import io.github.vrcmteam.vrcm.network.api.notification.data.NotificationData
 import io.github.vrcmteam.vrcm.network.api.notification.data.NotificationDataV2
-import io.github.vrcmteam.vrcm.network.api.notification.data.resolveNotificationBoopImage
-import io.github.vrcmteam.vrcm.network.api.notification.data.resolveNotificationBoopInventoryTemplateIds
+import io.github.vrcmteam.vrcm.network.api.notification.data.extractBoopMetadata
+import io.github.vrcmteam.vrcm.network.api.notification.data.normalizedInventoryTemplateId
 import io.github.vrcmteam.vrcm.network.api.notification.data.resolveNotificationGroupId
 import io.github.vrcmteam.vrcm.network.api.notification.data.toBoopImageReference
 import io.github.vrcmteam.vrcm.network.api.groups.GroupsApi
 import io.github.vrcmteam.vrcm.network.api.users.UsersApi
+import io.github.vrcmteam.vrcm.network.supports.VRCApiException
 import io.github.vrcmteam.vrcm.network.websocket.data.content.NotificationContent
 import io.github.vrcmteam.vrcm.network.websocket.data.content.NotificationV2UpdateContent
 import io.github.vrcmteam.vrcm.network.websocket.data.type.NotificationEvents
 import io.github.vrcmteam.vrcm.presentation.notifications.FriendOnlineNotifier
 import io.github.vrcmteam.vrcm.storage.SettingsDao
 import kotlinx.atomicfu.atomic
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
@@ -53,6 +60,10 @@ class FriendOnlineNotificationService(
     private var favoriteJob: Job? = null
     private val knownNotificationIds = mutableSetOf<String>()
     private val notificationDeliveryTracker = NotificationDeliveryTracker()
+    private val inventoryItemCacheLock = Mutex()
+    private val inventoryItemCache = mutableMapOf<Pair<String, String>, InventoryItemLookup>()
+    private val templateCacheLock = Mutex()
+    private val templateImageCache = mutableMapOf<String, BoopImageReference?>()
 
     // 两条拉取路径各自记录是否已播种：开关可以中途打开，晚开的那一类不能补发历史。
     private var inboxSeeded = false
@@ -72,6 +83,8 @@ class FriendOnlineNotificationService(
                     inboxSeeded = false
                     friendRequestsSeeded = false
                 }
+                inventoryItemCacheLock.withLock { inventoryItemCache.clear() }
+                templateCacheLock.withLock { templateImageCache.clear() }
                 session?.let { account ->
                     favoriteJob = scope.launch {
                         favoriteService.loadFavoriteByGroup(FavoriteType.Friend)
@@ -167,38 +180,13 @@ class FriendOnlineNotificationService(
             }
 
             notification.type.equals(BOOP_TYPE, ignoreCase = true) -> {
-                if (!settingsDao.boopNotificationsEnabled) return
-                val senderAvatar = resolveUserAvatar(notification.senderUserId)
-                val emojiId = notification.resolvedBoopEmojiId()
-                val directBoopImage = resolveNotificationBoopImage(
-                    type = notification.type,
-                    emojiId = emojiId,
-                    emojiVersion = notification.details?.emojiVersion ?: notification.data.emojiVersion,
-                    metadataImageUrl = notification.resolvedBoopMetadataImageUrl(),
-                    topLevelImageUrl = notification.imageUrl,
-                )?.takeUnless { image ->
-                    image.isFromTopLevelImageUrl &&
-                        senderAvatar != null &&
-                        image.matchesAnyAvatarUrl(senderAvatar.knownUrls)
-                }
-                val boopImage = directBoopImage ?: resolveInventoryBoopImage(
-                    resolveNotificationBoopInventoryTemplateIds(
-                        type = notification.type,
-                        notification.details?.inventoryTemplateId,
-                        notification.data.inventoryTemplateId,
-                        notification.details?.templateId,
-                        notification.data.templateId,
-                        notification.details?.inventoryItemId,
-                        notification.data.inventoryItemId,
-                        emojiId,
-                    ),
-                )
-                notifier.notifyBoop(
+                dispatchBoopNotification(
+                    token = token,
                     notificationId = eventId,
                     displayName = notification.senderName(),
-                    emojiId = emojiId,
-                    iconUrl = senderAvatar?.iconUrl,
-                    boopImageUrl = boopImage?.thumbnailUrl,
+                    senderUserId = notification.senderUserId,
+                    metadata = notification.extractBoopMetadata(),
+                    fallbackIconUrl = null,
                 )
             }
 
@@ -310,7 +298,7 @@ class FriendOnlineNotificationService(
                             seedOnly = seeding,
                         )
                         if (shouldDeliver) {
-                            add { dispatchInboxNotification(notification) }
+                            add { dispatchInboxNotification(token, notification) }
                         }
                     }
                 }
@@ -354,7 +342,10 @@ class FriendOnlineNotificationService(
     }
 
     /** 本地弹出提醒不改变服务器上的已读状态。 */
-    private suspend fun dispatchInboxNotification(notification: NotificationData) {
+    private suspend fun dispatchInboxNotification(
+        token: AccountSessionToken,
+        notification: NotificationData,
+    ) {
         val eventId = notification.relatedNotificationsId?.takeIf(String::isNotBlank)
             ?: notification.id
         val sender = notification.data.boopingUserDisplayName?.takeIf(String::isNotBlank)
@@ -363,41 +354,15 @@ class FriendOnlineNotificationService(
             ?: "Unknown"
         when {
             notification.type.equals(BOOP_TYPE, ignoreCase = true) -> {
-                if (!settingsDao.boopNotificationsEnabled) return
-                val senderAvatar = resolveUserAvatar(notification.senderUserId)
-                val emojiId = notification.resolvedBoopEmojiId()
-                val directBoopImage = resolveNotificationBoopImage(
-                    type = notification.type,
-                    emojiId = emojiId,
-                    emojiVersion = notification.details?.emojiVersion ?: notification.data.emojiVersion,
-                    metadataImageUrl = notification.resolvedBoopMetadataImageUrl(),
-                    topLevelImageUrl = notification.imageUrl,
-                )?.takeUnless { image ->
-                    image.isFromTopLevelImageUrl &&
-                        senderAvatar != null &&
-                        image.matchesAnyAvatarUrl(senderAvatar.knownUrls)
-                }
-                val boopImage = directBoopImage ?: resolveInventoryBoopImage(
-                    resolveNotificationBoopInventoryTemplateIds(
-                        type = notification.type,
-                        notification.details?.inventoryTemplateId,
-                        notification.data.inventoryTemplateId,
-                        notification.details?.templateId,
-                        notification.data.templateId,
-                        notification.details?.inventoryItemId,
-                        notification.data.inventoryItemId,
-                        emojiId,
-                    ),
-                )
-                notifier.notifyBoop(
+                dispatchBoopNotification(
+                    token = token,
                     notificationId = eventId,
                     displayName = sender,
-                    emojiId = emojiId,
-                    iconUrl = senderAvatar?.iconUrl
-                        ?: notification.imageUrl
+                    senderUserId = notification.senderUserId,
+                    metadata = notification.extractBoopMetadata(),
+                    fallbackIconUrl = notification.imageUrl
                         ?: notification.details?.imageUrl
                         ?: notification.data.imageUrl,
-                    boopImageUrl = boopImage?.thumbnailUrl,
                 )
             }
 
@@ -433,28 +398,175 @@ class FriendOnlineNotificationService(
         val knownUrls: Set<String>,
     )
 
-    private suspend fun resolveUserAvatar(userId: String?): ResolvedUserAvatar? = userId
-        ?.trim()
-        ?.takeIf(String::isNotEmpty)
-        ?.let { id ->
-            runCatching { usersApi.fetchUser(id) }.getOrNull()?.let { user ->
-                ResolvedUserAvatar(
-                    iconUrl = user.iconUrl,
-                    knownUrls = listOfNotNull(
-                        user.iconUrl,
-                        user.userIcon,
-                        user.profilePicOverride,
-                        user.currentAvatarImageUrl,
-                        user.currentAvatarThumbnailImageUrl,
-                    ).map(String::trim).filter(String::isNotEmpty).toSet(),
-                )
+    private suspend fun resolveUserAvatar(userId: String?): ResolvedUserAvatar? {
+        val id = userId?.trim()?.takeIf(String::isNotEmpty) ?: return null
+        val user = try {
+            usersApi.fetchUser(id)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            null
+        } ?: return null
+        return ResolvedUserAvatar(
+            iconUrl = user.iconUrl,
+            knownUrls = listOfNotNull(
+                user.iconUrl,
+                user.userIcon,
+                user.profilePicOverride,
+                user.currentAvatarImageUrl,
+                user.currentAvatarThumbnailImageUrl,
+            ).map(String::trim).filter(String::isNotEmpty).toSet(),
+        )
+    }
+
+    private suspend fun dispatchBoopNotification(
+        token: AccountSessionToken,
+        notificationId: String,
+        displayName: String,
+        senderUserId: String?,
+        metadata: BoopNotificationMetadata,
+        fallbackIconUrl: String?,
+    ) {
+        if (!settingsDao.boopNotificationsEnabled) return
+        val senderAvatar = resolveUserAvatar(senderUserId)
+        val avatarUrls = senderAvatar?.knownUrls.orEmpty()
+        val directBoopImage = metadata.directImage?.takeUnless { image ->
+            avatarUrls.isNotEmpty() && image.matchesAnyAvatarUrl(avatarUrls)
+        }
+        val (inventoryItemImage, discoveredTemplateIds) = if (directBoopImage != null) {
+            null to emptyList()
+        } else {
+            resolveInventoryItemBoopImage(
+                token = token,
+                senderUserId = senderUserId,
+                inventoryItemIds = metadata.inventoryItemIds,
+                avatarUrls = avatarUrls,
+            )
+        }
+        val boopImage = directBoopImage ?: inventoryItemImage ?: resolveInventoryBoopImage(
+            token = token,
+            templateIds = (metadata.inventoryTemplateIds + discoveredTemplateIds).distinct(),
+            avatarUrls = avatarUrls,
+        )
+        if (!SharedFlowCentre.isCurrentSession(token)) return
+        notifier.notifyBoop(
+            notificationId = notificationId,
+            displayName = displayName,
+            emojiId = metadata.emojiId,
+            iconUrl = senderAvatar?.iconUrl ?: fallbackIconUrl,
+            boopImageUrl = boopImage?.notificationPictureUrl,
+        )
+    }
+
+    private data class InventoryItemLookup(
+        val image: BoopImageReference?,
+        val templateId: String?,
+    )
+
+    private data class TemplateImageLookup(
+        val image: BoopImageReference?,
+    )
+
+    private suspend fun resolveInventoryItemBoopImage(
+        token: AccountSessionToken,
+        senderUserId: String?,
+        inventoryItemIds: List<String>,
+        avatarUrls: Set<String>,
+    ): Pair<BoopImageReference?, List<String>> {
+        val userId = senderUserId?.trim()?.takeIf(String::isNotEmpty) ?: return null to emptyList()
+        if (inventoryItemIds.isEmpty()) return null to emptyList()
+        val keys = inventoryItemIds.map { itemId -> userId to itemId }
+        val cached = inventoryItemCacheLock.withLock { inventoryItemCache.toMap() }
+        val missing = keys.filterNot { it in cached }
+        val fetched = if (missing.isEmpty()) {
+            emptyMap()
+        } else {
+            coroutineScope {
+                missing.map { key ->
+                    async {
+                        val lookup = try {
+                            val item = inventoryApi.getUserInventoryItem(key.first, key.second)
+                            InventoryItemLookup(
+                                image = item.toBoopImageReference(),
+                                templateId = item.normalizedInventoryTemplateId(),
+                            )
+                        } catch (error: CancellationException) {
+                            throw error
+                        } catch (error: VRCApiException) {
+                            if (error.code == 403 || error.code == 404) {
+                                InventoryItemLookup(image = null, templateId = null)
+                            } else {
+                                null
+                            }
+                        } catch (_: Exception) {
+                            null
+                        }
+                        lookup?.let { key to it }
+                    }
+                }.awaitAll().filterNotNull().toMap()
             }
         }
-
-    private suspend fun resolveInventoryBoopImage(templateIds: List<String>) =
-        templateIds.firstNotNullOfOrNull { templateId ->
-            runCatching { inventoryApi.getTemplate(templateId).toBoopImageReference() }.getOrNull()
+        if (fetched.isNotEmpty()) {
+            inventoryItemCacheLock.withLock {
+                if (SharedFlowCentre.isCurrentSession(token)) {
+                    inventoryItemCache.putAll(fetched)
+                }
+            }
         }
+        val combined = cached + fetched
+        val lookups = keys.mapNotNull(combined::get)
+        val image = lookups
+            .firstNotNullOfOrNull { it.image }
+            ?.takeUnless { candidate -> avatarUrls.isNotEmpty() && candidate.matchesAnyAvatarUrl(avatarUrls) }
+        val discoveredTemplateIds = if (image == null) {
+            lookups.mapNotNull { it.templateId }.distinct()
+        } else {
+            emptyList()
+        }
+        return image to discoveredTemplateIds
+    }
+
+    private suspend fun resolveInventoryBoopImage(
+        token: AccountSessionToken,
+        templateIds: List<String>,
+        avatarUrls: Set<String>,
+    ): BoopImageReference? {
+        if (templateIds.isEmpty()) return null
+        val cached = templateCacheLock.withLock { templateImageCache.toMap() }
+        val missing = templateIds.filterNot { it in cached }
+        val fetched = if (missing.isEmpty()) {
+            emptyMap()
+        } else {
+            coroutineScope {
+                missing.map { templateId ->
+                    async {
+                        val lookup = try {
+                            TemplateImageLookup(inventoryApi.getTemplate(templateId).toBoopImageReference())
+                        } catch (error: CancellationException) {
+                            throw error
+                        } catch (error: VRCApiException) {
+                            // Only cache definitive 403/404 misses for the session; transient network/auth/server errors remain retryable.
+                            if (error.code == 403 || error.code == 404) TemplateImageLookup(null) else null
+                        } catch (_: Exception) {
+                            null
+                        }
+                        lookup?.let { templateId to it.image }
+                    }
+                }.awaitAll().filterNotNull().toMap()
+            }
+        }
+        if (fetched.isNotEmpty()) {
+            templateCacheLock.withLock {
+                if (SharedFlowCentre.isCurrentSession(token)) {
+                    templateImageCache.putAll(fetched)
+                }
+            }
+        }
+        val combined = cached + fetched
+        return templateIds
+            .firstNotNullOfOrNull(combined::get)
+            ?.takeUnless { image -> avatarUrls.isNotEmpty() && image.matchesAnyAvatarUrl(avatarUrls) }
+    }
 
     private suspend fun resolveGroupIcon(groupId: String?): String? = groupId
         ?.trim()
@@ -497,7 +609,6 @@ class FriendOnlineNotificationService(
 
     private companion object {
         const val BOOP_TYPE = "boop"
-
     }
 }
 
@@ -525,43 +636,3 @@ private fun NotificationContent.senderName(): String =
         ?: senderUsername?.takeIf(String::isNotBlank)
         ?: senderUserId?.takeIf(String::isNotBlank)
         ?: "Unknown"
-
-private fun NotificationContent.resolvedBoopEmojiId(): String? = sequenceOf(
-    details?.emojiId,
-    details?.emoji,
-    details?.emojiFileId,
-    details?.fileId,
-    data.emojiId,
-    data.emoji,
-    data.emojiFileId,
-    data.fileId,
-).mapNotNull { it?.trim()?.takeIf(String::isNotEmpty) }.firstOrNull()
-
-private fun NotificationContent.resolvedBoopMetadataImageUrl(): String? = sequenceOf(
-    details?.emojiImageUrl,
-    details?.imageUrl,
-    details?.thumbnailImageUrl,
-    data.emojiImageUrl,
-    data.imageUrl,
-    data.thumbnailImageUrl,
-).mapNotNull { it?.trim()?.takeIf(String::isNotEmpty) }.firstOrNull()
-
-private fun NotificationData.resolvedBoopEmojiId(): String? = sequenceOf(
-    details?.emojiId,
-    details?.emoji,
-    details?.emojiFileId,
-    details?.fileId,
-    data.emojiId,
-    data.emoji,
-    data.emojiFileId,
-    data.fileId,
-).mapNotNull { it?.trim()?.takeIf(String::isNotEmpty) }.firstOrNull()
-
-private fun NotificationData.resolvedBoopMetadataImageUrl(): String? = sequenceOf(
-    details?.emojiImageUrl,
-    details?.imageUrl,
-    details?.thumbnailImageUrl,
-    data.emojiImageUrl,
-    data.imageUrl,
-    data.thumbnailImageUrl,
-).mapNotNull { it?.trim()?.takeIf(String::isNotEmpty) }.firstOrNull()

@@ -18,6 +18,7 @@ data class InventoryTemplateMetadata(
     val gradientStart: String? = null,
     val gradientEnd: String? = null,
     val imageUrl: String? = null,
+    val fileId: String? = null,
 )
 
 /** A typed asset reference used by an inventory template. */

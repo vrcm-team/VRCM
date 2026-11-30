@@ -11,6 +11,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 
 class BoopEmojiCatalogServiceTest {
     @Test
@@ -34,7 +35,6 @@ class BoopEmojiCatalogServiceTest {
         val service = BoopEmojiCatalogService(
             source = source,
             currentSessionToken = { token },
-            isCurrentSession = { it == token },
         )
 
         service.ensureLoaded()
@@ -48,6 +48,187 @@ class BoopEmojiCatalogServiceTest {
         assertEquals(BoopCatalogSectionState.Loaded(listOf(customItem)), service.state.value.custom)
         assertEquals(2, source.inventoryCalls)
         assertEquals(1, source.customCalls)
+    }
+
+    @Test
+    fun sameAccountReLoginDuringParallelLoadDoesNotStrandSiblingSectionInLoading() = runTest {
+        val tokenV1 = AccountSessionToken(userId = "usr_a", generation = 1L)
+        val tokenV2 = AccountSessionToken(userId = "usr_a", generation = 2L)
+        var activeToken: AccountSessionToken? = tokenV1
+        val customStarted = CompletableDeferred<Unit>()
+        val customGate = CompletableDeferred<BoopCatalogFetchResult<List<BoopCustomEmojiOption>>>()
+        val inventoryItem = BoopInventoryEmojiOption("inv_relogin", "Relogin", "https://img/inv.png")
+        val customItem = BoopCustomEmojiOption("file_relogin", 1, "Custom", "https://img/file.png")
+        val source = object : BoopEmojiCatalogSource {
+            override suspend fun loadInventoryEmojis(
+                sessionToken: AccountSessionToken,
+            ): BoopCatalogFetchResult<List<BoopInventoryEmojiOption>> {
+                // Simulates 401 auto re-login advancing generation for the same user.
+                activeToken = tokenV2
+                return BoopCatalogFetchResult.Completed(tokenV2, Result.success(listOf(inventoryItem)))
+            }
+
+            override suspend fun loadCustomEmojis(
+                sessionToken: AccountSessionToken,
+            ): BoopCatalogFetchResult<List<BoopCustomEmojiOption>> {
+                return if (sessionToken == tokenV1) {
+                    customStarted.complete(Unit)
+                    customGate.await()
+                } else {
+                    BoopCatalogFetchResult.Completed(sessionToken, Result.success(listOf(customItem)))
+                }
+            }
+        }
+        val service = BoopEmojiCatalogService(
+            source = source,
+            currentSessionToken = { activeToken },
+        )
+
+        val job = launch(start = CoroutineStart.UNDISPATCHED) { service.ensureLoaded() }
+        customStarted.await()
+
+        // First case: sibling receives SessionChanged because its request carried tokenV1 while tokenV2 is active.
+        customGate.complete(BoopCatalogFetchResult.SessionChanged)
+        job.join()
+
+        assertEquals("usr_a", service.state.value.userId)
+        assertEquals(BoopCatalogSectionState.Loaded(listOf(inventoryItem)), service.state.value.inventory)
+        assertEquals(BoopCatalogSectionState.Loaded(listOf(customItem)), service.state.value.custom)
+    }
+
+    @Test
+    fun sameAccountReLoginAcceptsSiblingResponseReturningOlderGenerationToken() = runTest {
+        val tokenV1 = AccountSessionToken(userId = "usr_a", generation = 1L)
+        val tokenV2 = AccountSessionToken(userId = "usr_a", generation = 2L)
+        var activeToken: AccountSessionToken? = tokenV1
+        val customStarted = CompletableDeferred<Unit>()
+        val customGate = CompletableDeferred<BoopCatalogFetchResult<List<BoopCustomEmojiOption>>>()
+        val inventoryItem = BoopInventoryEmojiOption("inv_1", "Inv", "https://img/inv.png")
+        val customItem = BoopCustomEmojiOption("file_1", 1, "Custom", "https://img/file.png")
+        val source = object : BoopEmojiCatalogSource {
+            override suspend fun loadInventoryEmojis(
+                sessionToken: AccountSessionToken,
+            ): BoopCatalogFetchResult<List<BoopInventoryEmojiOption>> {
+                activeToken = tokenV2
+                return BoopCatalogFetchResult.Completed(tokenV2, Result.success(listOf(inventoryItem)))
+            }
+
+            override suspend fun loadCustomEmojis(
+                sessionToken: AccountSessionToken,
+            ): BoopCatalogFetchResult<List<BoopCustomEmojiOption>> {
+                customStarted.complete(Unit)
+                return customGate.await()
+            }
+        }
+        val service = BoopEmojiCatalogService(
+            source = source,
+            currentSessionToken = { activeToken },
+        )
+
+        val job = launch(start = CoroutineStart.UNDISPATCHED) { service.ensureLoaded() }
+        customStarted.await()
+        customGate.complete(BoopCatalogFetchResult.Completed(tokenV1, Result.success(listOf(customItem))))
+        job.join()
+
+        assertEquals(BoopCatalogSectionState.Loaded(listOf(inventoryItem)), service.state.value.inventory)
+        assertEquals(BoopCatalogSectionState.Loaded(listOf(customItem)), service.state.value.custom)
+    }
+
+    @Test
+    fun ensureLoadedRespectsTtlThenRefreshesSilentlyAndPreservesCacheOnFailure() = runTest {
+        val token = AccountSessionToken(userId = "usr_a", generation = 1L)
+        val initialCustom = BoopCustomEmojiOption("file_old", 1, "Old", "https://img/old.png")
+        val freshCustom = BoopCustomEmojiOption("file_new", 1, "New", "https://img/new.png")
+        val initialInventory = BoopInventoryEmojiOption("inv_1", "Inv", "https://img/inv.png")
+        var currentTime = 1_000L
+        val source = FakeBoopEmojiCatalogSource(
+            inventoryResults = ArrayDeque(
+                listOf(
+                    BoopCatalogFetchResult.Completed(token, Result.success(listOf(initialInventory))),
+                    BoopCatalogFetchResult.Completed(token, Result.failure(IllegalStateException("offline"))),
+                ),
+            ),
+            customResults = ArrayDeque(
+                listOf(
+                    BoopCatalogFetchResult.Completed(token, Result.success(listOf(initialCustom))),
+                    BoopCatalogFetchResult.Completed(token, Result.success(listOf(freshCustom, initialCustom))),
+                ),
+            ),
+        )
+        val service = BoopEmojiCatalogService(
+            source = source,
+            currentSessionToken = { token },
+            silentRefreshTtlMillis = 60_000L,
+            nowMillis = { currentTime },
+        )
+
+        service.ensureLoaded()
+        assertEquals(BoopCatalogSectionState.Loaded(listOf(initialCustom)), service.state.value.custom)
+        assertEquals(1, source.inventoryCalls)
+        assertEquals(1, source.customCalls)
+
+        // Within TTL, re-opening the dialog reuses cached sections without hitting the network again.
+        currentTime += 30_000L
+        service.ensureLoaded()
+        assertEquals(1, source.inventoryCalls)
+        assertEquals(1, source.customCalls)
+
+        // Once TTL elapses, silent refresh updates custom while preserving cached inventory on failure.
+        currentTime += 30_000L
+        service.ensureLoaded()
+        assertEquals(2, source.inventoryCalls)
+        assertEquals(2, source.customCalls)
+        assertEquals(BoopCatalogSectionState.Loaded(listOf(initialInventory)), service.state.value.inventory)
+        assertEquals(BoopCatalogSectionState.Loaded(listOf(freshCustom, initialCustom)), service.state.value.custom)
+    }
+
+    @Test
+    fun unexpectedSourceExceptionReleasesInFlightLockAndAllowsRetry() = runTest {
+        val token = AccountSessionToken(userId = "usr_a", generation = 1L)
+        val recovered = BoopInventoryEmojiOption("inv_ok", "Recovered", "https://img/ok.png")
+        var attempts = 0
+        val source = object : BoopEmojiCatalogSource {
+            override suspend fun loadInventoryEmojis(
+                sessionToken: AccountSessionToken,
+            ): BoopCatalogFetchResult<List<BoopInventoryEmojiOption>> {
+                attempts += 1
+                if (attempts == 1) throw IllegalStateException("unexpected crash")
+                return BoopCatalogFetchResult.Completed(sessionToken, Result.success(listOf(recovered)))
+            }
+
+            override suspend fun loadCustomEmojis(
+                sessionToken: AccountSessionToken,
+            ): BoopCatalogFetchResult<List<BoopCustomEmojiOption>> =
+                BoopCatalogFetchResult.Completed(sessionToken, Result.success(emptyList()))
+        }
+        val service = BoopEmojiCatalogService(
+            source = source,
+            currentSessionToken = { token },
+        )
+
+        assertFailsWith<IllegalStateException> {
+            service.retryInventory()
+        }
+        assertEquals(BoopCatalogSectionState.Error, service.state.value.inventory)
+
+        service.retryInventory()
+        assertEquals(BoopCatalogSectionState.Loaded(listOf(recovered)), service.state.value.inventory)
+    }
+
+    @Test
+    fun sameAccountUnrecoverableSessionChangeMovesLoadingToErrorInsteadOfIdle() = runTest {
+        val token = AccountSessionToken(userId = "usr_a", generation = 1L)
+        val source = FakeBoopEmojiCatalogSource(
+            inventoryResults = ArrayDeque(listOf(BoopCatalogFetchResult.SessionChanged)),
+            customResults = ArrayDeque(listOf(BoopCatalogFetchResult.Completed(token, Result.success(emptyList())))),
+        )
+        val service = BoopEmojiCatalogService(
+            source = source,
+            currentSessionToken = { token },
+        )
+
+        service.ensureLoaded()
+        assertEquals(BoopCatalogSectionState.Error, service.state.value.inventory)
     }
 
     @Test
@@ -73,7 +254,6 @@ class BoopEmojiCatalogServiceTest {
         val service = BoopEmojiCatalogService(
             source = source,
             currentSessionToken = { activeToken },
-            isCurrentSession = { it == activeToken },
         )
 
         val job = launch(start = CoroutineStart.UNDISPATCHED) { service.ensureLoaded() }
@@ -88,7 +268,7 @@ class BoopEmojiCatalogServiceTest {
         )
         job.join()
 
-        assertEquals(tokenB, service.state.value.sessionToken)
+        assertEquals("usr_b", service.state.value.userId)
         assertEquals(BoopCatalogSectionState.Idle, service.state.value.inventory)
     }
 
@@ -120,7 +300,6 @@ class BoopEmojiCatalogServiceTest {
         val service = BoopEmojiCatalogService(
             source = source,
             currentSessionToken = { token },
-            isCurrentSession = { it == token },
         )
 
         val job = launch(start = CoroutineStart.UNDISPATCHED) { service.ensureLoaded() }

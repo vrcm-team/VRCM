@@ -103,6 +103,7 @@ class NotificationCenterModel(
         modelScope.launch {
             SharedFlowCentre.currentSession.collectLatest { session ->
                 refreshJob?.cancel()
+                boopNotificationResolver.clear()
                 reduceState { NotificationCenterUiState(sessionToken = session?.token) }
                 session?.token?.let(::queueNotificationRefresh)
             }
@@ -207,6 +208,9 @@ class NotificationCenterModel(
                 boopNotificationResolver.resolve(
                     notifications = data.map(::NotificationItemData),
                     friends = friendPresentations,
+                    fetchUserInventoryItem = { userId, itemId ->
+                        inventoryApi.getUserInventoryItem(userId, itemId)
+                    },
                     fetchInventoryTemplate = { templateId -> inventoryApi.getTemplate(templateId) },
                 ) { userId ->
                     usersApi.fetchUser(userId).toNotificationUserPresentation()

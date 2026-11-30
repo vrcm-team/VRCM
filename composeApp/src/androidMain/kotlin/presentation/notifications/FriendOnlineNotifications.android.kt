@@ -71,6 +71,7 @@ class FriendNotificationFactory(private val context: Context) {
         bigPicture: Bitmap? = null,
         receivedAtMillis: Long = System.currentTimeMillis(),
         showAvatarTimestamp: Boolean = false,
+        onlyAlertOnce: Boolean = false,
     ): Notification {
         val builder = builder(SOCIAL_CHANNEL, id, destination, targetId)
             .setContentTitle(title)
@@ -78,12 +79,15 @@ class FriendNotificationFactory(private val context: Context) {
             .setWhen(receivedAtMillis)
             .setCategory(Notification.CATEGORY_SOCIAL)
             .setAutoCancel(true)
+            .setOnlyAlertOnce(onlyAlertOnce)
         if (bigPicture != null) {
-            builder.setStyle(
-                Notification.BigPictureStyle()
-                    .bigPicture(bigPicture)
-                    .bigLargeIcon(largeIcon),
-            )
+            val style = Notification.BigPictureStyle()
+                .bigPicture(bigPicture)
+                .bigLargeIcon(largeIcon)
+            if (message.isNotBlank()) {
+                style.setSummaryText(message)
+            }
+            builder.setStyle(style)
         } else if (message.length > LONG_MESSAGE_THRESHOLD) {
             builder.setStyle(Notification.BigTextStyle().bigText(message))
         }
@@ -235,6 +239,7 @@ class AndroidFriendOnlineNotifier(
                         bigPicture = state.bigPicture,
                         receivedAtMillis = receivedAtMillis,
                         showAvatarTimestamp = showAvatarTimestamp,
+                        onlyAlertOnce = true,
                     ),
                 )
             }

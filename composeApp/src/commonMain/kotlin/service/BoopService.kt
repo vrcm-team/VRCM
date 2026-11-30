@@ -109,9 +109,6 @@ class BoopService internal constructor(private val request: BoopRequest) {
             submissionGate.finish(userId)
         }
     }
-
-    suspend fun send(userId: String, emojiId: String?): BoopResult =
-        send(userId, BoopPayload(emojiId = emojiId))
 }
 
 private fun Throwable.toBoopResult(): BoopResult = when {

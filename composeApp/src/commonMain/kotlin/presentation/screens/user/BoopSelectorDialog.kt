@@ -77,10 +77,10 @@ internal fun BoopSelectorDialog(
     val catalogState by catalogService.state.collectAsState()
     val scope = rememberCoroutineScope()
 
-    var selectedTab by remember(visible) { mutableStateOf(BoopSelectorTab.Default) }
-    var selectedPayload by remember(visible) { mutableStateOf(BoopPayload.Default) }
+    var selectedTab by remember { mutableStateOf(BoopSelectorTab.Default) }
+    var selectedPayload by remember { mutableStateOf(BoopPayload.Default) }
 
-    LaunchedEffect(visible) {
+    LaunchedEffect(catalogState.userId) {
         catalogService.ensureLoaded()
     }
 
@@ -133,6 +133,7 @@ internal fun BoopSelectorDialog(
 
                         BoopSelectorTab.Inventory -> InventoryBoopGrid(
                             section = catalogState.inventory,
+                            hasActiveSession = catalogState.userId != null,
                             imageLoader = imageLoader,
                             selectedPayload = selectedPayload,
                             enabled = !sending,
@@ -144,6 +145,7 @@ internal fun BoopSelectorDialog(
 
                         BoopSelectorTab.Custom -> CustomBoopGrid(
                             section = catalogState.custom,
+                            hasActiveSession = catalogState.userId != null,
                             imageLoader = imageLoader,
                             selectedPayload = selectedPayload,
                             enabled = !sending,
@@ -225,6 +227,7 @@ private fun DefaultBoopGrid(
 @Composable
 private fun InventoryBoopGrid(
     section: BoopCatalogSectionState<BoopInventoryEmojiOption>,
+    hasActiveSession: Boolean,
     imageLoader: ImageLoader,
     selectedPayload: BoopPayload,
     enabled: Boolean,
@@ -232,8 +235,20 @@ private fun InventoryBoopGrid(
     onRetry: () -> Unit,
 ) {
     when (section) {
-        BoopCatalogSectionState.Idle,
         BoopCatalogSectionState.Loading -> AppActivityIndicator(Modifier.size(24.dp))
+
+        BoopCatalogSectionState.Idle -> {
+            if (hasActiveSession) {
+                AppActivityIndicator(Modifier.size(24.dp))
+            } else {
+                BoopCatalogMessage(
+                    message = strings.boopCatalogLoadFailed,
+                    retryLabel = strings.retry,
+                    enabled = enabled,
+                    onRetry = onRetry,
+                )
+            }
+        }
 
         BoopCatalogSectionState.Error -> BoopCatalogMessage(
             message = strings.boopCatalogLoadFailed,
@@ -271,6 +286,7 @@ private fun InventoryBoopGrid(
 @Composable
 private fun CustomBoopGrid(
     section: BoopCatalogSectionState<BoopCustomEmojiOption>,
+    hasActiveSession: Boolean,
     imageLoader: ImageLoader,
     selectedPayload: BoopPayload,
     enabled: Boolean,
@@ -278,8 +294,20 @@ private fun CustomBoopGrid(
     onRetry: () -> Unit,
 ) {
     when (section) {
-        BoopCatalogSectionState.Idle,
         BoopCatalogSectionState.Loading -> AppActivityIndicator(Modifier.size(24.dp))
+
+        BoopCatalogSectionState.Idle -> {
+            if (hasActiveSession) {
+                AppActivityIndicator(Modifier.size(24.dp))
+            } else {
+                BoopCatalogMessage(
+                    message = strings.boopCatalogLoadFailed,
+                    retryLabel = strings.retry,
+                    enabled = enabled,
+                    onRetry = onRetry,
+                )
+            }
+        }
 
         BoopCatalogSectionState.Error -> BoopCatalogMessage(
             message = strings.boopCatalogLoadFailed,

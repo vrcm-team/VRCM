@@ -327,6 +327,47 @@ class InventoryApiTest {
         }
     }
 
+    @Test
+    fun getUserInventoryItemUsesOfficialEndpointAndRejectsInvalidIds() = runBlocking {
+        var method: HttpMethod? = null
+        var path: String? = null
+        var requestCount = 0
+        val client = testClient { request ->
+            requestCount++
+            method = request.method
+            path = request.url.encodedPath
+            """{
+                "id":"inv_10bce5b0-2d2b-44e0-900d-db6534615162",
+                "templateId":"invt_b80ce14b-038b-4f56-b970-d232771d62e3",
+                "name":"Sparkle Heart",
+                "imageUrl":"https://api.vrchat.cloud/api/1/file/file_item_img/1/file",
+                "metadata":{"fileId":"file_meta_emoji"}
+            }"""
+        }
+
+        try {
+            val result = InventoryApi(client).getUserInventoryItem(
+                userId = "usr_sender",
+                inventoryItemId = "inv_10bce5b0-2d2b-44e0-900d-db6534615162",
+            )
+
+            assertEquals(HttpMethod.Get, method)
+            assertEquals("/api/1/user/usr_sender/inventory/inv_10bce5b0-2d2b-44e0-900d-db6534615162", path)
+            assertEquals("invt_b80ce14b-038b-4f56-b970-d232771d62e3", result.templateId)
+            assertEquals("file_meta_emoji", result.metadata?.fileId)
+
+            assertFailsWith<IllegalArgumentException> {
+                InventoryApi(client).getUserInventoryItem("usr_sender/evil", "inv_123")
+            }
+            assertFailsWith<IllegalArgumentException> {
+                InventoryApi(client).getUserInventoryItem("usr_sender", "../inv_123")
+            }
+            assertEquals(1, requestCount)
+        } finally {
+            client.close()
+        }
+    }
+
     private fun testClient(
         status: HttpStatusCode = HttpStatusCode.OK,
         responseBody: (io.ktor.client.request.HttpRequestData) -> String,

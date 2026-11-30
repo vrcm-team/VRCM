@@ -17,10 +17,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import coil3.ImageLoader
 import coil3.compose.SubcomposeAsyncImage
 import io.github.vrcmteam.vrcm.getAppPlatform
@@ -639,7 +639,8 @@ private fun BoopDefaultEmojiBadge(
     emoji: DefaultBoopEmoji,
     modifier: Modifier = Modifier,
 ) {
-    // 与自定义戳一戳缩略图保持相同 56dp 方形尺寸，统一通知卡片右侧视觉重心。
+    // 与自定义戳一戳缩略图保持相同 56dp 方形尺寸；内部表情符按 dp 折算字号，防止系统超大字体溢出固定框。
+    val glyphSize = with(LocalDensity.current) { 28.dp.toSp() }
     Box(
         modifier = modifier
             .size(56.dp)
@@ -649,7 +650,9 @@ private fun BoopDefaultEmojiBadge(
     ) {
         AppText(
             text = emoji.glyph,
-            fontSize = 28.sp,
+            fontSize = glyphSize,
+            lineHeight = glyphSize,
+            maxLines = 1,
         )
     }
 }

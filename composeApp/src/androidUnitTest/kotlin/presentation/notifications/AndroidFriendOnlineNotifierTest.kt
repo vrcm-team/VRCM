@@ -80,15 +80,20 @@ class AndroidFriendOnlineNotifierTest {
         )
 
         assertEquals(2, imageLoader.requests.size)
+        assertEquals(0, onlyNotification().flags and Notification.FLAG_ONLY_ALERT_ONCE)
         imageLoader.requests[1].completeWithAvatar()
+        val afterPicture = onlyNotification()
         @Suppress("DEPRECATION")
-        assertNotNull(onlyNotification().extras.get(Notification.EXTRA_PICTURE))
+        assertNotNull(afterPicture.extras.get(Notification.EXTRA_PICTURE))
+        assertEquals(Notification.FLAG_ONLY_ALERT_ONCE, afterPicture.flags and Notification.FLAG_ONLY_ALERT_ONCE)
 
         imageLoader.requests[0].completeWithAvatar()
         val finalNotification = onlyNotification()
         assertNotNull(finalNotification.getLargeIcon())
         @Suppress("DEPRECATION")
         assertNotNull(finalNotification.extras.get(Notification.EXTRA_PICTURE))
+        assertEquals(Notification.FLAG_ONLY_ALERT_ONCE, finalNotification.flags and Notification.FLAG_ONLY_ALERT_ONCE)
+        assertEquals("✦", finalNotification.extras.getCharSequence(Notification.EXTRA_SUMMARY_TEXT)?.toString())
     }
 
     @Test
@@ -139,6 +144,6 @@ class AndroidFriendOnlineNotifierTest {
 
     private companion object {
         const val AVATAR_URL = "https://example.com/avatar.png"
-        const val BOOP_IMAGE_URL = "https://api.vrchat.cloud/api/1/image/file_12345678-1234-1234-1234-1234567890ab/1/256"
+        const val BOOP_IMAGE_URL = "https://api.vrchat.cloud/api/1/image/file_12345678-1234-1234-1234-1234567890ab/1/512"
     }
 }
