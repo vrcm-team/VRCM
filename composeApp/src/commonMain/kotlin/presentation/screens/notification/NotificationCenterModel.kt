@@ -25,6 +25,7 @@ import io.github.vrcmteam.vrcm.presentation.screens.home.data.supportsInvitePhot
 import io.github.vrcmteam.vrcm.presentation.screens.home.data.unreadCount
 import io.github.vrcmteam.vrcm.presentation.screens.gallery.GallerySelection
 import io.github.vrcmteam.vrcm.service.AuthService
+import io.github.vrcmteam.vrcm.service.BoopPayload
 import io.github.vrcmteam.vrcm.service.BoopResult
 import io.github.vrcmteam.vrcm.service.BoopService
 import io.github.vrcmteam.vrcm.service.FriendService
@@ -215,7 +216,7 @@ class NotificationCenterModel(
     fun respondToNotification(
         item: NotificationItemData,
         action: NotificationItemData.ActionData,
-        boopEmojiId: String? = null,
+        boopPayload: BoopPayload = BoopPayload.Default,
         boopSuccessMessage: String,
         boopAlreadySentMessage: String,
         boopDisabledMessage: String,
@@ -237,7 +238,7 @@ class NotificationCenterModel(
                         item = item,
                         token = token,
                         userId = senderId,
-                        emojiId = boopEmojiId,
+                        payload = boopPayload,
                         successMessage = boopSuccessMessage,
                         alreadySentMessage = boopAlreadySentMessage,
                         disabledMessage = boopDisabledMessage,
@@ -454,12 +455,12 @@ class NotificationCenterModel(
         item: NotificationItemData,
         token: AccountSessionToken,
         userId: String,
-        emojiId: String?,
+        payload: BoopPayload,
         successMessage: String,
         alreadySentMessage: String,
         disabledMessage: String,
     ) {
-        val result = boopService.send(userId, emojiId)
+        val result = boopService.send(userId, payload)
         if (!SharedFlowCentre.isCurrentSession(token)) return
         reduceForSession(token) { current ->
             current.copy(inboxState = current.inboxState.afterBoopResult(item, result))

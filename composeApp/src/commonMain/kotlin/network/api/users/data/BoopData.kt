@@ -4,5 +4,7 @@ import kotlinx.serialization.Serializable
 
 @Serializable
 data class BoopData(
-    val emojiId: String,
+    val emojiId: String? = null,
+    val emojiVersion: Int? = null,
+    val inventoryItemId: String? = null,
 )

@@ -438,13 +438,13 @@ data class UserProfileScreen(
             targetName = currentUser.displayName,
             sending = boopSending,
             onDismiss = { openBoopDialog = false },
-            onSend = { emojiId ->
+            onSend = { payload ->
                 if (!boopSending) {
                     actionScope.launch {
                         boopSending = true
                         val result = userProfileScreenModel.boop(
                             userId = currentUser.id,
-                            emojiId = emojiId,
+                            payload = payload,
                             successMessage = boopSuccessMessage,
                             cooldownMessage = boopCooldownMessage,
                             disabledMessage = boopDisabledMessage,

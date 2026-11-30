@@ -59,6 +59,7 @@ import io.github.vrcmteam.vrcm.presentation.screens.world.WorldProfileScreen
 import io.github.vrcmteam.vrcm.presentation.screens.world.data.WorldProfileVo
 import io.github.vrcmteam.vrcm.presentation.settings.locale.strings
 import io.github.vrcmteam.vrcm.presentation.supports.AppIcons
+import io.github.vrcmteam.vrcm.service.BoopPayload
 import io.github.vrcmteam.vrcm.service.isGroupNotificationType
 import kotlinx.coroutines.launch
 import kotlinx.datetime.TimeZone
@@ -122,7 +123,9 @@ fun NotificationCenterContent(
         if (item.responseTarget(action) == NotificationResponseTarget.BOOP_USER_API) {
             boopReply = BoopReply(item, action)
         } else {
-            model.respondToNotification(item, action, null, boopSuccess, boopAlreadySent, boopDisabled)
+            model.respondToNotification(
+                item, action, BoopPayload.Default, boopSuccess, boopAlreadySent, boopDisabled,
+            )
         }
     }
     val reply = boopReply
@@ -276,10 +279,10 @@ fun NotificationCenterContent(
         targetName = reply?.item?.title ?: reply?.item?.message.orEmpty(),
         sending = replySending,
         onDismiss = { boopReply = null },
-        onSend = { emojiId ->
+        onSend = { payload ->
             reply?.let {
                 model.respondToNotification(
-                    it.item, it.action, emojiId, boopSuccess, boopAlreadySent, boopDisabled,
+                    it.item, it.action, payload, boopSuccess, boopAlreadySent, boopDisabled,
                 )
             }
         },

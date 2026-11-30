@@ -53,6 +53,7 @@ import io.github.vrcmteam.vrcm.service.FriendActivitySummary
 import io.github.vrcmteam.vrcm.service.ImageInviteRemote
 import io.github.vrcmteam.vrcm.service.BoopResult
 import io.github.vrcmteam.vrcm.service.BoopService
+import io.github.vrcmteam.vrcm.service.BoopPayload
 import io.github.vrcmteam.vrcm.service.BoopPrivacyService
 import io.github.vrcmteam.vrcm.service.BoopPrivacyUpdateResult
 import io.github.vrcmteam.vrcm.service.InviteMessageAction
@@ -1658,11 +1659,11 @@ class UserProfileScreenModel internal constructor(
 
     suspend fun boop(
         userId: String,
-        emojiId: String?,
+        payload: BoopPayload,
         successMessage: String,
         cooldownMessage: String,
         disabledMessage: String,
-    ): BoopResult = when (val result = boopService.send(userId, emojiId)) {
+    ): BoopResult = when (val result = boopService.send(userId, payload)) {
         BoopResult.Sent -> result.also {
             SharedFlowCentre.toastText.emit(ToastText.Success(successMessage))
         }

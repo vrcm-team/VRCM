@@ -78,17 +78,48 @@ class BoopSubmissionGateTest {
             SharedFlowCentre.emitLogout()
         }
     }
+    @Test
+    fun payloadFieldsAreForwardedToRequest() = runTest {
+        val request = ControlledBoopRequest()
+        try {
+            SharedFlowCentre.emitAuthenticated(AccountDto(userId = "usr_a"))
+            val expectedPayload = BoopPayload(
+                emojiId = "file_emoji_1",
+                emojiVersion = 3,
+                inventoryItemId = null,
+            )
+            val send = async(start = CoroutineStart.UNDISPATCHED) {
+                BoopService(request).send("usr_friend", expectedPayload)
+            }
+            val capturedToken = request.started.await()
+            request.complete(
+                AuthenticatedBoopResponse(
+                    response = Result.success(
+                        VRChatResponse(success = VRChatResponse.VRChatResult("ok", 200)),
+                    ),
+                    sessionToken = capturedToken,
+                ),
+            )
+
+            assertEquals(BoopResult.Sent, send.await())
+            assertEquals(expectedPayload, request.capturedPayload)
+        } finally {
+            SharedFlowCentre.emitLogout()
+        }
+    }
 }
 
 private class ControlledBoopRequest : BoopRequest {
     val started = CompletableDeferred<AccountSessionToken>()
+    var capturedPayload: BoopPayload? = null
     private val completion = CompletableDeferred<AuthenticatedBoopResponse>()
 
     override suspend fun send(
         sessionToken: AccountSessionToken,
         userId: String,
-        emojiId: String?,
+        payload: BoopPayload,
     ): AuthenticatedBoopResponse {
+        capturedPayload = payload
         started.complete(sessionToken)
         return completion.await()
     }
