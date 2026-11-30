@@ -228,6 +228,7 @@ internal object LocaleStringsZhHans : LocaleStrings() {
     override val notificationMarkRead = "标为已读"
     override val notificationDelete = "删除通知"
     override val notificationReplyBoop = "回复戳一戳"
+    override val notificationBoopImage = "戳一戳图片"
     override val notificationReply = "回复"
     override val notificationDecline = "拒绝"
     override val notificationUnsubscribe = "取消订阅"

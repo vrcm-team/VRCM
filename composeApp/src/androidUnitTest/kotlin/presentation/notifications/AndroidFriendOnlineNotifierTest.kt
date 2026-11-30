@@ -19,6 +19,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -68,6 +69,45 @@ class AndroidFriendOnlineNotifierTest {
         assertNotNull(notification.extras.getCharSequence(Notification.EXTRA_SUB_TEXT))
     }
 
+    @Test
+    fun boopWithCustomImageAttachesBigPictureAlongsideAvatar() {
+        notifier.notifyBoop(
+            notificationId = "not_boop_img",
+            displayName = "Friend",
+            emojiId = "file_12345678-1234-1234-1234-1234567890ab",
+            iconUrl = AVATAR_URL,
+            boopImageUrl = BOOP_IMAGE_URL,
+        )
+
+        assertEquals(2, imageLoader.requests.size)
+        imageLoader.requests[1].completeWithAvatar()
+        @Suppress("DEPRECATION")
+        assertNotNull(onlyNotification().extras.get(Notification.EXTRA_PICTURE))
+
+        imageLoader.requests[0].completeWithAvatar()
+        val finalNotification = onlyNotification()
+        assertNotNull(finalNotification.getLargeIcon())
+        @Suppress("DEPRECATION")
+        assertNotNull(finalNotification.extras.get(Notification.EXTRA_PICTURE))
+    }
+
+    @Test
+    fun compatibilityModeSkipsBoopCustomImage() {
+        settingsModel.saveSettings(settingsModel.settingsVo.copy(notificationCompatibilityModeEnabled = true))
+
+        notifier.notifyBoop(
+            notificationId = "not_boop_compat",
+            displayName = "Friend",
+            emojiId = "file_12345678-1234-1234-1234-1234567890ab",
+            iconUrl = AVATAR_URL,
+            boopImageUrl = BOOP_IMAGE_URL,
+        )
+
+        assertTrue(imageLoader.requests.isEmpty())
+        @Suppress("DEPRECATION")
+        assertNull(onlyNotification().extras.get(Notification.EXTRA_PICTURE))
+    }
+
     private fun onlyNotification(): Notification = notificationManager.activeNotifications.single().notification
 
     private fun assertSystemTimestampWithoutAvatar(notification: Notification) {
@@ -99,5 +139,6 @@ class AndroidFriendOnlineNotifierTest {
 
     private companion object {
         const val AVATAR_URL = "https://example.com/avatar.png"
+        const val BOOP_IMAGE_URL = "https://api.vrchat.cloud/api/1/image/file_12345678-1234-1234-1234-1234567890ab/1/256"
     }
 }

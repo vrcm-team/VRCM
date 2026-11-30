@@ -243,6 +243,7 @@ sealed class LocaleStrings {
     open val notificationMarkRead: String = "Mark as read"
     open val notificationDelete: String = "Delete notification"
     open val notificationReplyBoop: String = "Reply to Boop"
+    open val notificationBoopImage: String = "Boop image"
     open val notificationReply: String = "Reply"
     open val notificationDecline: String = "Decline"
     open val notificationUnsubscribe: String = "Unsubscribe"

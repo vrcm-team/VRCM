@@ -231,6 +231,7 @@ internal object LocaleStringsJa : LocaleStrings() {
     override val notificationMarkRead = "既読にする"
     override val notificationDelete = "通知を削除"
     override val notificationReplyBoop = "Boop に返信"
+    override val notificationBoopImage = "Boop 画像"
     override val notificationReply = "返信"
     override val notificationDecline = "辞退"
     override val notificationUnsubscribe = "購読解除"

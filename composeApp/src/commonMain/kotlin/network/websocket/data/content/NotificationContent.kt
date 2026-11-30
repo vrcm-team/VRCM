@@ -28,7 +28,16 @@ data class NotificationContent(
         val groupId: String? = null,
         val ownerId: String? = null,
         val imageUrl: String? = null,
+        val emojiImageUrl: String? = null,
+        val thumbnailImageUrl: String? = null,
         val emojiId: String? = null,
+        val emoji: String? = null,
+        val fileId: String? = null,
+        val emojiFileId: String? = null,
+        val emojiVersion: Int? = null,
+        val inventoryItemId: String? = null,
+        val inventoryTemplateId: String? = null,
+        val templateId: String? = null,
     )
 }
 

@@ -4,10 +4,14 @@ import io.github.vrcmteam.vrcm.core.shared.AccountSessionToken
 import io.github.vrcmteam.vrcm.core.shared.SharedFlowCentre
 import io.github.vrcmteam.vrcm.network.api.attributes.FavoriteType
 import io.github.vrcmteam.vrcm.network.api.attributes.NotificationType
+import io.github.vrcmteam.vrcm.network.api.inventory.InventoryApi
 import io.github.vrcmteam.vrcm.network.api.notification.NotificationApi
 import io.github.vrcmteam.vrcm.network.api.notification.data.NotificationData
 import io.github.vrcmteam.vrcm.network.api.notification.data.NotificationDataV2
+import io.github.vrcmteam.vrcm.network.api.notification.data.resolveNotificationBoopImage
+import io.github.vrcmteam.vrcm.network.api.notification.data.resolveNotificationBoopInventoryTemplateIds
 import io.github.vrcmteam.vrcm.network.api.notification.data.resolveNotificationGroupId
+import io.github.vrcmteam.vrcm.network.api.notification.data.toBoopImageReference
 import io.github.vrcmteam.vrcm.network.api.groups.GroupsApi
 import io.github.vrcmteam.vrcm.network.api.users.UsersApi
 import io.github.vrcmteam.vrcm.network.websocket.data.content.NotificationContent
@@ -37,6 +41,7 @@ class FriendOnlineNotificationService(
     private val notifier: FriendOnlineNotifier,
     private val usersApi: UsersApi,
     private val groupsApi: GroupsApi,
+    private val inventoryApi: InventoryApi,
     private val json: Json,
     private val logger: Logger,
 ) {
@@ -163,11 +168,37 @@ class FriendOnlineNotificationService(
 
             notification.type.equals(BOOP_TYPE, ignoreCase = true) -> {
                 if (!settingsDao.boopNotificationsEnabled) return
+                val senderAvatar = resolveUserAvatar(notification.senderUserId)
+                val emojiId = notification.resolvedBoopEmojiId()
+                val directBoopImage = resolveNotificationBoopImage(
+                    type = notification.type,
+                    emojiId = emojiId,
+                    emojiVersion = notification.details?.emojiVersion ?: notification.data.emojiVersion,
+                    metadataImageUrl = notification.resolvedBoopMetadataImageUrl(),
+                    topLevelImageUrl = notification.imageUrl,
+                )?.takeUnless { image ->
+                    image.isFromTopLevelImageUrl &&
+                        senderAvatar != null &&
+                        image.matchesAnyAvatarUrl(senderAvatar.knownUrls)
+                }
+                val boopImage = directBoopImage ?: resolveInventoryBoopImage(
+                    resolveNotificationBoopInventoryTemplateIds(
+                        type = notification.type,
+                        notification.details?.inventoryTemplateId,
+                        notification.data.inventoryTemplateId,
+                        notification.details?.templateId,
+                        notification.data.templateId,
+                        notification.details?.inventoryItemId,
+                        notification.data.inventoryItemId,
+                        emojiId,
+                    ),
+                )
                 notifier.notifyBoop(
-                    eventId,
-                    notification.senderName(),
-                    notification.details?.emojiId ?: notification.data.emojiId,
-                    iconUrl = resolveUserIcon(notification.senderUserId),
+                    notificationId = eventId,
+                    displayName = notification.senderName(),
+                    emojiId = emojiId,
+                    iconUrl = senderAvatar?.iconUrl,
+                    boopImageUrl = boopImage?.thumbnailUrl,
                 )
             }
 
@@ -333,14 +364,40 @@ class FriendOnlineNotificationService(
         when {
             notification.type.equals(BOOP_TYPE, ignoreCase = true) -> {
                 if (!settingsDao.boopNotificationsEnabled) return
+                val senderAvatar = resolveUserAvatar(notification.senderUserId)
+                val emojiId = notification.resolvedBoopEmojiId()
+                val directBoopImage = resolveNotificationBoopImage(
+                    type = notification.type,
+                    emojiId = emojiId,
+                    emojiVersion = notification.details?.emojiVersion ?: notification.data.emojiVersion,
+                    metadataImageUrl = notification.resolvedBoopMetadataImageUrl(),
+                    topLevelImageUrl = notification.imageUrl,
+                )?.takeUnless { image ->
+                    image.isFromTopLevelImageUrl &&
+                        senderAvatar != null &&
+                        image.matchesAnyAvatarUrl(senderAvatar.knownUrls)
+                }
+                val boopImage = directBoopImage ?: resolveInventoryBoopImage(
+                    resolveNotificationBoopInventoryTemplateIds(
+                        type = notification.type,
+                        notification.details?.inventoryTemplateId,
+                        notification.data.inventoryTemplateId,
+                        notification.details?.templateId,
+                        notification.data.templateId,
+                        notification.details?.inventoryItemId,
+                        notification.data.inventoryItemId,
+                        emojiId,
+                    ),
+                )
                 notifier.notifyBoop(
-                    eventId,
-                    sender,
-                    notification.details?.emojiId ?: notification.data.emojiId,
-                    iconUrl = resolveUserIcon(notification.senderUserId)
+                    notificationId = eventId,
+                    displayName = sender,
+                    emojiId = emojiId,
+                    iconUrl = senderAvatar?.iconUrl
                         ?: notification.imageUrl
                         ?: notification.details?.imageUrl
                         ?: notification.data.imageUrl,
+                    boopImageUrl = boopImage?.thumbnailUrl,
                 )
             }
 
@@ -371,10 +428,33 @@ class FriendOnlineNotificationService(
         }
     }
 
-    private suspend fun resolveUserIcon(userId: String?): String? = userId
+    private data class ResolvedUserAvatar(
+        val iconUrl: String,
+        val knownUrls: Set<String>,
+    )
+
+    private suspend fun resolveUserAvatar(userId: String?): ResolvedUserAvatar? = userId
         ?.trim()
         ?.takeIf(String::isNotEmpty)
-        ?.let { id -> runCatching { usersApi.fetchUser(id).iconUrl }.getOrNull() }
+        ?.let { id ->
+            runCatching { usersApi.fetchUser(id) }.getOrNull()?.let { user ->
+                ResolvedUserAvatar(
+                    iconUrl = user.iconUrl,
+                    knownUrls = listOfNotNull(
+                        user.iconUrl,
+                        user.userIcon,
+                        user.profilePicOverride,
+                        user.currentAvatarImageUrl,
+                        user.currentAvatarThumbnailImageUrl,
+                    ).map(String::trim).filter(String::isNotEmpty).toSet(),
+                )
+            }
+        }
+
+    private suspend fun resolveInventoryBoopImage(templateIds: List<String>) =
+        templateIds.firstNotNullOfOrNull { templateId ->
+            runCatching { inventoryApi.getTemplate(templateId).toBoopImageReference() }.getOrNull()
+        }
 
     private suspend fun resolveGroupIcon(groupId: String?): String? = groupId
         ?.trim()
@@ -445,3 +525,43 @@ private fun NotificationContent.senderName(): String =
         ?: senderUsername?.takeIf(String::isNotBlank)
         ?: senderUserId?.takeIf(String::isNotBlank)
         ?: "Unknown"
+
+private fun NotificationContent.resolvedBoopEmojiId(): String? = sequenceOf(
+    details?.emojiId,
+    details?.emoji,
+    details?.emojiFileId,
+    details?.fileId,
+    data.emojiId,
+    data.emoji,
+    data.emojiFileId,
+    data.fileId,
+).mapNotNull { it?.trim()?.takeIf(String::isNotEmpty) }.firstOrNull()
+
+private fun NotificationContent.resolvedBoopMetadataImageUrl(): String? = sequenceOf(
+    details?.emojiImageUrl,
+    details?.imageUrl,
+    details?.thumbnailImageUrl,
+    data.emojiImageUrl,
+    data.imageUrl,
+    data.thumbnailImageUrl,
+).mapNotNull { it?.trim()?.takeIf(String::isNotEmpty) }.firstOrNull()
+
+private fun NotificationData.resolvedBoopEmojiId(): String? = sequenceOf(
+    details?.emojiId,
+    details?.emoji,
+    details?.emojiFileId,
+    details?.fileId,
+    data.emojiId,
+    data.emoji,
+    data.emojiFileId,
+    data.fileId,
+).mapNotNull { it?.trim()?.takeIf(String::isNotEmpty) }.firstOrNull()
+
+private fun NotificationData.resolvedBoopMetadataImageUrl(): String? = sequenceOf(
+    details?.emojiImageUrl,
+    details?.imageUrl,
+    details?.thumbnailImageUrl,
+    data.emojiImageUrl,
+    data.imageUrl,
+    data.thumbnailImageUrl,
+).mapNotNull { it?.trim()?.takeIf(String::isNotEmpty) }.firstOrNull()

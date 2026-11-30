@@ -1,7 +1,10 @@
 package io.github.vrcmteam.vrcm.presentation.screens.home.data
 
+import io.github.vrcmteam.vrcm.network.api.notification.data.BoopImageReference
 import io.github.vrcmteam.vrcm.network.api.notification.data.NotificationData
 import io.github.vrcmteam.vrcm.network.api.notification.data.NotificationDataV2
+import io.github.vrcmteam.vrcm.network.api.notification.data.resolveNotificationBoopImage
+import io.github.vrcmteam.vrcm.network.api.notification.data.resolveNotificationBoopInventoryTemplateIds
 import io.github.vrcmteam.vrcm.network.api.notification.data.resolveNotificationGroupId
 import io.github.vrcmteam.vrcm.service.OfficialLinkType
 import io.github.vrcmteam.vrcm.service.parseOfficialId
@@ -33,6 +36,10 @@ data class NotificationItemData(
     val announcementTitle: String? = null,
     /** The selected default or custom Boop emoji identifier, when VRChat supplies it. */
     val boopEmojiId: String? = null,
+    /** Resolved custom or inventory-backed image attached to a Boop notification, when present. */
+    val boopImage: BoopImageReference? = null,
+    /** Candidate inventory template/item IDs used to look up official inventory Boop emoji images. */
+    val boopInventoryTemplateIds: List<String> = emptyList(),
     /** Pipeline events can reference this inbox item through a different notification ID. */
     val relatedNotificationId: String? = null,
     /** Label supplied for the notification's top-level link. */
@@ -88,7 +95,24 @@ data class NotificationItemData(
         groupName = n.details?.groupName ?: n.data.groupName,
         announcementTitle = n.details?.announcementTitle ?: n.data.announcementTitle,
         relatedNotificationId = n.relatedNotificationsId,
-        boopEmojiId = n.details?.emojiId ?: n.data.emojiId,
+        boopEmojiId = n.resolvedBoopEmojiId(),
+        boopImage = resolveNotificationBoopImage(
+            type = n.type,
+            emojiId = n.resolvedBoopEmojiId(),
+            emojiVersion = n.details?.emojiVersion ?: n.data.emojiVersion,
+            metadataImageUrl = n.resolvedBoopMetadataImageUrl(),
+            topLevelImageUrl = n.imageUrl,
+        ),
+        boopInventoryTemplateIds = resolveNotificationBoopInventoryTemplateIds(
+            type = n.type,
+            n.details?.inventoryTemplateId,
+            n.data.inventoryTemplateId,
+            n.details?.templateId,
+            n.data.templateId,
+            n.details?.inventoryItemId,
+            n.data.inventoryItemId,
+            n.resolvedBoopEmojiId(),
+        ),
         linkText = n.linkText,
     )
 
@@ -113,6 +137,26 @@ data class NotificationItemData(
     )
 
 }
+
+private fun NotificationData.resolvedBoopEmojiId(): String? = sequenceOf(
+    details?.emojiId,
+    details?.emoji,
+    details?.emojiFileId,
+    details?.fileId,
+    data.emojiId,
+    data.emoji,
+    data.emojiFileId,
+    data.fileId,
+).mapNotNull { it?.trim()?.takeIf(String::isNotEmpty) }.firstOrNull()
+
+private fun NotificationData.resolvedBoopMetadataImageUrl(): String? = sequenceOf(
+    details?.emojiImageUrl,
+    details?.imageUrl,
+    details?.thumbnailImageUrl,
+    data.emojiImageUrl,
+    data.imageUrl,
+    data.thumbnailImageUrl,
+).mapNotNull { it?.trim()?.takeIf(String::isNotEmpty) }.firstOrNull()
 
 /** Photo responses are accepted only for the two invitation notification families. */
 internal val NotificationItemData.supportsInvitePhotoResponse: Boolean

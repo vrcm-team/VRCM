@@ -6,7 +6,13 @@ import io.github.vrcmteam.vrcm.network.api.friends.date.FriendData
 interface FriendOnlineNotifier {
     fun notifyOnline(friend: FriendData)
     fun notifyOffline(friendId: String, displayName: String, iconUrl: String? = null)
-    fun notifyBoop(notificationId: String, displayName: String, emojiId: String?, iconUrl: String? = null)
+    fun notifyBoop(
+        notificationId: String,
+        displayName: String,
+        emojiId: String?,
+        iconUrl: String? = null,
+        boopImageUrl: String? = null,
+    )
     fun notifyFriendRequest(notificationId: String, displayName: String, iconUrl: String? = null)
 
     /** [groupName] and [message] come from the VRChat group notification payload. */
@@ -18,7 +24,13 @@ interface FriendOnlineNotifier {
 internal class NoOpFriendOnlineNotifier : FriendOnlineNotifier {
     override fun notifyOnline(friend: FriendData) = Unit
     override fun notifyOffline(friendId: String, displayName: String, iconUrl: String?) = Unit
-    override fun notifyBoop(notificationId: String, displayName: String, emojiId: String?, iconUrl: String?) = Unit
+    override fun notifyBoop(
+        notificationId: String,
+        displayName: String,
+        emojiId: String?,
+        iconUrl: String?,
+        boopImageUrl: String?,
+    ) = Unit
     override fun notifyFriendRequest(notificationId: String, displayName: String, iconUrl: String?) = Unit
     override fun notifyGroupEvent(notificationId: String, type: String, groupName: String, message: String, iconUrl: String?) = Unit
     override fun notifyVrchatServiceIncident(indicator: String, description: String) = Unit

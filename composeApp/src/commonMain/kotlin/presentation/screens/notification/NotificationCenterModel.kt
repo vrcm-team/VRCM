@@ -3,7 +3,9 @@ package io.github.vrcmteam.vrcm.presentation.screens.notification
 import io.github.vrcmteam.vrcm.core.shared.AccountWebSocketEvent
 import io.github.vrcmteam.vrcm.core.shared.AccountSessionToken
 import io.github.vrcmteam.vrcm.core.shared.SharedFlowCentre
+import io.github.vrcmteam.vrcm.network.api.attributes.IUser
 import io.github.vrcmteam.vrcm.network.api.attributes.NotificationType
+import io.github.vrcmteam.vrcm.network.api.inventory.InventoryApi
 import io.github.vrcmteam.vrcm.network.api.notification.NotificationApi
 import io.github.vrcmteam.vrcm.network.api.users.UsersApi
 import io.github.vrcmteam.vrcm.network.websocket.data.type.NotificationEvents
@@ -49,6 +51,7 @@ class NotificationCenterModel(
     private val usersApi: UsersApi,
     private val userProfileEnrichmentService: UserProfileEnrichmentService,
     private val notificationApi: NotificationApi,
+    private val inventoryApi: InventoryApi,
     private val friendService: FriendService,
     private val logger: Logger,
     private val boopService: BoopService,
@@ -198,21 +201,14 @@ class NotificationCenterModel(
         authService.reTryAuthCatching { notificationApi.fetchNotifications() }
             .mapCatching { data ->
                 val friendPresentations = friendService.friendMap.mapValues { (_, friend) ->
-                    NotificationUserPresentation(
-                        imageUrl = friend.iconUrl,
-                        displayName = friend.displayName,
-                    )
+                    friend.toNotificationUserPresentation()
                 }
                 boopNotificationResolver.resolve(
                     notifications = data.map(::NotificationItemData),
                     friends = friendPresentations,
+                    fetchInventoryTemplate = { templateId -> inventoryApi.getTemplate(templateId) },
                 ) { userId ->
-                    usersApi.fetchUser(userId).let { user ->
-                        NotificationUserPresentation(
-                            imageUrl = user.iconUrl,
-                            displayName = user.displayName,
-                        )
-                    }
+                    usersApi.fetchUser(userId).toNotificationUserPresentation()
                 }
             }
 
@@ -536,6 +532,19 @@ class NotificationCenterModel(
             modelScope.launch { SharedFlowCentre.toastText.emit(ToastText.Error(it)) }
         }
 }
+
+private fun IUser.toNotificationUserPresentation(): NotificationUserPresentation =
+    NotificationUserPresentation(
+        imageUrl = iconUrl,
+        displayName = displayName,
+        knownAvatarUrls = listOfNotNull(
+            iconUrl,
+            userIcon,
+            profilePicOverride,
+            currentAvatarImageUrl,
+            currentAvatarThumbnailImageUrl,
+        ).map(String::trim).filter(String::isNotEmpty).toSet(),
+    )
 
 internal fun NotificationInboxState.afterBoopResult(
     item: NotificationItemData,

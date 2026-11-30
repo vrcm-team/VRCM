@@ -27,6 +27,7 @@ import io.github.vrcmteam.vrcm.ACTION_OPEN_NOTIFICATION_TARGET
 import io.github.vrcmteam.vrcm.EXTRA_NOTIFICATION_DESTINATION
 import io.github.vrcmteam.vrcm.EXTRA_NOTIFICATION_TARGET_ID
 import io.github.vrcmteam.vrcm.network.api.friends.date.FriendData
+import io.github.vrcmteam.vrcm.network.api.notification.data.resolveDefaultBoopEmoji
 import io.github.vrcmteam.vrcm.service.NotificationLaunchDestination
 import io.github.vrcmteam.vrcm.storage.SettingsDao
 import java.util.Date
@@ -67,6 +68,7 @@ class FriendNotificationFactory(private val context: Context) {
         destination: NotificationLaunchDestination,
         targetId: String,
         largeIcon: Bitmap? = null,
+        bigPicture: Bitmap? = null,
         receivedAtMillis: Long = System.currentTimeMillis(),
         showAvatarTimestamp: Boolean = false,
     ): Notification {
@@ -76,7 +78,13 @@ class FriendNotificationFactory(private val context: Context) {
             .setWhen(receivedAtMillis)
             .setCategory(Notification.CATEGORY_SOCIAL)
             .setAutoCancel(true)
-        if (message.length > LONG_MESSAGE_THRESHOLD) {
+        if (bigPicture != null) {
+            builder.setStyle(
+                Notification.BigPictureStyle()
+                    .bigPicture(bigPicture)
+                    .bigLargeIcon(largeIcon),
+            )
+        } else if (message.length > LONG_MESSAGE_THRESHOLD) {
             builder.setStyle(Notification.BigTextStyle().bigText(message))
         }
         if (largeIcon == null || !showAvatarTimestamp) {
@@ -163,6 +171,12 @@ class AndroidFriendOnlineNotifier(
         )
     }
 
+    private class PendingNotificationImages(
+        var pendingCount: Int,
+        var largeIcon: Bitmap? = null,
+        var bigPicture: Bitmap? = null,
+    )
+
     private fun notifySocial(
         id: Int,
         title: String,
@@ -170,11 +184,10 @@ class AndroidFriendOnlineNotifier(
         destination: NotificationLaunchDestination,
         targetId: String,
         iconUrl: String?,
+        bigPictureUrl: String? = null,
         showAvatarTimestamp: Boolean = false,
     ) {
-        val requestToken = Any()
         val receivedAtMillis = System.currentTimeMillis()
-        latestAvatarRequests[id] = requestToken
         notificationManager.notify(
             id,
             factory.social(
@@ -188,51 +201,95 @@ class AndroidFriendOnlineNotifier(
             ),
         )
         if (settingsDao.notificationCompatibilityModeEnabled) {
-            latestAvatarRequests.remove(id, requestToken)
+            latestAvatarRequests.remove(id)
             return
         }
-        val imageUrl = iconUrl?.trim()?.takeIf(String::isNotEmpty) ?: run {
-            latestAvatarRequests.remove(id, requestToken)
+        val avatarUrl = iconUrl?.trim()?.takeIf(String::isNotEmpty)
+        val pictureUrl = bigPictureUrl?.trim()?.takeIf(String::isNotEmpty)
+        val totalRequests = (if (avatarUrl != null) 1 else 0) + (if (pictureUrl != null) 1 else 0)
+        if (totalRequests == 0) {
+            latestAvatarRequests.remove(id)
             return
         }
-        val request = ImageRequest.Builder(context)
-            .data(imageUrl)
-            .size(NOTIFICATION_ICON_SIZE, NOTIFICATION_ICON_SIZE)
-            .scale(Scale.FILL)
-            .allowHardware(false)
-            .target(
-                onError = {
-                    Log.w("VRCMNotification", "Unable to load notification avatar: $imageUrl")
-                    latestAvatarRequests.remove(id, requestToken)
-                },
-                onSuccess = { image ->
-                    if (!latestAvatarRequests.remove(id, requestToken)) return@target
-                    if (settingsDao.notificationCompatibilityModeEnabled || !canNotify()) return@target
-                    notificationManager.notify(
-                        id,
-                        factory.social(
-                            id = id,
-                            title = title,
-                            message = message,
-                            destination = destination,
-                            targetId = targetId,
-                            largeIcon = notificationIcon(image.toBitmap()),
-                            receivedAtMillis = receivedAtMillis,
-                            showAvatarTimestamp = showAvatarTimestamp,
-                        ),
-                    )
-                },
-            )
-            .build()
-        imageLoader.enqueue(request)
+        val state = PendingNotificationImages(pendingCount = totalRequests)
+        latestAvatarRequests[id] = state
+
+        fun completeImageLoad(update: PendingNotificationImages.() -> Unit) {
+            synchronized(state) {
+                state.pendingCount--
+                if (latestAvatarRequests[id] !== state) return
+                if (state.pendingCount <= 0) {
+                    latestAvatarRequests.remove(id, state)
+                }
+                if (settingsDao.notificationCompatibilityModeEnabled || !canNotify()) return
+                state.update()
+                notificationManager.notify(
+                    id,
+                    factory.social(
+                        id = id,
+                        title = title,
+                        message = message,
+                        destination = destination,
+                        targetId = targetId,
+                        largeIcon = state.largeIcon,
+                        bigPicture = state.bigPicture,
+                        receivedAtMillis = receivedAtMillis,
+                        showAvatarTimestamp = showAvatarTimestamp,
+                    ),
+                )
+            }
+        }
+
+        fun failImageLoad(logMessage: String) {
+            Log.w("VRCMNotification", logMessage)
+            synchronized(state) {
+                state.pendingCount--
+                if (state.pendingCount <= 0) {
+                    latestAvatarRequests.remove(id, state)
+                }
+            }
+        }
+
+        avatarUrl?.let { url ->
+            val request = ImageRequest.Builder(context)
+                .data(url)
+                .size(NOTIFICATION_ICON_SIZE, NOTIFICATION_ICON_SIZE)
+                .scale(Scale.FILL)
+                .allowHardware(false)
+                .target(
+                    onError = { failImageLoad("Unable to load notification avatar: $url") },
+                    onSuccess = { image ->
+                        completeImageLoad { largeIcon = notificationIcon(image.toBitmap()) }
+                    },
+                )
+                .build()
+            imageLoader.enqueue(request)
+        }
+        pictureUrl?.let { url ->
+            val request = ImageRequest.Builder(context)
+                .data(url)
+                .size(BOOP_PICTURE_SIZE, BOOP_PICTURE_SIZE)
+                .scale(Scale.FIT)
+                .allowHardware(false)
+                .target(
+                    onError = { failImageLoad("Unable to load notification picture: $url") },
+                    onSuccess = { image ->
+                        completeImageLoad { bigPicture = image.toBitmap() }
+                    },
+                )
+                .build()
+            imageLoader.enqueue(request)
+        }
     }
-    override fun notifyBoop(notificationId: String, displayName: String, emojiId: String?, iconUrl: String?) {
+    override fun notifyBoop(
+        notificationId: String,
+        displayName: String,
+        emojiId: String?,
+        iconUrl: String?,
+        boopImageUrl: String?,
+    ) {
         if (!canNotify()) return
-        val glyph = when (emojiId) {
-            "default_heart" -> "❤"; "default_hand_wave" -> "👋"; "default_laugh" -> "😂"
-            "default_thumbs_up" -> "👍"; "default_thinking" -> "🤔"; "default_wow" -> "😮"
-            "default_angry" -> "😠"; else -> "✦"
-        }
+        val glyph = resolveDefaultBoopEmoji(emojiId)?.glyph ?: "✦"
         val id = notificationId.hashCode()
         notifySocial(
             id = id,
@@ -241,6 +298,7 @@ class AndroidFriendOnlineNotifier(
             destination = NotificationLaunchDestination.NotificationCenter,
             targetId = notificationId,
             iconUrl = iconUrl,
+            bigPictureUrl = boopImageUrl,
         )
     }
     override fun notifyFriendRequest(notificationId: String, displayName: String, iconUrl: String?) {
@@ -336,5 +394,6 @@ class AndroidFriendOnlineNotifier(
 
     private companion object {
         const val NOTIFICATION_ICON_SIZE = 64
+        const val BOOP_PICTURE_SIZE = 512
     }
 }

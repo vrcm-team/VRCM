@@ -16,17 +16,25 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil3.ImageLoader
+import coil3.compose.SubcomposeAsyncImage
 import io.github.vrcmteam.vrcm.getAppPlatform
 import io.github.vrcmteam.vrcm.core.extensions.capitalizeFirst
 import io.github.vrcmteam.vrcm.core.shared.SharedFlowCentre
 import io.github.vrcmteam.vrcm.network.api.attributes.NotificationType
+import io.github.vrcmteam.vrcm.network.api.notification.data.BoopImageReference
+import io.github.vrcmteam.vrcm.network.api.notification.data.DefaultBoopEmoji
+import io.github.vrcmteam.vrcm.network.api.notification.data.resolveDefaultBoopEmoji
 import io.github.vrcmteam.vrcm.presentation.compoments.AImage
 import io.github.vrcmteam.vrcm.presentation.compoments.ATooltipBox
 import io.github.vrcmteam.vrcm.presentation.compoments.ListStateOverlay
 import io.github.vrcmteam.vrcm.presentation.compoments.LocalSharedSuffixKey
+import io.github.vrcmteam.vrcm.presentation.compoments.LocationDialogContent
 import io.github.vrcmteam.vrcm.presentation.compoments.RefreshBox
 import io.github.vrcmteam.vrcm.presentation.compoments.ToastText
 import io.github.vrcmteam.vrcm.presentation.compoments.sharedBoundsBy
@@ -42,6 +50,7 @@ import io.github.vrcmteam.vrcm.presentation.screens.group.GroupProfileScreen
 import io.github.vrcmteam.vrcm.presentation.screens.group.data.GroupProfileVo
 import io.github.vrcmteam.vrcm.presentation.screens.gallery.GalleryPickerScreen
 import io.github.vrcmteam.vrcm.presentation.screens.gallery.GallerySelectionSessionStore
+import io.github.vrcmteam.vrcm.presentation.screens.gallery.ImagePreviewDialog
 import io.github.vrcmteam.vrcm.presentation.screens.home.data.*
 import io.github.vrcmteam.vrcm.presentation.screens.user.BoopSelectorDialog
 import io.github.vrcmteam.vrcm.presentation.screens.user.UserProfileScreen
@@ -81,6 +90,7 @@ fun NotificationCenterContent(
 ) {
     val model = koinInject<NotificationCenterModel>()
     val gallerySessions = koinInject<GallerySelectionSessionStore>()
+    val (_, setDialogContent) = LocationDialogContent.current
     val navigator = LocalNavigator.currentOrThrow
     LaunchedEffect(Unit) { model.refreshAllNotification() }
     val notifications by remember {
@@ -211,6 +221,27 @@ fun NotificationCenterContent(
                         onDelete = { model.deleteNotification(item) },
                         onResponse = onResponse,
                         onExternalLink = { externalLink = it },
+                        onPreviewBoopImage = { boopItem, boopImage ->
+                            val fileName = "boop_${boopItem.id}"
+                            setDialogContent(
+                                if (boopImage.fileId != null) {
+                                    ImagePreviewDialog(
+                                        fileId = boopImage.fileId,
+                                        fileName = fileName,
+                                        fileExtension = ".png",
+                                        fileVersion = boopImage.fileVersion,
+                                    )
+                                } else {
+                                    ImagePreviewDialog(
+                                        fileId = "boop:${boopItem.identity.stableKey}",
+                                        fileName = fileName,
+                                        fileExtension = ".png",
+                                        directImageUrl = boopImage.previewUrl,
+                                        isPrintLayout = false,
+                                    )
+                                },
+                            )
+                        },
                         onPhotoReply = photoReply@{
                             if (pendingPhotoGallerySession != null) return@photoReply
                             val sessionKey = model.currentSessionKey ?: return@photoReply
@@ -308,6 +339,7 @@ private fun LazyItemScope.NotificationItem(
     onDelete: () -> Unit,
     onResponse: (NotificationItemData, NotificationItemData.ActionData) -> Unit,
     onExternalLink: (NotificationActionTarget.External) -> Unit,
+    onPreviewBoopImage: (NotificationItemData, BoopImageReference) -> Unit,
     onPhotoReply: () -> Unit,
     onPhotoRetry: () -> Unit,
 ) {
@@ -378,6 +410,9 @@ private fun LazyItemScope.NotificationItem(
             },
     ) {
         Column(Modifier.fillMaxWidth().padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            val defaultBoopEmoji = remember(isBoop, item.boopEmojiId) {
+                if (isBoop) resolveDefaultBoopEmoji(item.boopEmojiId) else null
+            }
             Row(Modifier.fillMaxWidth().heightIn(min = 80.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 AImage(
                     modifier = Modifier
@@ -432,6 +467,22 @@ private fun LazyItemScope.NotificationItem(
                         },
                         style = AppTheme.type.caption2Emphasized,
                         color = AppTheme.colors.tertiaryLabel,
+                    )
+                }
+                if (item.boopImage != null) {
+                    BoopImageThumbnail(
+                        boopImage = item.boopImage,
+                        enabled = !pending,
+                        modifier = Modifier.align(Alignment.CenterVertically),
+                        onClick = {
+                            if (!item.seen) onRead()
+                            onPreviewBoopImage(item, item.boopImage)
+                        },
+                    )
+                } else if (defaultBoopEmoji != null) {
+                    BoopDefaultEmojiBadge(
+                        emoji = defaultBoopEmoji,
+                        modifier = Modifier.align(Alignment.CenterVertically),
                     )
                 }
             }
@@ -536,6 +587,67 @@ private fun LazyItemScope.NotificationItem(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun BoopImageThumbnail(
+    boopImage: BoopImageReference,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    // 56dp 方形缩略图位于通知主体右侧：保持 1:1 比例且满足最小点击区，避免挤压中间文案列。
+    Box(
+        modifier = modifier
+            .size(56.dp)
+            .clip(AppShapes.m)
+            .background(AppTheme.colors.tertiaryGroupedBackground)
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        SubcomposeAsyncImage(
+            model = boopImage.thumbnailUrl,
+            contentDescription = boopImage.label ?: strings.notificationBoopImage,
+            imageLoader = koinInject<ImageLoader>(),
+            contentScale = ContentScale.Fit,
+            modifier = Modifier.fillMaxSize().padding(4.dp),
+            loading = {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    AppActivityIndicator(Modifier.size(18.dp))
+                }
+            },
+            error = {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    AppIcon(
+                        imageVector = AppIcons.Gallery,
+                        contentDescription = strings.imageLoadFailed,
+                        modifier = Modifier.size(20.dp),
+                        tint = AppTheme.colors.tertiaryLabel,
+                    )
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun BoopDefaultEmojiBadge(
+    emoji: DefaultBoopEmoji,
+    modifier: Modifier = Modifier,
+) {
+    // 与自定义戳一戳缩略图保持相同 56dp 方形尺寸，统一通知卡片右侧视觉重心。
+    Box(
+        modifier = modifier
+            .size(56.dp)
+            .clip(AppShapes.m)
+            .background(AppTheme.colors.tertiaryGroupedBackground),
+        contentAlignment = Alignment.Center,
+    ) {
+        AppText(
+            text = emoji.glyph,
+            fontSize = 28.sp,
+        )
     }
 }
 

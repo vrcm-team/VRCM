@@ -58,13 +58,14 @@ class ImagePreviewDialog(
     private val fileExtension: String,
     private val directImageUrl: String? = null,
     private val fileVersion: Int? = null,
+    private val isPrintLayout: Boolean = directImageUrl != null,
 ) : SharedDialog {
 
     override val transitionDurationMillis: Int =
-        if (directImageUrl != null) PrintTotalTransitionDurationMillis else 0
+        if (isPrintLayout) PrintTotalTransitionDurationMillis else 0
 
     override val sharedTransitionKey: String?
-        get() = if (directImageUrl != null) fileId else null
+        get() = if (isPrintLayout) fileId else null
 
     @Composable
     override fun Content(animatedVisibilityScope: AnimatedVisibilityScope) {
@@ -105,7 +106,7 @@ class ImagePreviewDialog(
                         // 移除对话框
                         setDialogContent(null)
                     },
-                    printLayoutEnabled = directImageUrl != null,
+                    printLayoutEnabled = isPrintLayout,
                 )
             }
 
