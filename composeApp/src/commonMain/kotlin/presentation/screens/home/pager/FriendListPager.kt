@@ -130,10 +130,9 @@ fun FriendsDirectoryContent(
                         getSelectedGroup = FriendGroupOptions::selectedGroup,
                         updateOptions = { current, selected -> current.copy(selectedGroup = selected) },
                         onClearGroup = model::openFavoriteGroupClearConfirmation,
-                        clearGroupEnabled = options.selectedGroup
-                            ?.let(model::canClearFavoriteGroup) == true,
-                        clearGroupInProgress = clearState.isClearing &&
-                            clearState.group?.type == FavoriteType.Friend.value,
+                        canClearGroup = model::canClearFavoriteGroup,
+                        clearingGroup = clearState.group.takeIf { clearState.isClearing },
+                        clearGroupInProgress = clearState.isClearing,
                         clearGroupContentDescription = strings.favoriteGroupClearAction,
                         onEditGroup = model::openFavoriteGroupEditor,
                         editGroupContentDescription = strings.favoriteGroupEditAction,

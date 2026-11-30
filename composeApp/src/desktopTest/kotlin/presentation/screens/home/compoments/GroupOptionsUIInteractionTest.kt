@@ -1,0 +1,307 @@
+package io.github.vrcmteam.vrcm.presentation.screens.home.compoments
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.rightClick
+import androidx.compose.ui.test.runComposeUiTest
+import io.github.vrcmteam.vrcm.network.api.attributes.FavoriteType
+import io.github.vrcmteam.vrcm.network.api.favorite.data.FavoriteData
+import io.github.vrcmteam.vrcm.network.api.favorite.data.FavoriteGroupData
+import io.github.vrcmteam.vrcm.presentation.designsystem.AppTheme
+import io.github.vrcmteam.vrcm.presentation.screens.home.pager.FriendGroupOptions
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+
+@OptIn(ExperimentalTestApi::class)
+class GroupOptionsUIInteractionTest {
+
+    private fun testGroup(
+        name: String,
+        displayName: String = name,
+        ownerId: String = "usr_self",
+        type: String = FavoriteType.Friend.value,
+    ) = FavoriteGroupData(
+        id = "fgrp_$name",
+        ownerId = ownerId,
+        type = type,
+        visibility = "private",
+        displayName = displayName,
+        name = name,
+        ownerDisplayName = "Tester",
+        tags = emptyList(),
+    )
+
+    private fun testFavorite(id: String) = FavoriteData(
+        favoriteId = "usr_$id",
+        id = "fvrt_$id",
+        tags = emptyList(),
+        type = FavoriteType.Friend.value,
+    )
+
+    @Test
+    fun longPressOnUnselectedCloudGroupTargetsThatGroupWithoutChangingSelection() = runComposeUiTest {
+        val group0 = testGroup("group_0", "Close Friends")
+        val group1 = testGroup("group_1", "Game Buddies")
+        var options by mutableStateOf(FriendGroupOptions(selectedGroup = null))
+        var editedGroup: FavoriteGroupData? = null
+        var clearedGroup: FavoriteGroupData? = null
+
+        val groups = linkedMapOf(
+            group0 to listOf(testFavorite("1")),
+            group1 to listOf(testFavorite("2"), testFavorite("3")),
+        )
+
+        setContent {
+            AppTheme(dark = false) {
+                GroupOptionsUI(
+                    currentOptions = options,
+                    favoriteType = FavoriteType.Friend,
+                    favoriteGroups = groups,
+                    total = 3,
+                    defaultText = "All Friends",
+                    onOptionsChanged = { options = it },
+                    getSelectedGroup = FriendGroupOptions::selectedGroup,
+                    updateOptions = { current, selected -> current.copy(selectedGroup = selected) },
+                    onClearGroup = { clearedGroup = it },
+                    canClearGroup = { groups[it].orEmpty().isNotEmpty() },
+                    clearGroupContentDescription = "Clear group",
+                    onEditGroup = { editedGroup = it },
+                    editGroupContentDescription = "Edit group",
+                    maxFavoritesPerGroup = 150,
+                )
+            }
+        }
+
+        // Long-pressing an unselected cloud group opens its action menu without changing selection.
+        onNodeWithText("Game Buddies").performTouchInput { longClick() }
+        onNodeWithText("Edit group").performClick()
+
+        assertNull(options.selectedGroup)
+        assertEquals(group1, editedGroup)
+        assertNull(clearedGroup)
+
+        // Long-pressing again and choosing Clear targets the long-pressed group as well.
+        onNodeWithText("Game Buddies").performTouchInput { longClick() }
+        onNodeWithText("Clear group").performClick()
+
+        assertNull(options.selectedGroup)
+        assertEquals(group1, clearedGroup)
+    }
+
+    @Test
+    fun clickSelectsGroupAndSecondClickOpensActionsMenu() = runComposeUiTest {
+        val group0 = testGroup("group_0", "Close Friends")
+        var options by mutableStateOf(FriendGroupOptions(selectedGroup = null))
+        var editedGroup: FavoriteGroupData? = null
+
+        val groups = linkedMapOf(group0 to listOf(testFavorite("1")))
+
+        setContent {
+            AppTheme(dark = false) {
+                GroupOptionsUI(
+                    currentOptions = options,
+                    favoriteType = FavoriteType.Friend,
+                    favoriteGroups = groups,
+                    total = 1,
+                    defaultText = "All Friends",
+                    onOptionsChanged = { options = it },
+                    getSelectedGroup = FriendGroupOptions::selectedGroup,
+                    updateOptions = { current, selected -> current.copy(selectedGroup = selected) },
+                    onClearGroup = {},
+                    canClearGroup = { true },
+                    clearGroupContentDescription = "Clear group",
+                    onEditGroup = { editedGroup = it },
+                    editGroupContentDescription = "Edit group",
+                    maxFavoritesPerGroup = 150,
+                )
+            }
+        }
+
+        // First click selects the group without opening the menu.
+        onNodeWithText("Close Friends").performClick()
+        assertEquals(group0, options.selectedGroup)
+        onNodeWithText("Edit group").assertDoesNotExist()
+
+        // Second click on the already selected cloud group opens the menu.
+        onNodeWithText("Close Friends").performClick()
+        onNodeWithText("Edit group").performClick()
+        assertEquals(group0, editedGroup)
+    }
+
+    @Test
+    fun allAndLocalChipsNeverOpenActionsMenu() = runComposeUiTest {
+        val localGroup = testGroup("local_friend", "local", ownerId = "local")
+        var options by mutableStateOf(FriendGroupOptions(selectedGroup = null))
+        var editCalls = 0
+        var clearCalls = 0
+
+        val groups = linkedMapOf(localGroup to listOf(testFavorite("1")))
+
+        setContent {
+            AppTheme(dark = false) {
+                GroupOptionsUI(
+                    currentOptions = options,
+                    favoriteType = FavoriteType.Friend,
+                    favoriteGroups = groups,
+                    total = 1,
+                    defaultText = "All Friends",
+                    onOptionsChanged = { options = it },
+                    getSelectedGroup = FriendGroupOptions::selectedGroup,
+                    updateOptions = { current, selected -> current.copy(selectedGroup = selected) },
+                    onClearGroup = { clearCalls++ },
+                    canClearGroup = { true },
+                    clearGroupContentDescription = "Clear group",
+                    onEditGroup = { editCalls++ },
+                    editGroupContentDescription = "Edit group",
+                    maxFavoritesPerGroup = 150,
+                )
+            }
+        }
+
+        onNodeWithText("All Friends").performTouchInput { longClick() }
+        onNodeWithText("Edit group").assertDoesNotExist()
+        onNodeWithText("Clear group").assertDoesNotExist()
+
+        onNodeWithText("local").performClick()
+        assertEquals(localGroup, options.selectedGroup)
+        onNodeWithText("local").performClick()
+        onNodeWithText("local").performTouchInput { longClick() }
+        onNodeWithText("Edit group").assertDoesNotExist()
+        onNodeWithText("Clear group").assertDoesNotExist()
+        assertEquals(0, editCalls)
+        assertEquals(0, clearCalls)
+    }
+
+    @Test
+    fun emptyGroupDisablesClearActionWhileKeepingEditEnabled() = runComposeUiTest {
+        val emptyGroup = testGroup("group_0", "Empty Group")
+        var options by mutableStateOf(FriendGroupOptions(selectedGroup = emptyGroup))
+        var editCalls = 0
+        var clearCalls = 0
+
+        val groups = linkedMapOf(emptyGroup to emptyList<FavoriteData>())
+
+        setContent {
+            AppTheme(dark = false) {
+                GroupOptionsUI(
+                    currentOptions = options,
+                    favoriteType = FavoriteType.Friend,
+                    favoriteGroups = groups,
+                    total = 0,
+                    defaultText = "All Friends",
+                    onOptionsChanged = { options = it },
+                    getSelectedGroup = FriendGroupOptions::selectedGroup,
+                    updateOptions = { current, selected -> current.copy(selectedGroup = selected) },
+                    onClearGroup = { clearCalls++ },
+                    canClearGroup = { groups[it].orEmpty().isNotEmpty() },
+                    clearGroupContentDescription = "Clear group",
+                    onEditGroup = { editCalls++ },
+                    editGroupContentDescription = "Edit group",
+                    maxFavoritesPerGroup = 150,
+                )
+            }
+        }
+
+        onNodeWithText("Empty Group").performTouchInput { longClick() }
+        onNodeWithText("Clear group").assertIsNotEnabled()
+        onNodeWithText("Edit group").performClick()
+
+        assertEquals(1, editCalls)
+        assertEquals(0, clearCalls)
+    }
+
+    @Test
+    fun secondaryClickOpensActionsMenuForCloudGroupOnly() = runComposeUiTest {
+        val cloudGroup = testGroup("group_1", "Raid Team")
+        val localGroup = testGroup("local_friend", "local", ownerId = "local")
+        var options by mutableStateOf(FriendGroupOptions(selectedGroup = null))
+        var editedGroup: FavoriteGroupData? = null
+
+        val groups = linkedMapOf(
+            cloudGroup to listOf(testFavorite("1")),
+            localGroup to listOf(testFavorite("2")),
+        )
+
+        setContent {
+            AppTheme(dark = false) {
+                GroupOptionsUI(
+                    currentOptions = options,
+                    favoriteType = FavoriteType.Friend,
+                    favoriteGroups = groups,
+                    total = 2,
+                    defaultText = "All Friends",
+                    onOptionsChanged = { options = it },
+                    getSelectedGroup = FriendGroupOptions::selectedGroup,
+                    updateOptions = { current, selected -> current.copy(selectedGroup = selected) },
+                    onClearGroup = {},
+                    canClearGroup = { true },
+                    clearGroupContentDescription = "Clear group",
+                    onEditGroup = { editedGroup = it },
+                    editGroupContentDescription = "Edit group",
+                    maxFavoritesPerGroup = 150,
+                )
+            }
+        }
+
+        onNodeWithText("All Friends").performMouseInput { rightClick() }
+        onNodeWithText("Edit group").assertDoesNotExist()
+
+        onNodeWithText("local").performMouseInput { rightClick() }
+        onNodeWithText("Edit group").assertDoesNotExist()
+
+        onNodeWithText("Raid Team").performMouseInput { rightClick() }
+        onNodeWithText("Edit group").performClick()
+
+        assertNull(options.selectedGroup)
+        assertEquals(cloudGroup, editedGroup)
+    }
+
+    @Test
+    fun clearInProgressDisablesClearActionWhileKeepingEditEnabled() = runComposeUiTest {
+        val group0 = testGroup("group_0", "Close Friends")
+        var options by mutableStateOf(FriendGroupOptions(selectedGroup = null))
+        var editCalls = 0
+        var clearCalls = 0
+
+        val groups = linkedMapOf(group0 to listOf(testFavorite("1")))
+
+        setContent {
+            AppTheme(dark = false) {
+                GroupOptionsUI(
+                    currentOptions = options,
+                    favoriteType = FavoriteType.Friend,
+                    favoriteGroups = groups,
+                    total = 1,
+                    defaultText = "All Friends",
+                    onOptionsChanged = { options = it },
+                    getSelectedGroup = FriendGroupOptions::selectedGroup,
+                    updateOptions = { current, selected -> current.copy(selectedGroup = selected) },
+                    onClearGroup = { clearCalls++ },
+                    canClearGroup = { true },
+                    clearingGroup = group0,
+                    clearGroupInProgress = true,
+                    clearGroupContentDescription = "Clear group",
+                    onEditGroup = { editCalls++ },
+                    editGroupContentDescription = "Edit group",
+                    maxFavoritesPerGroup = 150,
+                )
+            }
+        }
+
+        onNodeWithText("Close Friends").performTouchInput { longClick() }
+        onNodeWithText("Clear group").assertIsNotEnabled()
+        onNodeWithText("Edit group").performClick()
+
+        assertEquals(1, editCalls)
+        assertEquals(0, clearCalls)
+    }
+}
