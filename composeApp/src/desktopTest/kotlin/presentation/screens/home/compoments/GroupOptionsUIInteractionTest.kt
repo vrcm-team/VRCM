@@ -1,9 +1,13 @@
 package io.github.vrcmteam.vrcm.presentation.screens.home.compoments
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithText
@@ -12,6 +16,7 @@ import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.rightClick
 import androidx.compose.ui.test.runComposeUiTest
+import androidx.compose.ui.unit.dp
 import io.github.vrcmteam.vrcm.network.api.attributes.FavoriteType
 import io.github.vrcmteam.vrcm.network.api.favorite.data.FavoriteData
 import io.github.vrcmteam.vrcm.network.api.favorite.data.FavoriteGroupData
@@ -303,5 +308,91 @@ class GroupOptionsUIInteractionTest {
 
         assertEquals(1, editCalls)
         assertEquals(0, clearCalls)
+    }
+
+    @Test
+    fun clickingAlreadySelectedAllOrLocalDoesNotReemitOptionsChanged() = runComposeUiTest {
+        val localGroup = testGroup("local_friend", "local", ownerId = "local")
+        var options by mutableStateOf(FriendGroupOptions(selectedGroup = null))
+        var optionChangeCalls = 0
+        val groups = linkedMapOf(localGroup to listOf(testFavorite("1")))
+
+        setContent {
+            AppTheme(dark = false) {
+                GroupOptionsUI(
+                    currentOptions = options,
+                    favoriteType = FavoriteType.Friend,
+                    favoriteGroups = groups,
+                    total = 1,
+                    defaultText = "All Friends",
+                    onOptionsChanged = {
+                        optionChangeCalls++
+                        options = it
+                    },
+                    getSelectedGroup = FriendGroupOptions::selectedGroup,
+                    updateOptions = { current, selected -> current.copy(selectedGroup = selected) },
+                    onClearGroup = {},
+                    canClearGroup = { true },
+                    clearGroupContentDescription = "Clear group",
+                    onEditGroup = {},
+                    editGroupContentDescription = "Edit group",
+                    maxFavoritesPerGroup = 150,
+                )
+            }
+        }
+
+        // Clicking the already selected "All" chip should be a no-op.
+        onNodeWithText("All Friends").performClick()
+        assertEquals(0, optionChangeCalls)
+
+        // Switching to "local" emits once; clicking it again should be a no-op.
+        onNodeWithText("local").performClick()
+        assertEquals(1, optionChangeCalls)
+        onNodeWithText("local").performClick()
+        assertEquals(1, optionChangeCalls)
+    }
+
+    @Test
+    fun selectedOffscreenGroupScrollsIntoViewWhenGroupsLoadAsynchronously() = runComposeUiTest {
+        val group0 = testGroup("group_0", "Close Friends")
+        val group1 = testGroup("group_1", "Game Buddies")
+        val group2 = testGroup("group_2", "Event Hosts")
+        val group3 = testGroup("group_3", "Late Night Crew")
+        var options by mutableStateOf(FriendGroupOptions(selectedGroup = group3))
+        var favoriteGroups by mutableStateOf<Map<FavoriteGroupData, List<FavoriteData>>>(emptyMap())
+
+        setContent {
+            AppTheme(dark = false) {
+                Box(modifier = Modifier.width(220.dp)) {
+                    GroupOptionsUI(
+                        currentOptions = options,
+                        favoriteType = FavoriteType.Friend,
+                        favoriteGroups = favoriteGroups,
+                        total = 4,
+                        defaultText = "All Friends",
+                        onOptionsChanged = { options = it },
+                        getSelectedGroup = FriendGroupOptions::selectedGroup,
+                        updateOptions = { current, selected -> current.copy(selectedGroup = selected) },
+                        onClearGroup = {},
+                        canClearGroup = { true },
+                        clearGroupContentDescription = "Clear group",
+                        onEditGroup = {},
+                        editGroupContentDescription = "Edit group",
+                        maxFavoritesPerGroup = 150,
+                    )
+                }
+            }
+        }
+
+        waitForIdle()
+        favoriteGroups = linkedMapOf(
+            group0 to listOf(testFavorite("1")),
+            group1 to listOf(testFavorite("2")),
+            group2 to listOf(testFavorite("3")),
+            group3 to listOf(testFavorite("4")),
+        )
+        waitForIdle()
+
+        onNodeWithText("Late Night Crew").assertIsDisplayed()
     }
 }

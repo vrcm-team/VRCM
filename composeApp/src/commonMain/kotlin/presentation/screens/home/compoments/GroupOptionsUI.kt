@@ -11,6 +11,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -39,6 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -95,10 +97,21 @@ fun <T> GroupOptionsUI(
 ) {
     val selectedGroup = getSelectedGroup(currentOptions)
     val selectedGroupKey = selectedGroup?.stableGroupKey()
-    val selectedCanManage = selectedGroup?.isManageableFor(favoriteType) == true &&
-        (onEditGroup != null || onClearGroup != null)
-    val groupEntries = remember(favoriteGroups) { favoriteGroups.entries.toList() }
+    val hasGroupActions = onEditGroup != null || onClearGroup != null
+    val selectedCanManage = selectedGroup?.isManageableFor(favoriteType) == true && hasGroupActions
+    val groupEntries = remember(favoriteGroups) {
+        favoriteGroups.entries.distinctBy { it.key.stableGroupKey() }
+    }
     val groupKeys = remember(groupEntries) { groupEntries.map { it.key.stableGroupKey() } }
+    val manageableGroupKeys = remember(groupEntries, favoriteType, hasGroupActions) {
+        if (!hasGroupActions) {
+            emptySet()
+        } else {
+            groupEntries.mapNotNullTo(mutableSetOf()) { (group, _) ->
+                group.stableGroupKey().takeIf { group.isManageableFor(favoriteType) }
+            }
+        }
+    }
     val selectedGroupIndex = remember(selectedGroupKey, groupKeys) {
         if (selectedGroupKey == null) 0 else groupKeys.indexOf(selectedGroupKey).takeIf { it >= 0 }?.plus(1)
     }
@@ -106,36 +119,51 @@ fun <T> GroupOptionsUI(
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
     val moreActionsLabel = strings.profileActionMore
+    val editLabel = editGroupContentDescription.ifBlank { strings.favoriteGroupEditAction }
+    val clearLabel = clearGroupContentDescription.ifBlank { strings.favoriteGroupClearAction }
     val longClickLabel = when {
         onEditGroup != null && onClearGroup != null -> moreActionsLabel
-        onEditGroup != null -> editGroupContentDescription.ifBlank { moreActionsLabel }
-        onClearGroup != null -> clearGroupContentDescription.ifBlank { moreActionsLabel }
+        onEditGroup != null -> editLabel
+        onClearGroup != null -> clearLabel
         else -> null
     }
     var expandedMenuGroupKey by remember { mutableStateOf<String?>(null) }
+    val lastSelectedGroupKey = remember { ValueRef(selectedGroupKey) }
 
-    LaunchedEffect(groupKeys) {
-        if (expandedMenuGroupKey != null && expandedMenuGroupKey !in groupKeys) {
+    LaunchedEffect(manageableGroupKeys) {
+        if (expandedMenuGroupKey != null && expandedMenuGroupKey !in manageableGroupKeys) {
             expandedMenuGroupKey = null
         }
     }
 
     LaunchedEffect(selectedGroupKey, selectedGroupIndex) {
+        val newlySelected = lastSelectedGroupKey.value != selectedGroupKey
+        lastSelectedGroupKey.value = selectedGroupKey
         val targetIndex = selectedGroupIndex ?: return@LaunchedEffect
         val layoutInfo = snapshotFlow { listState.layoutInfo }
-            .first { it.visibleItemsInfo.isNotEmpty() }
+            .first { it.totalItemsCount > targetIndex && it.visibleItemsInfo.isNotEmpty() }
         val visibleTarget = layoutInfo.visibleItemsInfo.firstOrNull { it.index == targetIndex }
-        val indicatorAllowancePx = if (selectedCanManage) {
-            with(density) { SelectedIndicatorAllowance.roundToPx() }
+        if (visibleTarget == null) {
+            listState.animateScrollToItem(targetIndex)
+            return@LaunchedEffect
+        }
+        val selectedAlreadyShowsClearing = clearGroupInProgress &&
+            clearingGroup?.stableGroupKey() == selectedGroupKey
+        val indicatorAllowancePx = if (newlySelected && selectedCanManage && !selectedAlreadyShowsClearing) {
+            with(density) { (ChipContentSpacing + ChipTrailingIconSize).roundToPx() }
         } else {
             0
         }
-        val contentViewportEnd = layoutInfo.viewportEndOffset - layoutInfo.afterContentPadding
-        val isFullyVisible = visibleTarget != null &&
-            visibleTarget.offset >= 0 &&
-            visibleTarget.offset + visibleTarget.size + indicatorAllowancePx <= contentViewportEnd
-        if (!isFullyVisible) {
-            listState.animateScrollToItem(targetIndex)
+        val contentViewportEnd = (layoutInfo.viewportEndOffset - layoutInfo.afterContentPadding).coerceAtLeast(0)
+        val itemStart = visibleTarget.offset
+        val itemEnd = visibleTarget.offset + visibleTarget.size + indicatorAllowancePx
+        val scrollDelta = when {
+            itemStart < 0 -> itemStart.toFloat()
+            itemEnd > contentViewportEnd -> (itemEnd - contentViewportEnd).coerceAtMost(itemStart).toFloat()
+            else -> 0f
+        }
+        if (scrollDelta != 0f) {
+            listState.animateScrollBy(scrollDelta)
         }
     }
 
@@ -155,7 +183,9 @@ fun <T> GroupOptionsUI(
                 isClearing = false,
                 onClick = {
                     expandedMenuGroupKey = null
-                    onOptionsChanged(updateOptions(currentOptions, null))
+                    if (selectedGroup != null) {
+                        onOptionsChanged(updateOptions(currentOptions, null))
+                    }
                 },
             )
         }
@@ -166,8 +196,7 @@ fun <T> GroupOptionsUI(
         ) { (group, data) ->
             val groupKey = group.stableGroupKey()
             val isSelected = selectedGroupKey == groupKey
-            val canManage = group.isManageableFor(favoriteType) &&
-                (onEditGroup != null || onClearGroup != null)
+            val canManage = group.isManageableFor(favoriteType) && hasGroupActions
             val isClearingThisGroup = clearGroupInProgress &&
                 clearingGroup?.stableGroupKey() == groupKey
             val menuExpanded = canManage && expandedMenuGroupKey == groupKey
@@ -187,13 +216,16 @@ fun <T> GroupOptionsUI(
                     showMoreIndicator = isSelected && canManage,
                     isClearing = isClearingThisGroup,
                     onClick = {
-                        if (isSelected && canManage) {
-                            openMenu()
-                        } else {
-                            expandedMenuGroupKey = null
-                            onOptionsChanged(updateOptions(currentOptions, group))
+                        when {
+                            isSelected && canManage -> openMenu()
+                            !isSelected -> {
+                                expandedMenuGroupKey = null
+                                onOptionsChanged(updateOptions(currentOptions, group))
+                            }
+                            else -> expandedMenuGroupKey = null
                         }
                     },
+                    onClickLabel = if (isSelected && canManage) moreActionsLabel else null,
                     onLongClick = if (canManage) {
                         {
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -217,7 +249,7 @@ fun <T> GroupOptionsUI(
                     ) {
                         if (onEditGroup != null) {
                             AppMenuItem(
-                                text = { AppText(editGroupContentDescription) },
+                                text = { AppText(editLabel) },
                                 leadingIcon = {
                                     AppIcon(
                                         imageVector = AppIcons.Edit,
@@ -236,7 +268,7 @@ fun <T> GroupOptionsUI(
                         }
                         if (onClearGroup != null) {
                             AppMenuItem(
-                                text = { AppText(clearGroupContentDescription) },
+                                text = { AppText(clearLabel) },
                                 leadingIcon = {
                                     AppIcon(
                                         imageVector = AppIcons.Delete,
@@ -270,6 +302,7 @@ private fun FavoriteGroupChip(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    onClickLabel: String? = null,
     onLongClick: (() -> Unit)? = null,
     onLongClickLabel: String? = null,
     onSecondaryClick: (() -> Unit)? = null,
@@ -300,6 +333,7 @@ private fun FavoriteGroupChip(
                     val event = awaitPointerEvent()
                     val isFreshSecondaryPress = event.type == PointerEventType.Press &&
                         event.buttons.isSecondaryPressed &&
+                        !event.buttons.isPrimaryPressed &&
                         event.changes.any { !it.isConsumed && it.pressed && !it.previousPressed }
                     if (isFreshSecondaryPress) {
                         event.changes.forEach { it.consume() }
@@ -323,6 +357,7 @@ private fun FavoriteGroupChip(
                 indication = LocalIndication.current,
                 enabled = enabled,
                 role = Role.Tab,
+                onClickLabel = onClickLabel,
                 onClick = onClick,
                 onLongClick = onLongClick,
                 onLongClickLabel = onLongClickLabel,
@@ -330,7 +365,7 @@ private fun FavoriteGroupChip(
             .enabledAlpha(enabled)
             .defaultMinSize(minHeight = 34.dp)
             .padding(horizontal = 12.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(ChipContentSpacing),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         ProvideContentColor(foreground, AppTheme.type.footnoteEmphasized) {
@@ -346,7 +381,7 @@ private fun FavoriteGroupChip(
                 color = countColor,
                 maxLines = 1,
             )
-            val lastIndicatorWasClearing = remember { mutableStateOf(isClearing) }
+            val lastIndicatorWasClearing = remember { ValueRef(isClearing) }
             val showClearingIndicator = when {
                 isClearing -> true
                 showMoreIndicator -> false
@@ -362,14 +397,14 @@ private fun FavoriteGroupChip(
             ) {
                 if (showClearingIndicator) {
                     AppActivityIndicator(
-                        modifier = Modifier.size(14.dp),
+                        modifier = Modifier.size(ChipTrailingIconSize),
                         color = foreground,
                     )
                 } else {
                     AppIcon(
                         imageVector = AppIcons.More,
                         contentDescription = null,
-                        modifier = Modifier.size(14.dp),
+                        modifier = Modifier.size(ChipTrailingIconSize),
                         tint = foreground,
                     )
                 }
@@ -378,7 +413,10 @@ private fun FavoriteGroupChip(
     }
 }
 
-private val SelectedIndicatorAllowance = 20.dp
+private class ValueRef<T>(var value: T)
+
+private val ChipContentSpacing = 6.dp
+private val ChipTrailingIconSize = 14.dp
 
 private fun FavoriteGroupData.stableGroupKey(): String = "$ownerId:$type:$name"
 
