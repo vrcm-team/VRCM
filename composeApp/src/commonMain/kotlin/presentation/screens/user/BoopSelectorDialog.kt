@@ -24,13 +24,14 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import coil3.ImageLoader
-import coil3.compose.SubcomposeAsyncImage
+import io.github.vrcmteam.vrcm.core.shared.SharedFlowCentre
+import io.github.vrcmteam.vrcm.presentation.compoments.AImage
 import io.github.vrcmteam.vrcm.presentation.designsystem.AppActivityIndicator
 import io.github.vrcmteam.vrcm.presentation.designsystem.AppAlert
 import io.github.vrcmteam.vrcm.presentation.designsystem.AppButton
@@ -44,9 +45,7 @@ import io.github.vrcmteam.vrcm.presentation.designsystem.AppTheme
 import io.github.vrcmteam.vrcm.presentation.settings.locale.strings
 import io.github.vrcmteam.vrcm.presentation.supports.AppIcons
 import io.github.vrcmteam.vrcm.service.BoopCatalogSectionState
-import io.github.vrcmteam.vrcm.service.BoopCustomEmojiOption
 import io.github.vrcmteam.vrcm.service.BoopEmojiCatalogService
-import io.github.vrcmteam.vrcm.service.BoopInventoryEmojiOption
 import io.github.vrcmteam.vrcm.service.BoopPayload
 import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
@@ -73,15 +72,28 @@ internal fun BoopSelectorDialog(
 ) {
     if (!visible) return
     val catalogService = koinInject<BoopEmojiCatalogService>()
-    val imageLoader = koinInject<ImageLoader>()
     val catalogState by catalogService.state.collectAsState()
+    val currentSession by SharedFlowCentre.currentSession.collectAsState()
+    val activeUserId = currentSession?.token?.userId
     val scope = rememberCoroutineScope()
 
-    var selectedTab by remember { mutableStateOf(BoopSelectorTab.Default) }
-    var selectedPayload by remember { mutableStateOf(BoopPayload.Default) }
+    var selectedTab by remember(activeUserId) { mutableStateOf(BoopSelectorTab.Default) }
+    var selectedPayload by remember(activeUserId) { mutableStateOf(BoopPayload.Default) }
 
-    LaunchedEffect(catalogState.userId) {
+    LaunchedEffect(activeUserId) {
         catalogService.ensureLoaded()
+    }
+
+    val isCurrentAccountCatalog = activeUserId != null && catalogState.userId == activeUserId
+    val inventorySection = if (isCurrentAccountCatalog) {
+        catalogState.inventory
+    } else {
+        BoopCatalogSectionState.Idle
+    }
+    val customSection = if (isCurrentAccountCatalog) {
+        catalogState.custom
+    } else {
+        BoopCatalogSectionState.Idle
     }
 
     val defaultOptions = listOf(
@@ -111,11 +123,17 @@ internal fun BoopSelectorDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 AppSegmentedControl(
-                    options = tabLabels,
+                    count = tabLabels.size,
                     selectedIndex = tabs.indexOf(selectedTab),
                     onSelect = { index -> selectedTab = tabs[index] },
                     enabled = !sending,
-                )
+                ) { index ->
+                    AppText(
+                        text = tabLabels[index],
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
                 // 保持三个标签页一致的最小/最大内容区高度，切换分类时弹窗不会剧烈跳动。
                 Box(
                     modifier = Modifier
@@ -131,24 +149,36 @@ internal fun BoopSelectorDialog(
                             onSelect = { selectedPayload = BoopPayload(emojiId = it) },
                         )
 
-                        BoopSelectorTab.Inventory -> InventoryBoopGrid(
-                            section = catalogState.inventory,
-                            hasActiveSession = catalogState.userId != null,
-                            imageLoader = imageLoader,
-                            selectedPayload = selectedPayload,
+                        BoopSelectorTab.Inventory -> BoopCatalogImageGrid(
+                            section = inventorySection,
+                            hasActiveSession = activeUserId != null,
+                            emptyMessage = strings.boopInventoryEmpty,
+                            fallbackDescription = strings.boopTabInventory,
                             enabled = !sending,
+                            itemKey = { it.inventoryItemId },
+                            itemImageUrl = { it.imageUrl },
+                            itemName = { it.name },
+                            itemSpriteGridSize = { it.spriteGridSize },
+                            isSelected = { selectedPayload.inventoryItemId == it.inventoryItemId },
                             onSelect = { item ->
                                 selectedPayload = BoopPayload(inventoryItemId = item.inventoryItemId)
                             },
                             onRetry = { scope.launch { catalogService.retryInventory() } },
                         )
 
-                        BoopSelectorTab.Custom -> CustomBoopGrid(
-                            section = catalogState.custom,
-                            hasActiveSession = catalogState.userId != null,
-                            imageLoader = imageLoader,
-                            selectedPayload = selectedPayload,
+                        BoopSelectorTab.Custom -> BoopCatalogImageGrid(
+                            section = customSection,
+                            hasActiveSession = activeUserId != null,
+                            emptyMessage = strings.boopCustomEmpty,
+                            fallbackDescription = strings.boopTabCustom,
                             enabled = !sending,
+                            itemKey = { "${it.fileId}:${it.version}" },
+                            itemImageUrl = { it.imageUrl },
+                            itemName = { it.name },
+                            itemSpriteGridSize = { it.spriteGridSize },
+                            isSelected = {
+                                selectedPayload.inventoryItemId == null && selectedPayload.emojiId == it.fileId
+                            },
                             onSelect = { item ->
                                 selectedPayload = BoopPayload(
                                     emojiId = item.fileId,
@@ -201,6 +231,7 @@ private fun DefaultBoopGrid(
             val selected = selectedPayload.inventoryItemId == null &&
                 selectedPayload.emojiId == option.emojiId
             BoopOptionTile(
+                modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp),
                 selected = selected,
                 enabled = enabled,
                 onClick = { onSelect(option.emojiId) },
@@ -225,13 +256,18 @@ private fun DefaultBoopGrid(
 }
 
 @Composable
-private fun InventoryBoopGrid(
-    section: BoopCatalogSectionState<BoopInventoryEmojiOption>,
+private fun <T> BoopCatalogImageGrid(
+    section: BoopCatalogSectionState<T>,
     hasActiveSession: Boolean,
-    imageLoader: ImageLoader,
-    selectedPayload: BoopPayload,
+    emptyMessage: String,
+    fallbackDescription: String,
     enabled: Boolean,
-    onSelect: (BoopInventoryEmojiOption) -> Unit,
+    itemKey: (T) -> Any,
+    itemImageUrl: (T) -> String,
+    itemName: (T) -> String,
+    itemSpriteGridSize: (T) -> Int,
+    isSelected: (T) -> Boolean,
+    onSelect: (T) -> Unit,
     onRetry: () -> Unit,
 ) {
     when (section) {
@@ -241,12 +277,7 @@ private fun InventoryBoopGrid(
             if (hasActiveSession) {
                 AppActivityIndicator(Modifier.size(24.dp))
             } else {
-                BoopCatalogMessage(
-                    message = strings.boopCatalogLoadFailed,
-                    retryLabel = strings.retry,
-                    enabled = enabled,
-                    onRetry = onRetry,
-                )
+                BoopCatalogMessage(message = emptyMessage)
             }
         }
 
@@ -259,7 +290,7 @@ private fun InventoryBoopGrid(
 
         is BoopCatalogSectionState.Loaded -> {
             if (section.items.isEmpty()) {
-                BoopCatalogMessage(message = strings.boopInventoryEmpty)
+                BoopCatalogMessage(message = emptyMessage)
             } else {
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(4),
@@ -267,72 +298,12 @@ private fun InventoryBoopGrid(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    items(section.items, key = { it.inventoryItemId }) { item ->
+                    items(section.items, key = itemKey) { item ->
                         BoopImageOptionTile(
-                            imageUrl = item.imageUrl,
-                            imageLoader = imageLoader,
-                            contentDescription = item.name.ifBlank { strings.boopTabInventory },
-                            selected = selectedPayload.inventoryItemId == item.inventoryItemId,
-                            enabled = enabled,
-                            onClick = { onSelect(item) },
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun CustomBoopGrid(
-    section: BoopCatalogSectionState<BoopCustomEmojiOption>,
-    hasActiveSession: Boolean,
-    imageLoader: ImageLoader,
-    selectedPayload: BoopPayload,
-    enabled: Boolean,
-    onSelect: (BoopCustomEmojiOption) -> Unit,
-    onRetry: () -> Unit,
-) {
-    when (section) {
-        BoopCatalogSectionState.Loading -> AppActivityIndicator(Modifier.size(24.dp))
-
-        BoopCatalogSectionState.Idle -> {
-            if (hasActiveSession) {
-                AppActivityIndicator(Modifier.size(24.dp))
-            } else {
-                BoopCatalogMessage(
-                    message = strings.boopCatalogLoadFailed,
-                    retryLabel = strings.retry,
-                    enabled = enabled,
-                    onRetry = onRetry,
-                )
-            }
-        }
-
-        BoopCatalogSectionState.Error -> BoopCatalogMessage(
-            message = strings.boopCatalogLoadFailed,
-            retryLabel = strings.retry,
-            enabled = enabled,
-            onRetry = onRetry,
-        )
-
-        is BoopCatalogSectionState.Loaded -> {
-            if (section.items.isEmpty()) {
-                BoopCatalogMessage(message = strings.boopCustomEmpty)
-            } else {
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(4),
-                    modifier = Modifier.fillMaxWidth().heightIn(max = 260.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    items(section.items, key = { "${it.fileId}:${it.version}" }) { item ->
-                        BoopImageOptionTile(
-                            imageUrl = item.imageUrl,
-                            imageLoader = imageLoader,
-                            contentDescription = item.name.ifBlank { strings.boopTabCustom },
-                            selected = selectedPayload.inventoryItemId == null &&
-                                selectedPayload.emojiId == item.fileId,
+                            imageUrl = itemImageUrl(item),
+                            contentDescription = itemName(item).ifBlank { fallbackDescription },
+                            spriteGridSize = itemSpriteGridSize(item),
+                            selected = isSelected(item),
                             enabled = enabled,
                             onClick = { onSelect(item) },
                         )
@@ -346,13 +317,15 @@ private fun CustomBoopGrid(
 @Composable
 private fun BoopImageOptionTile(
     imageUrl: String,
-    imageLoader: ImageLoader,
     contentDescription: String,
+    spriteGridSize: Int,
     selected: Boolean,
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
     BoopOptionTile(
+        // 1:1 缩略图比例契约，使图片型表情在 4 列网格内均匀对齐。
+        modifier = Modifier.aspectRatio(1f),
         selected = selected,
         enabled = enabled,
         onClick = onClick,
@@ -367,27 +340,14 @@ private fun BoopImageOptionTile(
                 )
             }
         } else {
-            SubcomposeAsyncImage(
-                model = imageUrl,
+            AImage(
+                modifier = Modifier.fillMaxSize().padding(6.dp).clip(AppShapes.s),
+                imageData = imageUrl,
+                color = AppTheme.colors.fill,
                 contentDescription = contentDescription,
-                imageLoader = imageLoader,
+                placeholder = null,
                 contentScale = ContentScale.Fit,
-                modifier = Modifier.fillMaxSize().padding(6.dp),
-                loading = {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        AppActivityIndicator(Modifier.size(16.dp))
-                    }
-                },
-                error = {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        AppIcon(
-                            imageVector = AppIcons.Gallery,
-                            contentDescription = strings.imageLoadFailed,
-                            modifier = Modifier.size(20.dp),
-                            tint = AppTheme.colors.tertiaryLabel,
-                        )
-                    }
-                },
+                spriteGridSize = spriteGridSize,
             )
         }
     }
@@ -398,11 +358,12 @@ private fun BoopOptionTile(
     selected: Boolean,
     enabled: Boolean,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
     AppSurface(
         onClick = onClick,
-        modifier = Modifier.aspectRatio(1f),
+        modifier = modifier,
         enabled = enabled,
         shape = AppShapes.m,
         color = if (selected) {

@@ -12,6 +12,8 @@ interface FriendOnlineNotifier {
         emojiId: String?,
         iconUrl: String? = null,
         boopImageUrl: String? = null,
+        boopSpriteGridSize: Int = 1,
+        onlyAlertOnce: Boolean = false,
     )
     fun notifyFriendRequest(notificationId: String, displayName: String, iconUrl: String? = null)
 
@@ -30,6 +32,8 @@ internal class NoOpFriendOnlineNotifier : FriendOnlineNotifier {
         emojiId: String?,
         iconUrl: String?,
         boopImageUrl: String?,
+        boopSpriteGridSize: Int,
+        onlyAlertOnce: Boolean,
     ) = Unit
     override fun notifyFriendRequest(notificationId: String, displayName: String, iconUrl: String?) = Unit
     override fun notifyGroupEvent(notificationId: String, type: String, groupName: String, message: String, iconUrl: String?) = Unit

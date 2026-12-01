@@ -21,8 +21,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import coil3.ImageLoader
-import coil3.compose.SubcomposeAsyncImage
 import io.github.vrcmteam.vrcm.getAppPlatform
 import io.github.vrcmteam.vrcm.core.extensions.capitalizeFirst
 import io.github.vrcmteam.vrcm.core.shared.SharedFlowCentre
@@ -225,24 +223,16 @@ fun NotificationCenterContent(
                         onResponse = onResponse,
                         onExternalLink = { externalLink = it },
                         onPreviewBoopImage = { boopItem, boopImage ->
-                            val fileName = "boop_${boopItem.id}"
                             setDialogContent(
-                                if (boopImage.fileId != null) {
-                                    ImagePreviewDialog(
-                                        fileId = boopImage.fileId,
-                                        fileName = fileName,
-                                        fileExtension = ".png",
-                                        fileVersion = boopImage.fileVersion,
-                                    )
-                                } else {
-                                    ImagePreviewDialog(
-                                        fileId = "boop:${boopItem.identity.stableKey}",
-                                        fileName = fileName,
-                                        fileExtension = ".png",
-                                        directImageUrl = boopImage.previewUrl,
-                                        isPrintLayout = false,
-                                    )
-                                },
+                                // Boop 图片统一复用已校验的 previewUrl（2048px PNG 或官方直链），与推断扩展名保持一致。
+                                ImagePreviewDialog(
+                                    fileId = boopImage.fileId ?: "boop:${boopItem.identity.stableKey}",
+                                    fileName = "boop_${boopItem.id}",
+                                    fileExtension = boopImage.inferredFileExtension,
+                                    directImageUrl = boopImage.previewUrl,
+                                    isPrintLayout = false,
+                                    spriteGridSize = boopImage.spriteGridSize,
+                                ),
                             )
                         },
                         onPhotoReply = photoReply@{
@@ -609,27 +599,14 @@ private fun BoopImageThumbnail(
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        SubcomposeAsyncImage(
-            model = boopImage.thumbnailUrl,
+        AImage(
+            modifier = Modifier.fillMaxSize().padding(4.dp).clip(AppShapes.s),
+            imageData = boopImage.thumbnailUrl,
+            color = AppTheme.colors.fill,
             contentDescription = boopImage.label ?: strings.notificationBoopImage,
-            imageLoader = koinInject<ImageLoader>(),
+            placeholder = null,
             contentScale = ContentScale.Fit,
-            modifier = Modifier.fillMaxSize().padding(4.dp),
-            loading = {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    AppActivityIndicator(Modifier.size(18.dp))
-                }
-            },
-            error = {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    AppIcon(
-                        imageVector = AppIcons.Gallery,
-                        contentDescription = strings.imageLoadFailed,
-                        modifier = Modifier.size(20.dp),
-                        tint = AppTheme.colors.tertiaryLabel,
-                    )
-                }
-            },
+            spriteGridSize = boopImage.spriteGridSize,
         )
     }
 }

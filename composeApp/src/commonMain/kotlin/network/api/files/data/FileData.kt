@@ -48,6 +48,9 @@ data class FileData(
     val tags: List<String>,
     val versions: List<FileVersion>,
     val order: Int? = null,
+    val frames: Int? = null,
+    val framesOverTime: Int? = null,
+    val loopStyle: String? = null,
 )
 
 /**

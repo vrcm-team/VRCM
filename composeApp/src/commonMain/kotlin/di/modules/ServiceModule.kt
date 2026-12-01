@@ -44,8 +44,9 @@ val serviceModule: Module = module {
     singleOf(::VrchatStatusNotificationService)
     singleOf(::NetworkBoopRequest) bind BoopRequest::class
     singleOf(::BoopService)
+    single { BoopImageResolver(authService = get(), inventoryApi = get(), fileApi = get(), logger = get()) }
     singleOf(::NetworkBoopEmojiCatalogSource) bind BoopEmojiCatalogSource::class
-    single { BoopEmojiCatalogService(get()) }
+    single { BoopEmojiCatalogService(source = get(), logger = get()) }
     singleOf(::NetworkRewardCodeRedeemer) bind RewardCodeRedeemer::class
     singleOf(::NetworkBoopPrivacyRequest) bind BoopPrivacyRequest::class
     single { BoopPrivacyService(get<AuthService>(), get<BoopPrivacyRequest>()) }

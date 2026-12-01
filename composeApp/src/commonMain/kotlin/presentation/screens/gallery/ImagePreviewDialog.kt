@@ -59,6 +59,7 @@ class ImagePreviewDialog(
     private val directImageUrl: String? = null,
     private val fileVersion: Int? = null,
     private val isPrintLayout: Boolean = directImageUrl != null,
+    private val spriteGridSize: Int = 1,
 ) : SharedDialog {
 
     override val transitionDurationMillis: Int =
@@ -107,6 +108,7 @@ class ImagePreviewDialog(
                         setDialogContent(null)
                     },
                     printLayoutEnabled = isPrintLayout,
+                    spriteGridSize = spriteGridSize,
                 )
             }
 
@@ -223,6 +225,7 @@ fun BoxScope.ZoomableImage(
     animatedVisibilityScope: AnimatedVisibilityScope,
     onDismiss: () -> Unit,
     printLayoutEnabled: Boolean = false,
+    spriteGridSize: Int = 1,
 ) {
     var targetScale by remember { mutableStateOf(1f) }
     var targetOffset by remember { mutableStateOf(Offset.Zero) }
@@ -410,6 +413,7 @@ fun BoxScope.ZoomableImage(
             PreviewImage(
                 imageUrl = imageUrl,
                 contentDescription = contentDescription,
+                spriteGridSize = spriteGridSize,
                 modifier = gestureModifier.sharedBoundsBy(
                     id,
                     sharedTransitionScope = LocalSharedTransitionDialogScope.current,
@@ -522,6 +526,7 @@ private fun PrintPreviewCanvasImage(
 private fun PreviewImage(
     imageUrl: String,
     contentDescription: String?,
+    spriteGridSize: Int = 1,
     modifier: Modifier,
 ) {
     val imageLoader = koinInject<ImageLoader>()
@@ -532,6 +537,15 @@ private fun PreviewImage(
             .size(2_048, 2_048)
             .build()
     }
+    val transform = remember(spriteGridSize) {
+        { state: AsyncImagePainter.State ->
+            if (spriteGridSize > 1 && state is AsyncImagePainter.State.Success) {
+                state.copy(painter = FirstFrameSpritePainter(state.painter, spriteGridSize))
+            } else {
+                state
+            }
+        }
+    }
     SubcomposeAsyncImage(
         model = request,
         contentDescription = contentDescription,
@@ -539,6 +553,7 @@ private fun PreviewImage(
         modifier = modifier,
         alignment = Alignment.Center,
         contentScale = ContentScale.Fit,
+        transform = transform,
         loading = {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 AppActivityIndicator()

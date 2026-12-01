@@ -23,6 +23,7 @@ data class InventoryItemData(
     val expiryDate: String? = null,
     val quantifiable: Boolean? = null,
     val templateId: String? = null,
+    val tags: List<String> = emptyList(),
     val metadata: InventoryItemMetadataData? = null,
     @SerialName("created_at")
     val createdAt: String? = null,
@@ -40,4 +41,5 @@ data class InventoryItemMetadataData(
     val fileId: String? = null,
     val assets: List<InventoryTemplateAsset> = emptyList(),
     val animated: Boolean? = null,
+    val frames: Int? = null,
 )

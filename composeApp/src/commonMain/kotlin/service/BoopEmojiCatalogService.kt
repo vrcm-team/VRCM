@@ -8,6 +8,9 @@ import io.github.vrcmteam.vrcm.network.api.files.data.FileTagType
 import io.github.vrcmteam.vrcm.network.api.inventory.InventoryApi
 import io.github.vrcmteam.vrcm.network.api.inventory.InventoryItemType
 import io.github.vrcmteam.vrcm.network.api.inventory.data.InventoryItemData
+import io.github.vrcmteam.vrcm.network.api.notification.data.BoopImageReference
+import io.github.vrcmteam.vrcm.network.api.notification.data.boopThumbnailSize
+import io.github.vrcmteam.vrcm.network.api.notification.data.resolveSpriteGridSize
 import io.github.vrcmteam.vrcm.network.api.notification.data.toBoopImageReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
@@ -19,6 +22,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import org.koin.core.logger.Logger
 import kotlin.time.Clock
 import kotlin.time.ExperimentalTime
 
@@ -27,6 +31,7 @@ data class BoopInventoryEmojiOption(
     val inventoryItemId: String,
     val name: String,
     val imageUrl: String,
+    val spriteGridSize: Int = 1,
 )
 
 /** Selectable custom emoji file uploaded by the current user. */
@@ -35,6 +40,7 @@ data class BoopCustomEmojiOption(
     val version: Int,
     val name: String,
     val imageUrl: String,
+    val spriteGridSize: Int = 1,
 )
 
 sealed interface BoopCatalogSectionState<out T> {
@@ -72,6 +78,7 @@ internal class NetworkBoopEmojiCatalogSource(
     private val authService: AuthService,
     private val inventoryApi: InventoryApi,
     private val fileApi: FileApi,
+    private val boopImageResolver: BoopImageResolver,
 ) : BoopEmojiCatalogSource {
     override suspend fun loadInventoryEmojis(
         sessionToken: AccountSessionToken,
@@ -110,14 +117,41 @@ internal class NetworkBoopEmojiCatalogSource(
             ) {
                 return BoopCatalogFetchResult.Completed(
                     sessionToken = activeToken,
-                    result = Result.success(collected.mapNotNull(::toInventoryEmojiOption)),
+                    result = Result.success(resolveInventoryEmojiOptions(activeToken.userId, collected)),
                 )
             }
         }
         return BoopCatalogFetchResult.Completed(
             sessionToken = activeToken,
-            result = Result.success(collected.mapNotNull(::toInventoryEmojiOption)),
+            result = Result.success(resolveInventoryEmojiOptions(activeToken.userId, collected)),
         )
+    }
+
+    private suspend fun resolveInventoryEmojiOptions(
+        userId: String,
+        items: List<InventoryItemData>,
+    ): List<BoopInventoryEmojiOption> {
+        val refs = items.map { item -> item to item.toBoopImageReference() }
+        val fileIdsToInspect = refs.asSequence()
+            .filter { (item, ref) ->
+                ref != null && ref.spriteGridSize <= 1 && ref.fileId != null && item.isAnimatedSpriteCandidate()
+            }
+            .mapNotNull { (_, ref) -> ref?.fileId }
+            .distinct()
+            .toList()
+        val spriteGridSizes = if (fileIdsToInspect.isEmpty()) {
+            emptyMap()
+        } else {
+            boopImageResolver.syncSession(userId)
+            boopImageResolver.resolveSpriteGridSizes(fileIdsToInspect)
+        }
+        return refs.mapNotNull { (item, rawRef) ->
+            val enrichedRef = rawRef?.let { ref ->
+                val gridSize = ref.fileId?.let(spriteGridSizes::get) ?: ref.spriteGridSize
+                ref.withSpriteGridSize(gridSize)
+            }
+            toInventoryEmojiOption(item, enrichedRef)
+        }
     }
 
     override suspend fun loadCustomEmojis(
@@ -147,18 +181,48 @@ internal class NetworkBoopEmojiCatalogSource(
             if (page.isEmpty() || page.size < PAGE_SIZE) {
                 return BoopCatalogFetchResult.Completed(
                     sessionToken = activeToken,
-                    result = Result.success(toCustomEmojiOptions(collected)),
+                    result = Result.success(resolveCustomEmojiOptions(activeToken.userId, collected)),
                 )
             }
         }
         return BoopCatalogFetchResult.Completed(
             sessionToken = activeToken,
-            result = Result.success(toCustomEmojiOptions(collected)),
+            result = Result.success(resolveCustomEmojiOptions(activeToken.userId, collected)),
         )
+    }
+
+    private suspend fun resolveCustomEmojiOptions(
+        userId: String,
+        files: List<FileData>,
+    ): List<BoopCustomEmojiOption> {
+        val initialOptions = toCustomEmojiOptions(files)
+        val fileById = files.associateBy { it.id.trim() }
+        val unresolvedAnimatedIds = initialOptions.asSequence()
+            .filter { option ->
+                option.spriteGridSize <= 1 &&
+                    fileById[option.fileId]?.tags?.any { it.equals("emojianimated", ignoreCase = true) } == true
+            }
+            .map { it.fileId }
+            .distinct()
+            .toList()
+        if (unresolvedAnimatedIds.isEmpty()) return initialOptions
+
+        boopImageResolver.syncSession(userId)
+        val spriteGridSizes = boopImageResolver.resolveSpriteGridSizes(unresolvedAnimatedIds)
+        if (spriteGridSizes.isEmpty()) return initialOptions
+        return initialOptions.map { option ->
+            val gridSize = spriteGridSizes[option.fileId] ?: return@map option
+            if (gridSize <= 1) return@map option
+            option.copy(
+                imageUrl = FileApi.imageUrl(option.fileId, option.version, boopThumbnailSize(gridSize)),
+                spriteGridSize = gridSize,
+            )
+        }
     }
 
     private companion object {
         const val PAGE_SIZE = 100
+        // Intentionally capped at 500 entries per section to bound initial catalog fetches.
         const val MAX_PAGES = 5
     }
 }
@@ -175,15 +239,39 @@ class BoopEmojiCatalogService internal constructor(
     private val currentSessionToken: () -> AccountSessionToken? = { SharedFlowCentre.currentSession.value?.token },
     private val silentRefreshTtlMillis: Long = DEFAULT_SILENT_REFRESH_TTL_MILLIS,
     private val nowMillis: () -> Long = { Clock.System.now().toEpochMilliseconds() },
+    private val logger: Logger? = null,
 ) {
+    private class SectionSlot<T>(
+        val name: String,
+        val readState: (BoopEmojiCatalogState) -> BoopCatalogSectionState<T>,
+        val writeState: (BoopEmojiCatalogState, BoopCatalogSectionState<T>) -> BoopEmojiCatalogState,
+        val fetch: suspend (AccountSessionToken) -> BoopCatalogFetchResult<List<T>>,
+    ) {
+        var inFlightUserId: String? = null
+        var loadedAtMillis: Long? = null
+
+        fun reset() {
+            inFlightUserId = null
+            loadedAtMillis = null
+        }
+    }
+
     private val stateLock = Mutex()
     private val _state = MutableStateFlow(BoopEmojiCatalogState())
     val state: StateFlow<BoopEmojiCatalogState> = _state.asStateFlow()
 
-    private var inventoryInFlightUserId: String? = null
-    private var customInFlightUserId: String? = null
-    private var inventoryLoadedAtMillis: Long? = null
-    private var customLoadedAtMillis: Long? = null
+    private val inventorySlot = SectionSlot(
+        name = "inventory",
+        readState = { it.inventory },
+        writeState = { state, section -> state.copy(inventory = section) },
+        fetch = source::loadInventoryEmojis,
+    )
+    private val customSlot = SectionSlot(
+        name = "custom",
+        readState = { it.custom },
+        writeState = { state, section -> state.copy(custom = section) },
+        fetch = source::loadCustomEmojis,
+    )
 
     /**
      * Loads unloaded sections for the active account, and silently refreshes already-loaded
@@ -193,8 +281,8 @@ class BoopEmojiCatalogService internal constructor(
     suspend fun ensureLoaded() {
         val token = prepareSessionState() ?: return
         coroutineScope {
-            val inventoryJob = async { loadInventory(token, force = false) }
-            val customJob = async { loadCustom(token, force = false) }
+            val inventoryJob = async { loadSection(inventorySlot, token, force = false) }
+            val customJob = async { loadSection(customSlot, token, force = false) }
             inventoryJob.await()
             customJob.await()
         }
@@ -202,12 +290,12 @@ class BoopEmojiCatalogService internal constructor(
 
     suspend fun retryInventory() {
         val token = prepareSessionState() ?: return
-        loadInventory(token, force = true)
+        loadSection(inventorySlot, token, force = true)
     }
 
     suspend fun retryCustom() {
         val token = prepareSessionState() ?: return
-        loadCustom(token, force = true)
+        loadSection(customSlot, token, force = true)
     }
 
     private suspend fun prepareSessionState(): AccountSessionToken? {
@@ -225,48 +313,52 @@ class BoopEmojiCatalogService internal constructor(
     }
 
     private fun resetForSessionLocked(nextUserId: String?) {
-        inventoryInFlightUserId = null
-        customInFlightUserId = null
-        inventoryLoadedAtMillis = null
-        customLoadedAtMillis = null
+        inventorySlot.reset()
+        customSlot.reset()
         _state.value = BoopEmojiCatalogState(userId = nextUserId)
     }
 
-    private suspend fun loadInventory(initialToken: AccountSessionToken, force: Boolean) {
+    private suspend fun <T> loadSection(
+        slot: SectionSlot<T>,
+        initialToken: AccountSessionToken,
+        force: Boolean,
+    ) {
         val userId = initialToken.userId
         val shouldStart = stateLock.withLock {
             val current = _state.value
-            if (current.userId != userId || inventoryInFlightUserId == userId) {
+            val currentSection = slot.readState(current)
+            if (current.userId != userId || slot.inFlightUserId == userId) {
                 return@withLock false
             }
             if (
                 !force &&
-                current.inventory is BoopCatalogSectionState.Loaded &&
-                inventoryLoadedAtMillis?.let { nowMillis() - it < silentRefreshTtlMillis } == true
+                currentSection is BoopCatalogSectionState.Loaded &&
+                slot.loadedAtMillis?.let { nowMillis() - it < silentRefreshTtlMillis } == true
             ) {
                 return@withLock false
             }
-            inventoryInFlightUserId = userId
-            if (force || current.inventory !is BoopCatalogSectionState.Loaded) {
-                _state.value = current.copy(inventory = BoopCatalogSectionState.Loading)
+            slot.inFlightUserId = userId
+            if (force || currentSection !is BoopCatalogSectionState.Loaded) {
+                _state.value = slot.writeState(current, BoopCatalogSectionState.Loading)
             }
             true
         }
         if (!shouldStart) return
 
         val fetched = try {
-            fetchWithSameAccountRetry(initialToken, source::loadInventoryEmojis)
+            fetchWithSameAccountRetry(initialToken, slot.fetch)
         } catch (cancellation: CancellationException) {
-            clearInventoryInFlight(userId, toError = false)
+            clearInFlight(slot, userId, toError = false)
             throw cancellation
-        } catch (error: Throwable) {
-            clearInventoryInFlight(userId, toError = true)
-            throw error
+        } catch (error: Exception) {
+            logger?.warn("Failed to load Boop ${slot.name} catalog: ${error.message.orEmpty()}")
+            clearInFlight(slot, userId, toError = true)
+            return
         }
 
         stateLock.withLock {
-            if (inventoryInFlightUserId == userId) {
-                inventoryInFlightUserId = null
+            if (slot.inFlightUserId == userId) {
+                slot.inFlightUserId = null
             }
             val activeToken = currentSessionToken()
             if (activeToken == null || activeToken.userId != userId) {
@@ -277,112 +369,36 @@ class BoopEmojiCatalogService internal constructor(
             }
             val current = _state.value
             if (current.userId != userId) return@withLock
+            val currentSection = slot.readState(current)
             when (fetched) {
                 BoopCatalogFetchResult.SessionChanged -> {
-                    if (current.inventory == BoopCatalogSectionState.Loading) {
-                        _state.value = current.copy(inventory = BoopCatalogSectionState.Error)
+                    if (currentSection == BoopCatalogSectionState.Loading) {
+                        _state.value = slot.writeState(current, BoopCatalogSectionState.Error)
                     }
                 }
 
                 is BoopCatalogFetchResult.Completed -> {
                     if (fetched.sessionToken.userId != userId) {
-                        if (current.inventory == BoopCatalogSectionState.Loading) {
-                            _state.value = current.copy(inventory = BoopCatalogSectionState.Error)
+                        if (currentSection == BoopCatalogSectionState.Loading) {
+                            _state.value = slot.writeState(current, BoopCatalogSectionState.Error)
                         }
                         return@withLock
                     }
                     val nextSection = fetched.result.fold(
                         onSuccess = {
-                            inventoryLoadedAtMillis = nowMillis()
+                            slot.loadedAtMillis = nowMillis()
                             BoopCatalogSectionState.Loaded(it)
                         },
-                        onFailure = {
-                            if (current.inventory is BoopCatalogSectionState.Loaded) {
-                                current.inventory
+                        onFailure = { error ->
+                            logger?.warn("Boop ${slot.name} catalog request failed: ${error.message.orEmpty()}")
+                            if (currentSection is BoopCatalogSectionState.Loaded) {
+                                currentSection
                             } else {
                                 BoopCatalogSectionState.Error
                             }
                         },
                     )
-                    _state.value = current.copy(inventory = nextSection)
-                }
-            }
-        }
-    }
-
-    private suspend fun loadCustom(initialToken: AccountSessionToken, force: Boolean) {
-        val userId = initialToken.userId
-        val shouldStart = stateLock.withLock {
-            val current = _state.value
-            if (current.userId != userId || customInFlightUserId == userId) {
-                return@withLock false
-            }
-            if (
-                !force &&
-                current.custom is BoopCatalogSectionState.Loaded &&
-                customLoadedAtMillis?.let { nowMillis() - it < silentRefreshTtlMillis } == true
-            ) {
-                return@withLock false
-            }
-            customInFlightUserId = userId
-            if (force || current.custom !is BoopCatalogSectionState.Loaded) {
-                _state.value = current.copy(custom = BoopCatalogSectionState.Loading)
-            }
-            true
-        }
-        if (!shouldStart) return
-
-        val fetched = try {
-            fetchWithSameAccountRetry(initialToken, source::loadCustomEmojis)
-        } catch (cancellation: CancellationException) {
-            clearCustomInFlight(userId, toError = false)
-            throw cancellation
-        } catch (error: Throwable) {
-            clearCustomInFlight(userId, toError = true)
-            throw error
-        }
-
-        stateLock.withLock {
-            if (customInFlightUserId == userId) {
-                customInFlightUserId = null
-            }
-            val activeToken = currentSessionToken()
-            if (activeToken == null || activeToken.userId != userId) {
-                if (_state.value.userId == userId) {
-                    resetForSessionLocked(nextUserId = activeToken?.userId)
-                }
-                return@withLock
-            }
-            val current = _state.value
-            if (current.userId != userId) return@withLock
-            when (fetched) {
-                BoopCatalogFetchResult.SessionChanged -> {
-                    if (current.custom == BoopCatalogSectionState.Loading) {
-                        _state.value = current.copy(custom = BoopCatalogSectionState.Error)
-                    }
-                }
-
-                is BoopCatalogFetchResult.Completed -> {
-                    if (fetched.sessionToken.userId != userId) {
-                        if (current.custom == BoopCatalogSectionState.Loading) {
-                            _state.value = current.copy(custom = BoopCatalogSectionState.Error)
-                        }
-                        return@withLock
-                    }
-                    val nextSection = fetched.result.fold(
-                        onSuccess = {
-                            customLoadedAtMillis = nowMillis()
-                            BoopCatalogSectionState.Loaded(it)
-                        },
-                        onFailure = {
-                            if (current.custom is BoopCatalogSectionState.Loaded) {
-                                current.custom
-                            } else {
-                                BoopCatalogSectionState.Error
-                            }
-                        },
-                    )
-                    _state.value = current.copy(custom = nextSection)
+                    _state.value = slot.writeState(current, nextSection)
                 }
             }
         }
@@ -405,33 +421,16 @@ class BoopEmojiCatalogService internal constructor(
         return BoopCatalogFetchResult.SessionChanged
     }
 
-    private suspend fun clearInventoryInFlight(userId: String, toError: Boolean) {
+    private suspend fun <T> clearInFlight(slot: SectionSlot<T>, userId: String, toError: Boolean) {
         withContext(NonCancellable) {
             stateLock.withLock {
-                if (inventoryInFlightUserId == userId) {
-                    inventoryInFlightUserId = null
+                if (slot.inFlightUserId == userId) {
+                    slot.inFlightUserId = null
                 }
                 val current = _state.value
-                if (current.userId == userId && current.inventory == BoopCatalogSectionState.Loading) {
-                    _state.value = current.copy(
-                        inventory = if (toError) BoopCatalogSectionState.Error else BoopCatalogSectionState.Idle,
-                    )
-                }
-            }
-        }
-    }
-
-    private suspend fun clearCustomInFlight(userId: String, toError: Boolean) {
-        withContext(NonCancellable) {
-            stateLock.withLock {
-                if (customInFlightUserId == userId) {
-                    customInFlightUserId = null
-                }
-                val current = _state.value
-                if (current.userId == userId && current.custom == BoopCatalogSectionState.Loading) {
-                    _state.value = current.copy(
-                        custom = if (toError) BoopCatalogSectionState.Error else BoopCatalogSectionState.Idle,
-                    )
+                if (current.userId == userId && slot.readState(current) == BoopCatalogSectionState.Loading) {
+                    val fallback = if (toError) BoopCatalogSectionState.Error else BoopCatalogSectionState.Idle
+                    _state.value = slot.writeState(current, fallback)
                 }
             }
         }
@@ -442,14 +441,23 @@ class BoopEmojiCatalogService internal constructor(
     }
 }
 
-internal fun toInventoryEmojiOption(item: InventoryItemData): BoopInventoryEmojiOption? {
+private fun InventoryItemData.isAnimatedSpriteCandidate(): Boolean {
+    if (metadata?.animated == false) return false
+    return metadata?.animated == true ||
+        itemTypeLabel?.contains("animated", ignoreCase = true) == true ||
+        tags.any { it.contains("animated", ignoreCase = true) }
+}
+
+internal fun toInventoryEmojiOption(
+    item: InventoryItemData,
+    resolvedImage: BoopImageReference? = item.toBoopImageReference(),
+): BoopInventoryEmojiOption? {
     val id = item.id.trim().takeIf(String::isNotEmpty) ?: return null
-    val imageUrl = item.toBoopImageReference()?.thumbnailUrl
-        ?: item.displayImageUrl?.trim().orEmpty()
     return BoopInventoryEmojiOption(
         inventoryItemId = id,
         name = item.name?.trim().orEmpty(),
-        imageUrl = imageUrl,
+        imageUrl = resolvedImage?.thumbnailUrl.orEmpty(),
+        spriteGridSize = resolvedImage?.spriteGridSize ?: 1,
     )
 }
 
@@ -461,14 +469,18 @@ internal fun toCustomEmojiOptions(files: List<FileData>): List<BoopCustomEmojiOp
             .filter { it.version >= 1 }
             .maxByOrNull { it.version }
             ?: return@mapNotNull null
+        val spriteGridSize = resolveSpriteGridSize(
+            frames = file.frames,
+            tags = file.tags,
+            name = file.name,
+        )
         latestVersion.createdAt to BoopCustomEmojiOption(
             fileId = fileId,
             version = latestVersion.version,
             name = file.name.trim(),
-            imageUrl = FileApi.imageUrl(fileId, latestVersion.version, CUSTOM_EMOJI_THUMBNAIL_SIZE),
+            imageUrl = FileApi.imageUrl(fileId, latestVersion.version, boopThumbnailSize(spriteGridSize)),
+            spriteGridSize = spriteGridSize,
         )
     }
         .sortedByDescending { (createdAt, _) -> createdAt }
         .map { (_, option) -> option }
-
-private const val CUSTOM_EMOJI_THUMBNAIL_SIZE = 256

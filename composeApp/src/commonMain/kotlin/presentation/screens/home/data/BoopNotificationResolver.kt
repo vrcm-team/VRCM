@@ -1,11 +1,7 @@
 package io.github.vrcmteam.vrcm.presentation.screens.home.data
 
-import io.github.vrcmteam.vrcm.network.api.inventory.data.InventoryItemData
-import io.github.vrcmteam.vrcm.network.api.inventory.data.InventoryTemplateData
-import io.github.vrcmteam.vrcm.network.api.notification.data.BoopImageReference
-import io.github.vrcmteam.vrcm.network.api.notification.data.normalizedInventoryTemplateId
-import io.github.vrcmteam.vrcm.network.api.notification.data.toBoopImageReference
-import io.github.vrcmteam.vrcm.network.supports.VRCApiException
+import io.github.vrcmteam.vrcm.service.BoopImageLookupRequest
+import io.github.vrcmteam.vrcm.service.BoopImageResolver
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -14,6 +10,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
+import org.koin.core.logger.Logger
 
 internal data class NotificationUserPresentation(
     val imageUrl: String,
@@ -30,34 +27,50 @@ internal data class NotificationUserPresentation(
 }
 
 internal class BoopNotificationResolver(
+    private val boopImageResolver: BoopImageResolver = BoopImageResolver(
+        fetchUserInventoryItem = { _, _ -> null },
+        fetchInventoryTemplate = { null },
+    ),
+    private val logger: Logger? = null,
     maxConcurrentFetches: Int = 4,
+    private val maxFallbackCacheEntries: Int = DEFAULT_MAX_FALLBACK_CACHE_ENTRIES,
 ) {
     private val fallbackSemaphore = Semaphore(maxConcurrentFetches)
     private val cacheLock = Mutex()
     private var cacheGeneration = 0L
+    private var activeUserId: String? = null
     private val fallbackCache = mutableMapOf<String, NotificationUserPresentation>()
-    private val inventoryItemCache = mutableMapOf<Pair<String, String>, InventoryItemLookup>()
-    private val templateImageCache = mutableMapOf<String, BoopImageReference?>()
 
     init {
         require(maxConcurrentFetches > 0)
+        require(maxFallbackCacheEntries > 0)
     }
 
-    /** Clears all cached sender presentations and inventory image lookups on session change. */
+    /** Clears cached sender presentations and delegates inventory cache reset to [boopImageResolver]. */
     suspend fun clear() {
         cacheLock.withLock {
             cacheGeneration += 1
+            activeUserId = null
             fallbackCache.clear()
-            inventoryItemCache.clear()
-            templateImageCache.clear()
         }
+        boopImageResolver.clear()
+    }
+
+    /** Clears sender fallback cache only when the account changes while syncing the shared [boopImageResolver]. */
+    suspend fun syncSession(userId: String?) {
+        cacheLock.withLock {
+            if (userId == null || activeUserId != userId) {
+                cacheGeneration += 1
+                activeUserId = userId
+                fallbackCache.clear()
+            }
+        }
+        boopImageResolver.syncSession(userId)
     }
 
     suspend fun resolve(
         notifications: List<NotificationItemData>,
         friends: Map<String, NotificationUserPresentation>,
-        fetchUserInventoryItem: suspend (userId: String, inventoryItemId: String) -> InventoryItemData? = { _, _ -> null },
-        fetchInventoryTemplate: suspend (String) -> InventoryTemplateData? = { null },
         fetchUser: suspend (String) -> NotificationUserPresentation,
     ): List<NotificationItemData> {
         val (startGeneration, cachedFallbacks) = cacheLock.withLock {
@@ -77,13 +90,19 @@ internal class BoopNotificationResolver(
                 }
             }.awaitAll().filterNotNull().toMap()
         }
-        if (fetchedFallbacks.isNotEmpty()) {
-            cacheLock.withLock {
-                if (cacheGeneration == startGeneration) {
-                    fallbackCache.putAll(fetchedFallbacks)
+        val generationStillCurrent = cacheLock.withLock {
+            if (cacheGeneration != startGeneration) return@withLock false
+            if (fetchedFallbacks.isNotEmpty()) {
+                fallbackCache.putAll(fetchedFallbacks)
+                val iterator = fallbackCache.keys.iterator()
+                while (fallbackCache.size > maxFallbackCacheEntries && iterator.hasNext()) {
+                    iterator.next()
+                    iterator.remove()
                 }
             }
+            true
         }
+        if (!generationStillCurrent) return notifications
 
         val presentations = cachedFallbacks + fetchedFallbacks + friends
         val afterAvatarResolution = notifications.map { notification ->
@@ -104,119 +123,57 @@ internal class BoopNotificationResolver(
             }
         }
 
-        val cachedInventoryItems = cacheLock.withLock {
-            if (cacheGeneration == startGeneration) inventoryItemCache.toMap() else emptyMap()
-        }
-        val missingInventoryItemKeys = afterAvatarResolution.asSequence()
-            .filter { it.type.equals("boop", ignoreCase = true) && it.boopImage == null }
-            .flatMap { notification ->
-                val senderId = notification.senderId ?: return@flatMap emptySequence()
-                notification.boopInventoryItemIds.asSequence().map { itemId -> senderId to itemId }
+        val requestsByNotificationKey = buildMap {
+            afterAvatarResolution.forEach { notification ->
+                if (!notification.type.equals("boop", ignoreCase = true) || notification.boopImage != null) return@forEach
+                if (notification.boopInventoryItemIds.isEmpty() && notification.boopInventoryTemplateIds.isEmpty()) {
+                    return@forEach
+                }
+                val presentation = notification.senderId?.let(presentations::get)
+                put(
+                    notification.identity.stableKey,
+                    BoopImageLookupRequest(
+                        senderUserId = notification.senderId,
+                        inventoryItemIds = notification.boopInventoryItemIds,
+                        inventoryTemplateIds = notification.boopInventoryTemplateIds,
+                        avatarUrls = presentation?.allAvatarUrls.orEmpty(),
+                    ),
+                )
             }
-            .distinct()
-            .filterNot { it in cachedInventoryItems }
-            .toList()
-
-        val fetchedInventoryItems = if (missingInventoryItemKeys.isEmpty()) {
+        }
+        val resolvedImages = if (requestsByNotificationKey.isEmpty()) {
             emptyMap()
         } else {
-            coroutineScope {
-                missingInventoryItemKeys.map { key ->
-                    async {
-                        fetchInventoryItemImage(key.first, key.second, fetchUserInventoryItem)?.let { lookup ->
-                            key to lookup
-                        }
-                    }
-                }.awaitAll().filterNotNull().toMap()
-            }
+            boopImageResolver.resolveBatch(requestsByNotificationKey.values.distinct())
         }
-        if (fetchedInventoryItems.isNotEmpty()) {
-            cacheLock.withLock {
-                if (cacheGeneration == startGeneration) {
-                    inventoryItemCache.putAll(fetchedInventoryItems)
-                }
-            }
+        if (cacheLock.withLock { cacheGeneration != startGeneration }) return notifications
+        val afterInventoryResolution = afterAvatarResolution.map { notification ->
+            val request = requestsByNotificationKey[notification.identity.stableKey] ?: return@map notification
+            val resolvedImage = resolvedImages[request] ?: return@map notification
+            notification.copy(boopImage = resolvedImage)
         }
 
-        val resolvedInventoryItems = cachedInventoryItems + fetchedInventoryItems
-        val afterInventoryItemResolution = if (resolvedInventoryItems.isEmpty()) {
-            afterAvatarResolution
-        } else {
-            afterAvatarResolution.map { notification ->
-                if (!notification.type.equals("boop", ignoreCase = true) || notification.boopImage != null) {
-                    return@map notification
-                }
-                val senderId = notification.senderId ?: return@map notification
-                val presentation = presentations[senderId]
-                val lookups = notification.boopInventoryItemIds.mapNotNull { itemId ->
-                    resolvedInventoryItems[senderId to itemId]
-                }
-                val itemImage = lookups
-                    .firstNotNullOfOrNull { it.image }
-                    ?.takeUnless { image ->
-                        presentation != null && image.matchesAnyAvatarUrl(presentation.allAvatarUrls)
-                    }
-                if (itemImage != null) {
-                    notification.copy(boopImage = itemImage)
-                } else {
-                    val discoveredTemplateIds = lookups.mapNotNull { it.templateId }
-                    if (discoveredTemplateIds.isEmpty()) {
-                        notification
-                    } else {
-                        notification.copy(
-                            boopInventoryTemplateIds = (notification.boopInventoryTemplateIds + discoveredTemplateIds).distinct(),
-                        )
-                    }
-                }
-            }
-        }
-
-        val cachedTemplates = cacheLock.withLock {
-            if (cacheGeneration == startGeneration) templateImageCache.toMap() else emptyMap()
-        }
-        val missingTemplateIds = afterInventoryItemResolution.asSequence()
-            .filter { it.type.equals("boop", ignoreCase = true) && it.boopImage == null }
-            .flatMap { it.boopInventoryTemplateIds.asSequence() }
+        val directFileIdsToInspect = afterInventoryResolution.asSequence()
+            .filter { it.type.equals("boop", ignoreCase = true) }
+            .filter { it.identity.stableKey !in requestsByNotificationKey }
+            .mapNotNull { it.boopImage }
+            .filter { it.spriteGridSize <= 1 }
+            .mapNotNull { it.fileId }
             .distinct()
-            .filterNot { it in cachedTemplates }
             .toList()
+        if (directFileIdsToInspect.isEmpty()) return afterInventoryResolution
 
-        val fetchedTemplates = if (missingTemplateIds.isEmpty()) {
-            emptyMap()
-        } else {
-            coroutineScope {
-                missingTemplateIds.map { templateId ->
-                    async {
-                        fetchTemplateImage(templateId, fetchInventoryTemplate)?.let { lookup ->
-                            templateId to lookup.image
-                        }
-                    }
-                }.awaitAll().filterNotNull().toMap()
-            }
-        }
-        if (fetchedTemplates.isNotEmpty()) {
-            cacheLock.withLock {
-                if (cacheGeneration == startGeneration) {
-                    templateImageCache.putAll(fetchedTemplates)
-                }
-            }
-        }
-
-        val resolvedTemplates = cachedTemplates + fetchedTemplates
-        if (resolvedTemplates.isEmpty()) return afterInventoryItemResolution
-
-        return afterInventoryItemResolution.map { notification ->
-            if (!notification.type.equals("boop", ignoreCase = true) || notification.boopImage != null) {
-                return@map notification
-            }
-            val presentation = notification.senderId?.let(presentations::get)
-            val templateImage = notification.boopInventoryTemplateIds
-                .firstNotNullOfOrNull(resolvedTemplates::get)
-                ?.takeUnless { image ->
-                    presentation != null && image.matchesAnyAvatarUrl(presentation.allAvatarUrls)
-                }
-                ?: return@map notification
-            notification.copy(boopImage = templateImage)
+        val spriteGridSizes = boopImageResolver.resolveSpriteGridSizes(directFileIdsToInspect)
+        if (cacheLock.withLock { cacheGeneration != startGeneration }) return notifications
+        if (spriteGridSizes.isEmpty()) return afterInventoryResolution
+        return afterInventoryResolution.map { notification ->
+            if (notification.identity.stableKey in requestsByNotificationKey) return@map notification
+            val currentImage = notification.boopImage ?: return@map notification
+            if (currentImage.spriteGridSize > 1) return@map notification
+            val fileId = currentImage.fileId ?: return@map notification
+            val gridSize = spriteGridSizes[fileId] ?: return@map notification
+            val enriched = currentImage.withSpriteGridSize(gridSize)
+            if (enriched == currentImage) notification else notification.copy(boopImage = enriched)
         }
     }
 
@@ -228,54 +185,13 @@ internal class BoopNotificationResolver(
             fetchUser(userId)
         } catch (error: CancellationException) {
             throw error
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            logger?.warn("Failed to fetch Boop sender presentation $userId: ${error.message.orEmpty()}")
             null
         }
     }
 
-    private data class InventoryItemLookup(
-        val image: BoopImageReference?,
-        val templateId: String?,
-    )
-
-    private data class TemplateImageLookup(
-        val image: BoopImageReference?,
-    )
-
-    private suspend fun fetchInventoryItemImage(
-        userId: String,
-        inventoryItemId: String,
-        fetchUserInventoryItem: suspend (String, String) -> InventoryItemData?,
-    ): InventoryItemLookup? = fallbackSemaphore.withPermit {
-        try {
-            val item = fetchUserInventoryItem(userId, inventoryItemId)
-            InventoryItemLookup(
-                image = item?.toBoopImageReference(),
-                templateId = item?.normalizedInventoryTemplateId(),
-            )
-        } catch (error: CancellationException) {
-            throw error
-        } catch (error: VRCApiException) {
-            // Only cache definitive 403/404 misses for the session; transient network/auth/server errors remain retryable.
-            if (error.code == 403 || error.code == 404) InventoryItemLookup(image = null, templateId = null) else null
-        } catch (_: Exception) {
-            null
-        }
-    }
-
-    private suspend fun fetchTemplateImage(
-        templateId: String,
-        fetchInventoryTemplate: suspend (String) -> InventoryTemplateData?,
-    ): TemplateImageLookup? = fallbackSemaphore.withPermit {
-        try {
-            TemplateImageLookup(fetchInventoryTemplate(templateId)?.toBoopImageReference())
-        } catch (error: CancellationException) {
-            throw error
-        } catch (error: VRCApiException) {
-            // Only cache definitive 403/404 misses for the session; transient network/auth/server errors remain retryable.
-            if (error.code == 403 || error.code == 404) TemplateImageLookup(null) else null
-        } catch (_: Exception) {
-            null
-        }
+    private companion object {
+        const val DEFAULT_MAX_FALLBACK_CACHE_ENTRIES = 256
     }
 }

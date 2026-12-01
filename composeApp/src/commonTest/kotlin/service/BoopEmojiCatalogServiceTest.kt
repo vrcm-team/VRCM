@@ -5,13 +5,13 @@ import io.github.vrcmteam.vrcm.network.api.files.FileApi
 import io.github.vrcmteam.vrcm.network.api.files.data.FileData
 import io.github.vrcmteam.vrcm.network.api.files.data.FileStatus
 import io.github.vrcmteam.vrcm.network.api.files.data.FileVersion
+import io.github.vrcmteam.vrcm.network.api.inventory.data.InventoryItemData
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 
 class BoopEmojiCatalogServiceTest {
     @Test
@@ -206,9 +206,7 @@ class BoopEmojiCatalogServiceTest {
             currentSessionToken = { token },
         )
 
-        assertFailsWith<IllegalStateException> {
-            service.retryInventory()
-        }
+        service.retryInventory()
         assertEquals(BoopCatalogSectionState.Error, service.state.value.inventory)
 
         service.retryInventory()
@@ -374,15 +372,73 @@ class BoopEmojiCatalogServiceTest {
         )
     }
 
-    private fun fileData(id: String, name: String, versions: List<FileVersion>) = FileData(
+    @Test
+    fun inventoryEmojiMappingDropsNonVrchatUrlsInsteadOfFallingBackToRawDisplayUrl() {
+        val unsafe = toInventoryEmojiOption(
+            InventoryItemData(
+                id = "inv_unsafe",
+                name = "Unsafe",
+                imageUrl = "https://tracker.example.com/pixel.png",
+            ),
+        )
+        val trusted = toInventoryEmojiOption(
+            InventoryItemData(
+                id = "inv_trusted",
+                name = "Trusted",
+                imageUrl = "https://assets.vrchat.com/inventory/trusted.png",
+            ),
+        )
+
+        assertEquals(BoopInventoryEmojiOption("inv_unsafe", "Unsafe", ""), unsafe)
+        assertEquals(
+            BoopInventoryEmojiOption("inv_trusted", "Trusted", "https://assets.vrchat.com/inventory/trusted.png"),
+            trusted,
+        )
+    }
+
+    @Test
+    fun customEmojiMappingComputesSpriteGridAndUpgradesThumbnailSize() {
+        val version = listOf(FileVersion(version = 1, status = FileStatus.Complete, createdAt = "2026-01-01T00:00:00Z"))
+        val options = toCustomEmojiOptions(
+            listOf(
+                fileData(id = "file_static", name = "Static", versions = version),
+                fileData(id = "file_4f", name = "Grid2", versions = version, frames = 4),
+                fileData(id = "file_16f", name = "Grid4", versions = version, frames = 16),
+                fileData(
+                    id = "file_name_fallback",
+                    name = "Dance_24frames_12fps",
+                    versions = version,
+                    tags = listOf("emoji", "emojianimated"),
+                ),
+            ),
+        ).associateBy { it.fileId }
+
+        assertEquals(1, options.getValue("file_static").spriteGridSize)
+        assertEquals(FileApi.imageUrl("file_static", 1, 256), options.getValue("file_static").imageUrl)
+        assertEquals(2, options.getValue("file_4f").spriteGridSize)
+        assertEquals(FileApi.imageUrl("file_4f", 1, 512), options.getValue("file_4f").imageUrl)
+        assertEquals(4, options.getValue("file_16f").spriteGridSize)
+        assertEquals(FileApi.imageUrl("file_16f", 1, 1024), options.getValue("file_16f").imageUrl)
+        assertEquals(8, options.getValue("file_name_fallback").spriteGridSize)
+        assertEquals(FileApi.imageUrl("file_name_fallback", 1, 1024), options.getValue("file_name_fallback").imageUrl)
+    }
+
+    private fun fileData(
+        id: String,
+        name: String,
+        versions: List<FileVersion>,
+        tags: List<String> = listOf("emoji"),
+        frames: Int? = null,
+    ) = FileData(
         id = id,
         name = name,
         ownerId = "usr_me",
         mimeType = "image/png",
         extension = ".png",
         animationStyle = null,
-        tags = listOf("emoji"),
+        tags = tags,
         versions = versions,
+        frames = frames,
     )
 }
 

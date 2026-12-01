@@ -148,6 +148,13 @@ class AndroidFriendOnlineNotifier(
     private val factory = FriendNotificationFactory(context)
     private val notificationManager = context.getSystemService(NotificationManager::class.java)
     private val latestAvatarRequests = ConcurrentHashMap<Int, Any>()
+    private val activeNotifications = ConcurrentHashMap<Int, ActiveNotificationState>()
+
+    private data class ActiveNotificationState(
+        val receivedAtMillis: Long,
+        val loadedAvatarUrl: String? = null,
+        val loadedAvatarBitmap: Bitmap? = null,
+    )
 
     override fun notifyOnline(friend: FriendData) {
         if (!canNotify()) return
@@ -179,6 +186,7 @@ class AndroidFriendOnlineNotifier(
         var pendingCount: Int,
         var largeIcon: Bitmap? = null,
         var bigPicture: Bitmap? = null,
+        var hasFreshImage: Boolean = false,
     )
 
     private fun notifySocial(
@@ -189,97 +197,204 @@ class AndroidFriendOnlineNotifier(
         targetId: String,
         iconUrl: String?,
         bigPictureUrl: String? = null,
+        bigPictureSpriteGridSize: Int = 1,
         showAvatarTimestamp: Boolean = false,
+        onlyAlertOnce: Boolean = false,
     ) {
-        val receivedAtMillis = System.currentTimeMillis()
-        notificationManager.notify(
-            id,
-            factory.social(
-                id = id,
-                title = title,
-                message = message,
-                destination = destination,
-                targetId = targetId,
-                receivedAtMillis = receivedAtMillis,
-                showAvatarTimestamp = showAvatarTimestamp,
-            ),
-        )
+        val previous = activeNotifications[id]
+        val receivedAtMillis = if (onlyAlertOnce) {
+            previous?.receivedAtMillis ?: System.currentTimeMillis()
+        } else {
+            System.currentTimeMillis().also { now ->
+                recordActiveNotification(id, ActiveNotificationState(receivedAtMillis = now))
+            }
+        }
+        val avatarUrl = iconUrl?.trim()?.takeIf(String::isNotEmpty)
+        val pictureUrl = bigPictureUrl?.trim()?.takeIf(String::isNotEmpty)
+        val reusedAvatarBitmap = if (
+            onlyAlertOnce &&
+            avatarUrl != null &&
+            avatarUrl == previous?.loadedAvatarUrl &&
+            previous.loadedAvatarBitmap != null
+        ) {
+            previous.loadedAvatarBitmap
+        } else {
+            null
+        }
+        val fallbackAvatarBitmap = if (onlyAlertOnce && reusedAvatarBitmap == null) {
+            previous?.loadedAvatarBitmap
+        } else {
+            null
+        }
+        val shouldFetchAvatar = avatarUrl != null && reusedAvatarBitmap == null
+        val totalRequests = (if (shouldFetchAvatar) 1 else 0) + (if (pictureUrl != null) 1 else 0)
+
+        if (!onlyAlertOnce) {
+            notificationManager.notify(
+                id,
+                factory.social(
+                    id = id,
+                    title = title,
+                    message = message,
+                    destination = destination,
+                    targetId = targetId,
+                    receivedAtMillis = receivedAtMillis,
+                    showAvatarTimestamp = showAvatarTimestamp,
+                    onlyAlertOnce = false,
+                ),
+            )
+        }
         if (settingsDao.notificationCompatibilityModeEnabled) {
             latestAvatarRequests.remove(id)
             return
         }
-        val avatarUrl = iconUrl?.trim()?.takeIf(String::isNotEmpty)
-        val pictureUrl = bigPictureUrl?.trim()?.takeIf(String::isNotEmpty)
-        val totalRequests = (if (avatarUrl != null) 1 else 0) + (if (pictureUrl != null) 1 else 0)
         if (totalRequests == 0) {
             latestAvatarRequests.remove(id)
             return
         }
-        val state = PendingNotificationImages(pendingCount = totalRequests)
+        val state = PendingNotificationImages(
+            pendingCount = totalRequests,
+            largeIcon = reusedAvatarBitmap ?: fallbackAvatarBitmap,
+        )
         latestAvatarRequests[id] = state
 
-        fun completeImageLoad(update: PendingNotificationImages.() -> Unit) {
+        fun publishLoadedImagesLocked() {
+            if (settingsDao.notificationCompatibilityModeEnabled || !canNotify()) return
+            if (!state.hasFreshImage || (state.largeIcon == null && state.bigPicture == null)) return
+            notificationManager.notify(
+                id,
+                factory.social(
+                    id = id,
+                    title = title,
+                    message = message,
+                    destination = destination,
+                    targetId = targetId,
+                    largeIcon = state.largeIcon,
+                    bigPicture = state.bigPicture,
+                    receivedAtMillis = receivedAtMillis,
+                    showAvatarTimestamp = showAvatarTimestamp,
+                    onlyAlertOnce = true,
+                ),
+            )
+        }
+
+        fun settleRequest(
+            alreadySettled: () -> Boolean,
+            markSettled: () -> Unit,
+            logMessage: String? = null,
+            update: (PendingNotificationImages.() -> Unit)? = null,
+        ) {
+            var shouldLog = false
             synchronized(state) {
+                if (alreadySettled()) return
+                markSettled()
                 state.pendingCount--
                 if (latestAvatarRequests[id] !== state) return
                 if (state.pendingCount <= 0) {
                     latestAvatarRequests.remove(id, state)
                 }
-                if (settingsDao.notificationCompatibilityModeEnabled || !canNotify()) return
-                state.update()
-                notificationManager.notify(
-                    id,
-                    factory.social(
-                        id = id,
-                        title = title,
-                        message = message,
-                        destination = destination,
-                        targetId = targetId,
-                        largeIcon = state.largeIcon,
-                        bigPicture = state.bigPicture,
-                        receivedAtMillis = receivedAtMillis,
-                        showAvatarTimestamp = showAvatarTimestamp,
-                        onlyAlertOnce = true,
-                    ),
-                )
-            }
-        }
-
-        fun failImageLoad(logMessage: String) {
-            Log.w("VRCMNotification", logMessage)
-            synchronized(state) {
-                state.pendingCount--
-                if (state.pendingCount <= 0) {
-                    latestAvatarRequests.remove(id, state)
+                if (update != null) {
+                    state.hasFreshImage = true
+                    state.update()
+                    // For silent secondary updates, wait until all requested images settle so an
+                    // already-shown avatar is never briefly dropped if the picture loads first.
+                    if (onlyAlertOnce && state.pendingCount > 0) return
+                    publishLoadedImagesLocked()
+                } else {
+                    shouldLog = logMessage != null
+                    if (state.pendingCount <= 0 && onlyAlertOnce) {
+                        publishLoadedImagesLocked()
+                    }
                 }
             }
+            if (shouldLog && logMessage != null) {
+                Log.w("VRCMNotification", logMessage)
+            }
         }
 
-        avatarUrl?.let { url ->
+        if (shouldFetchAvatar && avatarUrl != null) {
+            var avatarSettled = false
             val request = ImageRequest.Builder(context)
-                .data(url)
+                .data(avatarUrl)
                 .size(NOTIFICATION_ICON_SIZE, NOTIFICATION_ICON_SIZE)
                 .scale(Scale.FILL)
                 .allowHardware(false)
+                .listener(
+                    onCancel = {
+                        settleRequest(
+                            alreadySettled = { avatarSettled },
+                            markSettled = { avatarSettled = true },
+                            logMessage = "Cancelled notification avatar load: $avatarUrl",
+                        )
+                    },
+                )
                 .target(
-                    onError = { failImageLoad("Unable to load notification avatar: $url") },
+                    onError = {
+                        settleRequest(
+                            alreadySettled = { avatarSettled },
+                            markSettled = { avatarSettled = true },
+                            logMessage = "Unable to load notification avatar: $avatarUrl",
+                        )
+                    },
                     onSuccess = { image ->
-                        completeImageLoad { largeIcon = notificationIcon(image.toBitmap()) }
+                        settleRequest(
+                            alreadySettled = { avatarSettled },
+                            markSettled = { avatarSettled = true },
+                        ) {
+                            val bitmap = notificationIcon(image.toBitmap())
+                            largeIcon = bitmap
+                            activeNotifications.computeIfPresent(id) { _, existing ->
+                                if (existing.receivedAtMillis == receivedAtMillis) {
+                                    existing.copy(
+                                        loadedAvatarUrl = avatarUrl,
+                                        loadedAvatarBitmap = bitmap,
+                                    )
+                                } else {
+                                    existing
+                                }
+                            }
+                        }
                     },
                 )
                 .build()
             imageLoader.enqueue(request)
         }
         pictureUrl?.let { url ->
+            var pictureSettled = false
+            val pictureRequestSize = if (bigPictureSpriteGridSize > 1) {
+                BOOP_SPRITE_PICTURE_SIZE
+            } else {
+                BOOP_PICTURE_SIZE
+            }
             val request = ImageRequest.Builder(context)
                 .data(url)
-                .size(BOOP_PICTURE_SIZE, BOOP_PICTURE_SIZE)
+                .size(pictureRequestSize, pictureRequestSize)
                 .scale(Scale.FIT)
                 .allowHardware(false)
+                .listener(
+                    onCancel = {
+                        settleRequest(
+                            alreadySettled = { pictureSettled },
+                            markSettled = { pictureSettled = true },
+                            logMessage = "Cancelled notification picture load: $url",
+                        )
+                    },
+                )
                 .target(
-                    onError = { failImageLoad("Unable to load notification picture: $url") },
+                    onError = {
+                        settleRequest(
+                            alreadySettled = { pictureSettled },
+                            markSettled = { pictureSettled = true },
+                            logMessage = "Unable to load notification picture: $url",
+                        )
+                    },
                     onSuccess = { image ->
-                        completeImageLoad { bigPicture = image.toBitmap() }
+                        settleRequest(
+                            alreadySettled = { pictureSettled },
+                            markSettled = { pictureSettled = true },
+                        ) {
+                            bigPicture = cropFirstSpriteFrame(image.toBitmap(), bigPictureSpriteGridSize)
+                        }
                     },
                 )
                 .build()
@@ -292,6 +407,8 @@ class AndroidFriendOnlineNotifier(
         emojiId: String?,
         iconUrl: String?,
         boopImageUrl: String?,
+        boopSpriteGridSize: Int,
+        onlyAlertOnce: Boolean,
     ) {
         if (!canNotify()) return
         val glyph = resolveDefaultBoopEmoji(emojiId)?.glyph ?: "✦"
@@ -304,6 +421,8 @@ class AndroidFriendOnlineNotifier(
             targetId = notificationId,
             iconUrl = iconUrl,
             bigPictureUrl = boopImageUrl,
+            bigPictureSpriteGridSize = boopSpriteGridSize,
+            onlyAlertOnce = onlyAlertOnce,
         )
     }
     override fun notifyFriendRequest(notificationId: String, displayName: String, iconUrl: String?) {
@@ -397,8 +516,29 @@ class AndroidFriendOnlineNotifier(
         }
     }
 
+    /** Crops the top-left first frame when [gridSize] > 1 for VRChat animated emoji sprite sheets. */
+    private fun cropFirstSpriteFrame(source: Bitmap, gridSize: Int): Bitmap {
+        if (gridSize <= 1 || source.width <= 0 || source.height <= 0) return source
+        val frameWidth = (source.width / gridSize).coerceAtLeast(1)
+        val frameHeight = (source.height / gridSize).coerceAtLeast(1)
+        return Bitmap.createBitmap(source, 0, 0, frameWidth, frameHeight)
+    }
+
+    private fun recordActiveNotification(id: Int, state: ActiveNotificationState) {
+        activeNotifications[id] = state
+        if (activeNotifications.size <= MAX_TRACKED_NOTIFICATIONS) return
+        val oldest = activeNotifications.entries
+            .sortedBy { it.value.receivedAtMillis }
+            .take(activeNotifications.size - MAX_TRACKED_NOTIFICATIONS)
+        oldest.forEach { (staleId, staleState) ->
+            activeNotifications.remove(staleId, staleState)
+        }
+    }
+
     private companion object {
         const val NOTIFICATION_ICON_SIZE = 64
         const val BOOP_PICTURE_SIZE = 512
+        const val BOOP_SPRITE_PICTURE_SIZE = 1024
+        const val MAX_TRACKED_NOTIFICATIONS = 128
     }
 }
