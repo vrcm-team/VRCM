@@ -3,6 +3,7 @@ package io.github.vrcmteam.vrcm.network.api.auth.data
 import io.github.vrcmteam.vrcm.network.api.attributes.AgeVerificationStatus
 import io.github.vrcmteam.vrcm.network.api.attributes.IUser
 import io.github.vrcmteam.vrcm.network.api.attributes.UserStatus
+import io.github.vrcmteam.vrcm.network.api.users.data.UserBadge
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -84,6 +85,7 @@ data class CurrentUserData(
     override val pronouns: String?,
     val bannerType: String? = null,
     val bannerUrl: String? = null,
+    override val badges: List<UserBadge>? = null,
 ): IUser {
     override val iconUrl: String
         get() = profileIconUrl.ifBlank { userIcon.ifBlank { profileImageUrl } }

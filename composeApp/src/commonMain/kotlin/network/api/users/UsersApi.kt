@@ -47,6 +47,16 @@ class UsersApi(private val client: HttpClient) {
         contentType(ContentType.Application.Json)
     }.checkSuccess<CurrentUpdateUserData>()
 
+    internal suspend fun updateBadgeShowcase(userId: String, badgeId: String, showcased: Boolean) {
+        require(USER_ID_PATTERN.matches(userId)) { "Invalid user ID" }
+        require(BADGE_ID_PATTERN.matches(badgeId)) { "Invalid badge ID" }
+        val response = client.put("$USERS_API_PREFIX/$userId/badges/$badgeId") {
+            contentType(ContentType.Application.Json)
+            setBody(if (showcased) mapOf("showcased" to true, "hidden" to false) else mapOf("showcased" to false))
+        }
+        if (response.status != HttpStatusCode.NoContent) response.checkSuccess { Unit }
+    }
+
     suspend fun addTags(userId: String, tags: List<String>) = client.post("$USERS_API_PREFIX/$userId/addTags"){
         setBody(mapOf("tags" to tags))
         contentType(ContentType.Application.Json)
@@ -192,6 +202,7 @@ class UsersApi(private val client: HttpClient) {
         const val UNPLAYER_MODERATE_PATH = "auth/user/unplayermoderate"
         const val PLAYER_BLOCK_TYPE = "block"
         val USER_ID_PATTERN = Regex("[A-Za-z0-9_-]+")
+        val BADGE_ID_PATTERN = Regex("bdg_[A-Za-z0-9_-]+")
     }
 
 }

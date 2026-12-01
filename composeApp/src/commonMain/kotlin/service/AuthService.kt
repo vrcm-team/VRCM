@@ -436,6 +436,7 @@ class AuthService(
                 publishCurrentUserLocked(
                     existing.copy(
                         allowAvatarCopying = user.allowAvatarCopying,
+                        badges = user.badges ?: existing.badges,
                         bio = user.bio ?: existing.bio,
                         bioLinks = user.bioLinks.ifEmpty { existing.bioLinks },
                         currentAvatarImageUrl = user.currentAvatarImageUrl
@@ -851,7 +852,7 @@ class AuthService(
     private suspend fun enrichCurrentUser(user: CurrentUserData): CurrentUserData {
         val profileApi = profileAppearanceApi ?: return user
         val profile = try {
-            profileApi.getPublicProfile(user.id)
+            profileApi.get(user.id, withGroupsAndWorlds = false)
         } catch (error: CancellationException) {
             throw error
         } catch (_: Exception) {
@@ -881,6 +882,7 @@ private fun AuthCardPage.toAuthType(): AuthType = when (this) {
 
 /** Merges fields moved from the user endpoint to the public profile endpoint. */
 internal fun CurrentUserData.mergePublicProfile(profile: ProfileAppearanceData): CurrentUserData = copy(
+    badges = profile.badges ?: badges,
     bio = profile.bio ?: bio,
     bioLinks = profile.bioLinks ?: bioLinks,
     tags = profile.languages?.let { languages ->

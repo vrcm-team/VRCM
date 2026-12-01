@@ -48,6 +48,7 @@ data class UserData(
     override val pronouns: String? = null,
     val bannerType: String? = null,
     val bannerUrl: String? = null,
+    override val badges: List<UserBadge>? = null,
 ) : IUser, IAccessType {
     override val iconUrl: String
         get() = profileIconUrl.ifBlank { userIcon.ifBlank { profileImageUrl } }
@@ -72,6 +73,7 @@ data class UserData(
 internal fun UserData.mergeCurrentUserProfile(currentUser: CurrentUserData?): UserData {
     if (currentUser == null || currentUser.id != id) return this
     return copy(
+        badges = currentUser.badges ?: badges,
         bio = currentUser.bio ?: bio,
         bioLinks = currentUser.bioLinks.ifEmpty { bioLinks },
         currentAvatarImageUrl = currentUser.currentAvatarImageUrl
@@ -94,6 +96,7 @@ internal fun UserData.mergePublicProfile(profile: ProfileAppearanceData?): UserD
     if (profile == null || profile.id.isNotBlank() && profile.id != id) return this
     val iconUrl = profile.iconUrl.orEmpty()
     return copy(
+        badges = profile.badges ?: badges,
         bio = profile.bio ?: bio,
         bioLinks = profile.bioLinks ?: bioLinks,
         tags = profile.languages?.let { languages ->

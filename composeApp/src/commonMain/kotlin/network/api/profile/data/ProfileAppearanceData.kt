@@ -1,5 +1,6 @@
 package io.github.vrcmteam.vrcm.network.api.profile.data
 
+import io.github.vrcmteam.vrcm.network.api.users.data.UserBadge
 import kotlinx.serialization.Serializable
 
 /** Appearance assets applied to a VRChat user profile. */
@@ -17,4 +18,5 @@ data class ProfileAppearanceData(
     val iconUrl: String? = null,
     val pronouns: String? = null,
     val bannerUrl: String? = null,
+    val badges: List<UserBadge>? = null,
 )
