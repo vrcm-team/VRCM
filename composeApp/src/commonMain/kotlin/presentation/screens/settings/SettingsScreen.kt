@@ -526,11 +526,17 @@ private fun FriendFilterSections() {
     }
 }
 
-/** 剪贴板隐私、政策与本地缓存。 */
+/** 分享链接域名、剪贴板隐私、政策与本地缓存。 */
 @Composable
 private fun PrivacyDataSections(platform: AppPlatform) {
     var currentSettings by LocalSettingsState.current
     SettingsGroup {
+        SettingsSwitchRow(
+            title = strings.settingVrcmShareLinks,
+            description = strings.settingVrcmShareLinksDescription,
+            checked = currentSettings.vrcmShareLinksEnabled,
+        ) { currentSettings = currentSettings.copy(vrcmShareLinksEnabled = it) }
+        SettingsRowDivider()
         SettingsSwitchRow(
             title = strings.stettingClipboardReading,
             description = null,

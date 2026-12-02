@@ -34,6 +34,35 @@ internal sealed interface OfficialLinkContent {
     data class Avatar(val data: AvatarData) : OfficialLinkContent
 }
 
+/**
+ * Host of VRCM's own share links, served by the `vrcm-team/vrcm-team.github.io` Pages repository.
+ * With VRCM installed, App Links / Universal Links open the app directly; otherwise the site's
+ * 404 page redirects the same path to vrchat.com. Paths mirror vrchat.com so one parser handles both.
+ */
+internal const val VRCM_LINK_HOST = "vrcm-team.github.io"
+
+private const val VRCHAT_LINK_HOST = "vrchat.com"
+
+private val officialLinkHosts = setOf(VRCHAT_LINK_HOST, "www.vrchat.com", VRCM_LINK_HOST)
+
+/**
+ * Custom scheme for sideloaded iOS builds, which are re-signed under another team and cannot use
+ * Universal Links. The share site's landing page swaps `https` for this scheme and keeps host and path.
+ */
+internal const val VRCM_LINK_SCHEME = "vrcm"
+
+/**
+ * Builds the share link for a piece of content.
+ *
+ * [useVrcmHost] follows the user's setting: VRCM's own host lets another phone with VRCM open the
+ * content directly, and still falls back to vrchat.com without it; the vrchat.com host is the
+ * plain official page. Both paths are identical, so [parseOfficialLink] reads either one.
+ */
+internal fun contentShareUrl(type: OfficialLinkType, id: String, useVrcmHost: Boolean): String {
+    val host = if (useVrcmHost) VRCM_LINK_HOST else VRCHAT_LINK_HOST
+    return "https://$host/home/${type.pathSegment}/$id"
+}
+
 /** Parses a standalone ID for a VRChat content type that VRCM can open. */
 internal fun parseOfficialId(value: String): OfficialLinkTarget? {
     val id = value.trim()
@@ -42,11 +71,15 @@ internal fun parseOfficialId(value: String): OfficialLinkTarget? {
     return type.targetFor(id)
 }
 
-/** Parses public VRChat profile and world launch URLs, checking the host and content ID. */
+/** Parses public VRChat profile and world launch URLs, or VRCM share links, checking the host and content ID. */
 internal fun parseOfficialLink(value: String): OfficialLinkTarget? {
     val url = runCatching { Url(value.trim()) }.getOrNull() ?: return null
-    if (url.protocol != URLProtocol.HTTPS) return null
-    if (url.host != "vrchat.com" && url.host != "www.vrchat.com") return null
+    val trusted = when (url.protocol.name) {
+        URLProtocol.HTTPS.name -> url.host in officialLinkHosts
+        VRCM_LINK_SCHEME -> url.host == VRCM_LINK_HOST
+        else -> false
+    }
+    if (!trusted) return null
 
     val path = url.encodedPath
     if (path == "/home/launch") {

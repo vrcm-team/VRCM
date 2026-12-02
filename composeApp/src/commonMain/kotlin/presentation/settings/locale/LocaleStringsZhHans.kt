@@ -99,6 +99,9 @@ internal object LocaleStringsZhHans : LocaleStrings() {
     override val stettingDarkThemeMode = "深色主题"
     override val stettingThemeColor = "主题颜色"
     override val stettingClipboardReading = "读取剪贴板"
+    override val settingVrcmShareLinks = "使用 VRCM 分享链接"
+    override val settingVrcmShareLinksDescription =
+        "分享的链接和二维码在装了 VRCM 的设备上会直接打开 VRCM，没装时跳到 VRChat 网站。关闭后分享 vrchat.com 的链接。"
     override val stettingLogout = "登出"
     override val stettingAbout = "关于APP"
     override val stettingVersion = "版本"

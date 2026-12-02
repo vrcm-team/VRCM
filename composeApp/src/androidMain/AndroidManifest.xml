@@ -63,6 +63,38 @@
                 <data android:pathPrefix="/home/group/" />
                 <data android:pathPrefix="/home/avatar/" />
             </intent-filter>
+            <!-- VRCM 自己的分享链接：域名由 vrcm-team.github.io 的 assetlinks.json 验证，装了 App 就直接打开；
+                 必须和上面的 vrchat.com 分开写，否则 autoVerify 会连带校验不属于我们的域名 -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+
+                <data android:scheme="https" />
+                <data android:host="vrcm-team.github.io" />
+                <data android:pathPrefix="/home/user/" />
+                <data android:pathPrefix="/home/world/" />
+                <data android:path="/home/launch" />
+                <data android:pathPrefix="/home/group/" />
+                <data android:pathPrefix="/home/avatar/" />
+            </intent-filter>
+            <!-- 分享落地页上的“在 VRCM 中打开”按钮：地址栏打开的链接不会触发 App Links，
+                 只能由按钮发出 vrcm://vrcm-team.github.io/... 的 intent。不校验签名，debug 包和未验证的包也能接收 -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+
+                <data android:scheme="vrcm" />
+                <data android:host="vrcm-team.github.io" />
+                <data android:pathPrefix="/home/user/" />
+                <data android:pathPrefix="/home/world/" />
+                <data android:path="/home/launch" />
+                <data android:pathPrefix="/home/group/" />
+                <data android:pathPrefix="/home/avatar/" />
+            </intent-filter>
         </activity>
         <!-- 常驻连接不属于 dataSync 的有限传输用途，且 dataSync 在 Android 15+ 每天最多运行 6 小时；
              VRChat 没有给第三方应用的推送服务，只能由用户开启的前台服务保持连接 -->

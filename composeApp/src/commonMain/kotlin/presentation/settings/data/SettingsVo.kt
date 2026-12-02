@@ -18,4 +18,6 @@ data class SettingsVo(
     val friendPresenceFilter: FriendPresenceFilter = FriendPresenceFilter.Default,
     val backgroundFriendMonitoringEnabled: Boolean = false,
     val clipboardReadingEnabled: Boolean = true,
+    /** 分享链接用 VRCM 自己的域名（true）还是 vrchat.com（false）。 */
+    val vrcmShareLinksEnabled: Boolean = true,
 )

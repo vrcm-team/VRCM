@@ -38,6 +38,43 @@ class OfficialLinkServiceTest {
     }
 
     @Test
+    fun shareLinksOpenTheSameContentWithEitherHost() {
+        // Links and QR codes shared by VRCM must stay openable by VRCM's own scanner and link
+        // entry points, whichever host the share-link setting picks.
+        OfficialLinkType.entries.forEach { type ->
+            val target = OfficialLinkTarget(type, "${type.idPrefix}abc-123")
+            val officialUrl = contentShareUrl(type, target.id, useVrcmHost = false)
+            assertEquals("https://vrchat.com/home/${type.pathSegment}/${target.id}", officialUrl)
+            assertEquals(target, parseOfficialLink(officialUrl))
+
+            val vrcmUrl = contentShareUrl(type, target.id, useVrcmHost = true)
+            assertEquals("https://$VRCM_LINK_HOST/home/${type.pathSegment}/${target.id}", vrcmUrl)
+            assertEquals(target, parseOfficialLink(vrcmUrl))
+            // The landing page opens sideloaded iOS builds by swapping only the scheme.
+            assertEquals(target, parseOfficialLink(vrcmUrl.replaceFirst("https://", "$VRCM_LINK_SCHEME://")))
+        }
+        val worldId = "wrld_abc-123"
+        assertEquals(
+            OfficialLinkTarget(OfficialLinkType.World, worldId),
+            parseOfficialLink("https://$VRCM_LINK_HOST/home/launch?worldId=$worldId&instanceId=12345"),
+        )
+    }
+
+    @Test
+    fun rejectsOtherGithubPagesHosts() {
+        val links = listOf(
+            "https://other-team.github.io/home/user/usr_abc-123",
+            "https://$VRCM_LINK_HOST.example/home/user/usr_abc-123",
+            "http://$VRCM_LINK_HOST/home/user/usr_abc-123",
+            "https://$VRCM_LINK_HOST/VRCM/home/user/usr_abc-123",
+            "$VRCM_LINK_SCHEME://vrchat.com/home/user/usr_abc-123",
+            "$VRCM_LINK_SCHEME://home/user/usr_abc-123",
+        )
+
+        links.forEach { assertNull(parseOfficialLink(it), it) }
+    }
+
+    @Test
     fun launchLinksResolveToTheSameWorldProfile() {
         val worldId = "wrld_00000000-0000-0000-0000-000000000001"
         val expected = OfficialLinkTarget(OfficialLinkType.World, worldId)
