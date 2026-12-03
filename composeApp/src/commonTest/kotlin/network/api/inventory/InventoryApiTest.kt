@@ -153,6 +153,7 @@ class InventoryApiTest {
                 type = InventoryItemType.Prop,
                 archived = true,
                 order = InventorySortOrder.OldestCreated,
+                excludeUgc = true,
             )
 
             val captured = requireNotNull(request)
@@ -163,6 +164,7 @@ class InventoryApiTest {
             assertEquals("prop", captured.url.parameters["types"])
             assertEquals("true", captured.url.parameters["archived"])
             assertEquals("oldest_created", captured.url.parameters["order"])
+            assertEquals("ugc", captured.url.parameters["notFlags"])
             assertNull(captured.url.parameters["holderId"])
             assertEquals(73, result.totalCount)
             assertEquals("inv_campfire", result.data.single().id)
@@ -190,6 +192,7 @@ class InventoryApiTest {
             val captured = requireNotNull(request)
             assertNull(captured.url.parameters["types"])
             assertNull(captured.url.parameters["archived"])
+            assertNull(captured.url.parameters["notFlags"])
             assertEquals("newest", captured.url.parameters["order"])
             assertEquals("inv_minimal", result.data.single().id)
             assertNull(result.data.single().name)

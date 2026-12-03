@@ -39,6 +39,7 @@ class InventoryApi(private val client: HttpClient) {
         type: InventoryItemType? = null,
         archived: Boolean? = null,
         order: InventorySortOrder = InventorySortOrder.NewestUpdated,
+        excludeUgc: Boolean = false,
     ): InventoryData {
         require(n in 1..MAX_PAGE_SIZE) { "Inventory page size must be between 1 and 100" }
         require(offset >= 0) { "Inventory offset must not be negative" }
@@ -49,6 +50,7 @@ class InventoryApi(private val client: HttpClient) {
             parameter("order", order.value)
             type?.let { parameter("types", it.value) }
             archived?.let { parameter("archived", it) }
+            if (excludeUgc) parameter("notFlags", "ugc")
         }.checkSuccess()
     }
 

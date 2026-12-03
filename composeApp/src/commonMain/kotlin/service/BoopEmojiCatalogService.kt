@@ -95,6 +95,7 @@ internal class NetworkBoopEmojiCatalogSource(
                     offset = offset,
                     type = InventoryItemType.Emoji,
                     archived = false,
+                    excludeUgc = true,
                 )
             } ?: return BoopCatalogFetchResult.SessionChanged
             activeToken = response.sessionToken
