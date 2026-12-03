@@ -15,6 +15,9 @@ data class FileResponse(
     val extension: String,
     val versions: List<FileVersionResponse>,
     val tags: List<String> = emptyList(),
+    val frames: Int? = null,
+    val framesOverTime: Int? = null,
+    val loopStyle: String? = null,
 )
 
 /**

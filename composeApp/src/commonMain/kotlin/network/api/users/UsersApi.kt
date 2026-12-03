@@ -111,14 +111,27 @@ class UsersApi(private val client: HttpClient) {
             contentType(ContentType.Application.Json)
         }.checkSuccess { bodyAsText() }
 
-    suspend fun boop(userId: String, emojiId: String? = null): VRChatResponse =
+    suspend fun boop(
+        userId: String,
+        emojiId: String? = null,
+        emojiVersion: Int? = null,
+        inventoryItemId: String? = null,
+    ): VRChatResponse =
         client.post("$USERS_API_PREFIX/$userId/boop") {
             contentType(ContentType.Application.Json)
-            val normalizedEmojiId = emojiId?.trim().orEmpty()
-            if (normalizedEmojiId.isEmpty()) {
+            val normalizedEmojiId = emojiId?.trim()?.takeIf(String::isNotEmpty)
+            val normalizedInventoryItemId = inventoryItemId?.trim()?.takeIf(String::isNotEmpty)
+            val normalizedVersion = emojiVersion?.takeIf { it >= 1 && normalizedEmojiId != null }
+            if (normalizedEmojiId == null && normalizedInventoryItemId == null) {
                 setBody(emptyMap<String, String>())
             } else {
-                setBody(BoopData(emojiId = normalizedEmojiId))
+                setBody(
+                    BoopData(
+                        emojiId = normalizedEmojiId,
+                        emojiVersion = normalizedVersion,
+                        inventoryItemId = normalizedInventoryItemId,
+                    ),
+                )
             }
         }.checkSuccess()
 

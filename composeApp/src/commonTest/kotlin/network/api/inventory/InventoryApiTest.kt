@@ -153,6 +153,7 @@ class InventoryApiTest {
                 type = InventoryItemType.Prop,
                 archived = true,
                 order = InventorySortOrder.OldestCreated,
+                excludeUgc = true,
             )
 
             val captured = requireNotNull(request)
@@ -163,6 +164,7 @@ class InventoryApiTest {
             assertEquals("prop", captured.url.parameters["types"])
             assertEquals("true", captured.url.parameters["archived"])
             assertEquals("oldest_created", captured.url.parameters["order"])
+            assertEquals("ugc", captured.url.parameters["notFlags"])
             assertNull(captured.url.parameters["holderId"])
             assertEquals(73, result.totalCount)
             assertEquals("inv_campfire", result.data.single().id)
@@ -190,6 +192,7 @@ class InventoryApiTest {
             val captured = requireNotNull(request)
             assertNull(captured.url.parameters["types"])
             assertNull(captured.url.parameters["archived"])
+            assertNull(captured.url.parameters["notFlags"])
             assertEquals("newest", captured.url.parameters["order"])
             assertEquals("inv_minimal", result.data.single().id)
             assertNull(result.data.single().name)
@@ -322,6 +325,47 @@ class InventoryApiTest {
             }
 
             assertEquals(401, error.code)
+        } finally {
+            client.close()
+        }
+    }
+
+    @Test
+    fun getUserInventoryItemUsesOfficialEndpointAndRejectsInvalidIds() = runBlocking {
+        var method: HttpMethod? = null
+        var path: String? = null
+        var requestCount = 0
+        val client = testClient { request ->
+            requestCount++
+            method = request.method
+            path = request.url.encodedPath
+            """{
+                "id":"inv_10bce5b0-2d2b-44e0-900d-db6534615162",
+                "templateId":"invt_b80ce14b-038b-4f56-b970-d232771d62e3",
+                "name":"Sparkle Heart",
+                "imageUrl":"https://api.vrchat.cloud/api/1/file/file_item_img/1/file",
+                "metadata":{"fileId":"file_meta_emoji"}
+            }"""
+        }
+
+        try {
+            val result = InventoryApi(client).getUserInventoryItem(
+                userId = "usr_sender",
+                inventoryItemId = "inv_10bce5b0-2d2b-44e0-900d-db6534615162",
+            )
+
+            assertEquals(HttpMethod.Get, method)
+            assertEquals("/api/1/user/usr_sender/inventory/inv_10bce5b0-2d2b-44e0-900d-db6534615162", path)
+            assertEquals("invt_b80ce14b-038b-4f56-b970-d232771d62e3", result.templateId)
+            assertEquals("file_meta_emoji", result.metadata?.fileId)
+
+            assertFailsWith<IllegalArgumentException> {
+                InventoryApi(client).getUserInventoryItem("usr_sender/evil", "inv_123")
+            }
+            assertFailsWith<IllegalArgumentException> {
+                InventoryApi(client).getUserInventoryItem("usr_sender", "../inv_123")
+            }
+            assertEquals(1, requestCount)
         } finally {
             client.close()
         }

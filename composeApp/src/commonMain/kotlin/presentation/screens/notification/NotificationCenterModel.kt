@@ -3,6 +3,7 @@ package io.github.vrcmteam.vrcm.presentation.screens.notification
 import io.github.vrcmteam.vrcm.core.shared.AccountWebSocketEvent
 import io.github.vrcmteam.vrcm.core.shared.AccountSessionToken
 import io.github.vrcmteam.vrcm.core.shared.SharedFlowCentre
+import io.github.vrcmteam.vrcm.network.api.attributes.IUser
 import io.github.vrcmteam.vrcm.network.api.attributes.NotificationType
 import io.github.vrcmteam.vrcm.network.api.notification.NotificationApi
 import io.github.vrcmteam.vrcm.network.api.users.UsersApi
@@ -23,6 +24,8 @@ import io.github.vrcmteam.vrcm.presentation.screens.home.data.supportsInvitePhot
 import io.github.vrcmteam.vrcm.presentation.screens.home.data.unreadCount
 import io.github.vrcmteam.vrcm.presentation.screens.gallery.GallerySelection
 import io.github.vrcmteam.vrcm.service.AuthService
+import io.github.vrcmteam.vrcm.service.BoopImageResolver
+import io.github.vrcmteam.vrcm.service.BoopPayload
 import io.github.vrcmteam.vrcm.service.BoopResult
 import io.github.vrcmteam.vrcm.service.BoopService
 import io.github.vrcmteam.vrcm.service.FriendService
@@ -49,13 +52,17 @@ class NotificationCenterModel(
     private val usersApi: UsersApi,
     private val userProfileEnrichmentService: UserProfileEnrichmentService,
     private val notificationApi: NotificationApi,
+    private val boopImageResolver: BoopImageResolver,
     private val friendService: FriendService,
     private val logger: Logger,
     private val boopService: BoopService,
     private val invitePhotoResponseService: InvitePhotoResponseService,
 ) : AutoCloseable {
     private val modelScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val boopNotificationResolver = BoopNotificationResolver()
+    private val boopNotificationResolver = BoopNotificationResolver(
+        boopImageResolver = boopImageResolver,
+        logger = logger,
+    )
     private val refreshRequests = Channel<AccountSessionToken>(Channel.CONFLATED)
     private var refreshJob: Job? = null
     private val stateStore = NotificationCenterStateStore(
@@ -99,6 +106,7 @@ class NotificationCenterModel(
         modelScope.launch {
             SharedFlowCentre.currentSession.collectLatest { session ->
                 refreshJob?.cancel()
+                boopNotificationResolver.syncSession(session?.token?.userId)
                 reduceState { NotificationCenterUiState(sessionToken = session?.token) }
                 session?.token?.let(::queueNotificationRefresh)
             }
@@ -198,28 +206,20 @@ class NotificationCenterModel(
         authService.reTryAuthCatching { notificationApi.fetchNotifications() }
             .mapCatching { data ->
                 val friendPresentations = friendService.friendMap.mapValues { (_, friend) ->
-                    NotificationUserPresentation(
-                        imageUrl = friend.iconUrl,
-                        displayName = friend.displayName,
-                    )
+                    friend.toNotificationUserPresentation()
                 }
                 boopNotificationResolver.resolve(
                     notifications = data.map(::NotificationItemData),
                     friends = friendPresentations,
                 ) { userId ->
-                    usersApi.fetchUser(userId).let { user ->
-                        NotificationUserPresentation(
-                            imageUrl = user.iconUrl,
-                            displayName = user.displayName,
-                        )
-                    }
+                    usersApi.fetchUser(userId).toNotificationUserPresentation()
                 }
             }
 
     fun respondToNotification(
         item: NotificationItemData,
         action: NotificationItemData.ActionData,
-        boopEmojiId: String? = null,
+        boopPayload: BoopPayload = BoopPayload.Default,
         boopSuccessMessage: String,
         boopAlreadySentMessage: String,
         boopDisabledMessage: String,
@@ -241,7 +241,7 @@ class NotificationCenterModel(
                         item = item,
                         token = token,
                         userId = senderId,
-                        emojiId = boopEmojiId,
+                        payload = boopPayload,
                         successMessage = boopSuccessMessage,
                         alreadySentMessage = boopAlreadySentMessage,
                         disabledMessage = boopDisabledMessage,
@@ -256,11 +256,11 @@ class NotificationCenterModel(
                             notificationApi.responseNotification(item.id, action)
                         }
                     }
+                    token
                 }
 
-                NotificationResponseTarget.NAVIGATION_LINK -> Unit
+                NotificationResponseTarget.NAVIGATION_LINK -> token
             }
-            token
         }
     }
 
@@ -458,20 +458,24 @@ class NotificationCenterModel(
         item: NotificationItemData,
         token: AccountSessionToken,
         userId: String,
-        emojiId: String?,
+        payload: BoopPayload,
         successMessage: String,
         alreadySentMessage: String,
         disabledMessage: String,
-    ) {
-        val result = boopService.send(userId, emojiId)
-        if (!SharedFlowCentre.isCurrentSession(token)) return
-        reduceForSession(token) { current ->
+    ): AccountSessionToken {
+        val result = boopService.send(userId, payload)
+        if (result == BoopResult.SessionChanged) return token
+        // Same-account 401 re-login advances the session generation while keeping the user unchanged.
+        val activeToken = SharedFlowCentre.currentSession.value?.token
+            ?.takeIf { it.userId == token.userId }
+            ?: return token
+        reduceForSession(activeToken) { current ->
             current.copy(inboxState = current.inboxState.afterBoopResult(item, result))
         }
         when (result) {
             BoopResult.Sent -> {
                 SharedFlowCentre.toastText.emit(ToastText.Success(successMessage))
-                runNotificationMutation(token) { deleteRemoteNotification(item) }
+                runNotificationMutation(activeToken) { deleteRemoteNotification(item) }
                     ?.onNotificationFailure()
             }
 
@@ -480,6 +484,7 @@ class NotificationCenterModel(
             is BoopResult.Failed -> Result.failure<Unit>(result.error).onNotificationFailure()
             BoopResult.InFlight, BoopResult.SessionChanged -> Unit
         }
+        return activeToken
     }
 
     private suspend fun notificationAction(
@@ -536,6 +541,19 @@ class NotificationCenterModel(
             modelScope.launch { SharedFlowCentre.toastText.emit(ToastText.Error(it)) }
         }
 }
+
+private fun IUser.toNotificationUserPresentation(): NotificationUserPresentation =
+    NotificationUserPresentation(
+        imageUrl = iconUrl,
+        displayName = displayName,
+        knownAvatarUrls = listOfNotNull(
+            iconUrl,
+            userIcon,
+            profilePicOverride,
+            currentAvatarImageUrl,
+            currentAvatarThumbnailImageUrl,
+        ).map(String::trim).filter(String::isNotEmpty).toSet(),
+    )
 
 internal fun NotificationInboxState.afterBoopResult(
     item: NotificationItemData,
