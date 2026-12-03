@@ -70,6 +70,14 @@ import io.github.vrcmteam.vrcm.service.FavoriteService
 import kotlinx.coroutines.flow.first
 import org.koin.compose.koinInject
 
+/** 筛选当前账号创建的内容，显示在收藏分组之后。 */
+internal data class CreatedContentOption(
+    val label: String,
+    val count: Int,
+    val selected: Boolean,
+    val onSelect: () -> Unit,
+)
+
 /**
  * 通用收藏分组横向胶囊选择栏。
  *
@@ -77,7 +85,7 @@ import org.koin.compose.koinInject
  * 以及再次点击已选中胶囊来打开分组操作菜单（编辑 / 清空）。
  */
 @Composable
-fun <T> GroupOptionsUI(
+internal fun <T> GroupOptionsUI(
     currentOptions: T,
     favoriteType: FavoriteType,
     favoriteGroups: Map<FavoriteGroupData, List<FavoriteData>>,
@@ -94,6 +102,7 @@ fun <T> GroupOptionsUI(
     onEditGroup: ((FavoriteGroupData) -> Unit)? = null,
     editGroupContentDescription: String = "",
     maxFavoritesPerGroup: Int = koinInject<FavoriteService>().getMaxFavoritesPerGroup(favoriteType),
+    createdContent: CreatedContentOption? = null,
 ) {
     val selectedGroup = getSelectedGroup(currentOptions)
     val selectedGroupKey = selectedGroup?.stableGroupKey()
@@ -112,8 +121,13 @@ fun <T> GroupOptionsUI(
             }
         }
     }
-    val selectedGroupIndex = remember(selectedGroupKey, groupKeys) {
-        if (selectedGroupKey == null) 0 else groupKeys.indexOf(selectedGroupKey).takeIf { it >= 0 }?.plus(1)
+    val selectedChipKey = if (createdContent?.selected == true) CreatedChipKey else selectedGroupKey
+    val selectedChipIndex = remember(selectedChipKey, groupKeys) {
+        when (selectedChipKey) {
+            null -> 0
+            CreatedChipKey -> groupKeys.size + 1
+            else -> groupKeys.indexOf(selectedChipKey).takeIf { it >= 0 }?.plus(1)
+        }
     }
     val listState = rememberLazyListState()
     val density = LocalDensity.current
@@ -128,7 +142,7 @@ fun <T> GroupOptionsUI(
         else -> null
     }
     var expandedMenuGroupKey by remember { mutableStateOf<String?>(null) }
-    val lastSelectedGroupKey = remember { ValueRef(selectedGroupKey) }
+    val lastSelectedChipKey = remember { ValueRef(selectedChipKey) }
 
     LaunchedEffect(manageableGroupKeys) {
         if (expandedMenuGroupKey != null && expandedMenuGroupKey !in manageableGroupKeys) {
@@ -136,10 +150,10 @@ fun <T> GroupOptionsUI(
         }
     }
 
-    LaunchedEffect(selectedGroupKey, selectedGroupIndex) {
-        val newlySelected = lastSelectedGroupKey.value != selectedGroupKey
-        lastSelectedGroupKey.value = selectedGroupKey
-        val targetIndex = selectedGroupIndex ?: return@LaunchedEffect
+    LaunchedEffect(selectedChipKey, selectedChipIndex) {
+        val newlySelected = lastSelectedChipKey.value != selectedChipKey
+        lastSelectedChipKey.value = selectedChipKey
+        val targetIndex = selectedChipIndex ?: return@LaunchedEffect
         val layoutInfo = snapshotFlow { listState.layoutInfo }
             .first { it.totalItemsCount > targetIndex && it.visibleItemsInfo.isNotEmpty() }
         val visibleTarget = layoutInfo.visibleItemsInfo.firstOrNull { it.index == targetIndex }
@@ -178,12 +192,12 @@ fun <T> GroupOptionsUI(
             FavoriteGroupChip(
                 label = defaultText,
                 countText = total.toString(),
-                selected = selectedGroup == null,
+                selected = selectedChipKey == null,
                 showMoreIndicator = false,
                 isClearing = false,
                 onClick = {
                     expandedMenuGroupKey = null
-                    if (selectedGroup != null) {
+                    if (selectedChipKey != null) {
                         onOptionsChanged(updateOptions(currentOptions, null))
                     }
                 },
@@ -195,7 +209,7 @@ fun <T> GroupOptionsUI(
             key = { (group, _) -> group.stableGroupKey() },
         ) { (group, data) ->
             val groupKey = group.stableGroupKey()
-            val isSelected = selectedGroupKey == groupKey
+            val isSelected = selectedChipKey == groupKey
             val canManage = group.isManageableFor(favoriteType) && hasGroupActions
             val isClearingThisGroup = clearGroupInProgress &&
                 clearingGroup?.stableGroupKey() == groupKey
@@ -286,6 +300,22 @@ fun <T> GroupOptionsUI(
                         }
                     }
                 }
+            }
+        }
+
+        if (createdContent != null) {
+            item(key = CreatedChipKey) {
+                FavoriteGroupChip(
+                    label = createdContent.label,
+                    countText = createdContent.count.toString(),
+                    selected = createdContent.selected,
+                    showMoreIndicator = false,
+                    isClearing = false,
+                    onClick = {
+                        expandedMenuGroupKey = null
+                        if (!createdContent.selected) createdContent.onSelect()
+                    },
+                )
             }
         }
     }
@@ -415,6 +445,7 @@ private fun FavoriteGroupChip(
 
 private class ValueRef<T>(var value: T)
 
+private const val CreatedChipKey = "created"
 private val ChipContentSpacing = 6.dp
 private val ChipTrailingIconSize = 14.dp
 

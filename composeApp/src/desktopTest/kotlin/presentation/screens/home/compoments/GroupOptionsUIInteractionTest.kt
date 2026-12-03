@@ -9,10 +9,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.rightClick
 import androidx.compose.ui.test.runComposeUiTest
@@ -350,6 +353,55 @@ class GroupOptionsUIInteractionTest {
         assertEquals(1, optionChangeCalls)
         onNodeWithText("local").performClick()
         assertEquals(1, optionChangeCalls)
+    }
+
+    @Test
+    fun createdContentCanBeSelectedAfterFavoriteGroupsAndReturnsToAll() = runComposeUiTest {
+        val favoriteType = FavoriteType.World
+        val group = testGroup("worlds1", "Favorite Worlds", type = favoriteType.value)
+        var options by mutableStateOf<FavoriteGroupData?>(null)
+        var showCreated by mutableStateOf(false)
+        var createdSelections = 0
+
+        setContent {
+            AppTheme(dark = false) {
+                Box(Modifier.width(220.dp)) {
+                    GroupOptionsUI(
+                        currentOptions = options,
+                        favoriteType = favoriteType,
+                        favoriteGroups = mapOf(group to emptyList()),
+                        defaultText = "All Worlds",
+                        onOptionsChanged = {
+                            options = it
+                            showCreated = false
+                        },
+                        getSelectedGroup = { it },
+                        updateOptions = { _, selected -> selected },
+                        onEditGroup = {},
+                        editGroupContentDescription = "Edit group",
+                        maxFavoritesPerGroup = 100,
+                        createdContent = CreatedContentOption("Created Worlds", 2, showCreated) {
+                            options = null
+                            showCreated = true
+                            createdSelections++
+                        },
+                    )
+                }
+            }
+        }
+
+        onNodeWithText("All Worlds").assertIsSelected()
+        val chipRow = onNode(hasScrollToIndexAction())
+        chipRow.performScrollToIndex(2)
+        val created = onNodeWithText("Created Worlds")
+        created.assertIsDisplayed().performClick().assertIsSelected()
+        created.performClick().performTouchInput { longClick() }
+        onNodeWithText("Edit group").assertDoesNotExist()
+        assertEquals(1, createdSelections)
+
+        chipRow.performScrollToIndex(0)
+        onNodeWithText("All Worlds").performClick().assertIsSelected()
+        assertEquals(false, showCreated)
     }
 
     @Test

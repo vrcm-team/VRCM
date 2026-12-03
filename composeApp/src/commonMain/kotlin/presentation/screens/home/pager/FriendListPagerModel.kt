@@ -63,14 +63,16 @@ data class FriendGroupOptions(
  * 世界分组选项数据类
  */
 data class WorldGroupOptions(
-    val selectedGroup: FavoriteGroupData? = null
+    val selectedGroup: FavoriteGroupData? = null,
+    val showCreated: Boolean = false,
 )
 
 /**
  * 模型分组选项数据类
  */
 data class AvatarGroupOptions(
-    val selectedGroup: FavoriteGroupData? = null
+    val selectedGroup: FavoriteGroupData? = null,
+    val showCreated: Boolean = false,
 )
 
 internal enum class FavoriteGroupClearFailure {
@@ -176,14 +178,11 @@ class FriendListPagerModel(
     private val _worldList = MutableStateFlow(emptyList<WorldData>())
     val worldList: StateFlow<List<WorldData>> = _worldList.asStateFlow()
 
-    private val createdWorldMap = mutableMapOf<String, WorldData>()
     private val _createdWorldList = MutableStateFlow(emptyList<WorldData>())
     val createdWorldList: StateFlow<List<WorldData>> = _createdWorldList.asStateFlow()
 
     private val _worldTotal = MutableStateFlow(0)
     val worldTotal: StateFlow<Int> = _worldTotal.asStateFlow()
-    private val _worldContentTotal = MutableStateFlow(0)
-    val worldContentTotal: StateFlow<Int> = _worldContentTotal.asStateFlow()
 
     // 缓存模型数据，以ID为键
     private val favoritedAvatarMap: MutableMap<String, AvatarData> = mutableStateMapOf()
@@ -192,14 +191,11 @@ class FriendListPagerModel(
     private val _avatarList = MutableStateFlow(emptyList<AvatarData>())
     val avatarList: StateFlow<List<AvatarData>> = _avatarList.asStateFlow()
 
-    private val createdAvatarMap = mutableMapOf<String, AvatarData>()
     private val _createdAvatarList = MutableStateFlow(emptyList<AvatarData>())
     val createdAvatarList: StateFlow<List<AvatarData>> = _createdAvatarList.asStateFlow()
 
     private val _avatarTotal = MutableStateFlow(0)
     val avatarTotal: StateFlow<Int> = _avatarTotal.asStateFlow()
-    private val _avatarContentTotal = MutableStateFlow(0)
-    val avatarContentTotal: StateFlow<Int> = _avatarContentTotal.asStateFlow()
 
     /**
      * 模型组选项状态
@@ -444,10 +440,8 @@ class FriendListPagerModel(
             unresolvedFavoriteGroupClears.value = emptySet()
             favoritedWorldMap.clear()
             worldDetailsLoaded = false
-            createdWorldMap.clear()
             favoritedAvatarMap.clear()
             avatarDetailsLoaded = false
-            createdAvatarMap.clear()
             offlineStatusDescriptions.clear()
             val currentState = friendService.friendStateSnapshot.value
             val currentFriends = currentState.friendsForSession(sessionToken)
@@ -456,11 +450,9 @@ class FriendListPagerModel(
             _worldList.value = emptyList()
             _createdWorldList.value = emptyList()
             _worldTotal.value = 0
-            _worldContentTotal.value = 0
             _avatarList.value = emptyList()
             _createdAvatarList.value = emptyList()
             _avatarTotal.value = 0
-            _avatarContentTotal.value = 0
             _friendGroupOptions.value = FriendGroupOptions()
             _worldGroupOptions.value = WorldGroupOptions()
             _avatarGroupOptions.value = AvatarGroupOptions()
@@ -1887,18 +1879,7 @@ class FriendListPagerModel(
 
         // 将FavoritedWorld列表转换为WorldData列表
         _worldList.value = filteredWorlds.map { it.toSearchWorldData() }
-        _createdWorldList.value = if (selectedGroup == null) {
-            createdWorldMap.values
-                .filter { world ->
-                    name.isEmpty() || world.name.contains(name, ignoreCase = true) ||
-                        world.id.contains(name, ignoreCase = true)
-                }
-                .sortedBy { it.name.lowercase() }
-        } else {
-            emptyList()
-        }
         _worldTotal.value = currentWorlds.size
-        _worldContentTotal.value = (currentWorlds.map(::favoritedWorldCacheKey) + createdWorldMap.keys).toSet().size
     }
 
     /**
@@ -1926,18 +1907,7 @@ class FriendListPagerModel(
         }.sortedWith(compareBy<AvatarData> { it.releaseStatus == "hidden" }.thenBy { it.name })
 
         _avatarList.value = filteredAvatars
-        _createdAvatarList.value = if (selectedGroup == null) {
-            createdAvatarMap.values
-                .filter { avatar ->
-                    name.isEmpty() || avatar.name.contains(name, ignoreCase = true) ||
-                        avatar.id.contains(name, ignoreCase = true)
-                }
-                .sortedBy { it.name.lowercase() }
-        } else {
-            emptyList()
-        }
         _avatarTotal.value = currentAvatars.size
-        _avatarContentTotal.value = (currentAvatars.map { it.id } + createdAvatarMap.keys).toSet().size
     }
 
     private suspend fun doRefreshCreatedWorldList(
@@ -1954,9 +1924,9 @@ class FriendListPagerModel(
             ).toList().flatten()
         }.onSuccess { worlds ->
             if (!acceptsAccount(sessionToken, generation)) return@onSuccess
-            createdWorldMap.clear()
-            createdWorldMap.putAll(worlds.filter { it.id.isNotBlank() }.associateBy { it.id })
-            findWorldList(searchTexts[1])
+            _createdWorldList.value = worlds
+                .filter { it.id.isNotBlank() }
+                .associateBy { it.id }.values.sortedBy { it.name.lowercase() }
         }.onFailure { error ->
             if (error is CancellationException) throw error
             if (acceptsAccount(sessionToken, generation)) {
@@ -1980,9 +1950,9 @@ class FriendListPagerModel(
             ).toList().flatten()
         }.onSuccess { avatars ->
             if (!acceptsAccount(sessionToken, generation)) return@onSuccess
-            createdAvatarMap.clear()
-            createdAvatarMap.putAll(avatars.filter { it.id.isNotBlank() }.associateBy { it.id })
-            findAvatarList(searchTexts[2])
+            _createdAvatarList.value = avatars
+                .filter { it.id.isNotBlank() }
+                .associateBy { it.id }.values.sortedBy { it.name.lowercase() }
         }.onFailure { error ->
             if (error is CancellationException) throw error
             if (acceptsAccount(sessionToken, generation)) {
