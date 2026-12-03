@@ -370,6 +370,7 @@ data class UserProfileScreen(
         val avatarCopyingEnabledMessage = strings.editProfileAvatarCopyingEnabled
         val avatarCopyingDisabledMessage = strings.editProfileAvatarCopyingDisabled
         val profileUpdateState by userProfileScreenModel.profileUpdateState.collectAsState()
+        val editableProfileBadges by userProfileScreenModel.editableProfileBadges.collectAsState()
         val boopPrivacyState by userProfileScreenModel.boopPrivacyState.collectAsState()
         val avatarCopyingPrivacyState by userProfileScreenModel
             .avatarCopyingPrivacyState
@@ -380,6 +381,7 @@ data class UserProfileScreen(
             profileUpdateState = profileUpdateState,
             boopPrivacyState = boopPrivacyState,
             avatarCopyingPrivacyState = avatarCopyingPrivacyState,
+            editableBadges = editableProfileBadges,
             onDismiss = { openEditProfileDialog = false },
             onStatusSave = { status, statusDescription ->
                 userProfileScreenModel.updateUserProfile(status = status, statusDescription = statusDescription, successMessage = editSuccessMsg, failureMessage = profileSaveFailureMsg)
@@ -396,6 +398,14 @@ data class UserProfileScreen(
             onBioLinksSave = { bioLinks ->
                 userProfileScreenModel.updateUserProfile(
                     bioLinks = bioLinks,
+                    successMessage = editSuccessMsg,
+                    failureMessage = profileSaveFailureMsg,
+                )
+            },
+            onBadgesLoad = userProfileScreenModel::loadEditableProfileBadges,
+            onBadgesSave = { selectedIds ->
+                userProfileScreenModel.updateProfileBadges(
+                    selectedIds = selectedIds,
                     successMessage = editSuccessMsg,
                     failureMessage = profileSaveFailureMsg,
                 )
@@ -2049,7 +2059,7 @@ private fun UserProfileIdentity(
             user = userProfileVO,
             sharedUserId = sharedUserId,
         )
-        LangAndLinkRow(userProfileVO)
+        ProfileDetailsRow(userProfileVO)
     }
 }
 
@@ -2134,36 +2144,59 @@ private fun BottomCardTab(
 }
 
 @Composable
-private fun LangAndLinkRow(userProfileVO: UserProfileVo) {
+private fun ProfileDetailsRow(userProfileVO: UserProfileVo) {
     val speakLanguages = userProfileVO.speakLanguages
     val bioLinks = userProfileVO.bioLinks
-    val width = 32.dp
-    if (speakLanguages.isEmpty() && bioLinks.isEmpty()) return
+    val showcasedBadges = userProfileVO.showcasedBadges
+    if (speakLanguages.isEmpty() && bioLinks.isEmpty() && showcasedBadges.isEmpty()) return
+
+    val iconSize = 32.dp // 语言、链接和勋章共用同一图标高度。
+    val groupSpacing = 8.dp
 
     FlowRow(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(
-            space = 8.dp,
+            space = groupSpacing,
             alignment = Alignment.CenterHorizontally,
         ),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         if (speakLanguages.isNotEmpty()) {
-            LanguagesRow(speakLanguages, width)
-        }
-        if (speakLanguages.isNotEmpty() && bioLinks.isNotEmpty()) {
-            AppVerticalDivider(
-                modifier = Modifier.height(width).padding(vertical = 6.dp),
-                color = AppTheme.colors.separator,
-                thickness = 1.dp,
-            )
+            LanguagesRow(speakLanguages, iconSize)
         }
         if (bioLinks.isNotEmpty()) {
-            LinksRow(bioLinks, width)
+            Row(horizontalArrangement = Arrangement.spacedBy(groupSpacing)) {
+                if (speakLanguages.isNotEmpty()) ProfileDetailsDivider(iconSize)
+                LinksRow(bioLinks, iconSize)
+            }
+        }
+        showcasedBadges.forEachIndexed { index, badge ->
+            key(badge.badgeId, badge.badgeImageUrl) {
+                Row(horizontalArrangement = Arrangement.spacedBy(groupSpacing)) {
+                    if (index == 0 && (speakLanguages.isNotEmpty() || bioLinks.isNotEmpty())) {
+                        ProfileDetailsDivider(iconSize)
+                    }
+                    AppTooltipBox(tooltip = { AppText(text = badge.badgeName) }) {
+                        AImage(
+                            modifier = Modifier.size(iconSize),
+                            imageData = badge.badgeImageUrl,
+                            contentDescription = badge.badgeName,
+                            contentScale = ContentScale.Fit,
+                        )
+                    }
+                }
+            }
         }
     }
 }
 
+@Composable
+private fun ProfileDetailsDivider(height: Dp) {
+    AppVerticalDivider(
+        modifier = Modifier.height(height).padding(vertical = 6.dp),
+        thickness = 1.dp,
+    )
+}
 
 @Composable
 internal fun LanguagesRow(

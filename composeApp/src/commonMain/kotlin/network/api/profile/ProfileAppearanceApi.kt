@@ -13,12 +13,12 @@ import io.ktor.http.contentType
 
 /** Reads and updates a user's public profile configuration. */
 class ProfileAppearanceApi(private val client: HttpClient) {
-    suspend fun get(userId: String): ProfileAppearanceData {
+    suspend fun get(userId: String, withGroupsAndWorlds: Boolean = true): ProfileAppearanceData {
         require(ID_PATTERN.matches(userId)) { "Invalid user ID" }
 
         return client.get("profile/$userId") {
             parameter("asSelf", true)
-            parameter("withGroupsAndWorlds", true)
+            if (withGroupsAndWorlds) parameter("withGroupsAndWorlds", true)
         }.checkSuccess()
     }
 
