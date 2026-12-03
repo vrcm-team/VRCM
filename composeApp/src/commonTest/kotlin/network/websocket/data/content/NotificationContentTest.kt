@@ -35,14 +35,20 @@ class NotificationContentTest {
                 "type":"boop",
                 "relatedNotificationsId":"not_legacy",
                 "data":{"boopingUserDisplayName":"Sender"},
-                "details":{"emojiId":"default_hand_wave"}
+                "details":{
+                    "emojiId":"file_12345678-1234-1234-1234-1234567890ab",
+                    "emojiVersion":2,
+                    "inventoryItemId":"inv_boop_item"
+                }
             }""",
         )
 
         assertEquals(4, content.version)
         assertEquals("not_legacy", content.relatedNotificationsId)
         assertEquals("Sender", content.data.boopingUserDisplayName)
-        assertEquals("default_hand_wave", content.details?.emojiId)
+        assertEquals("file_12345678-1234-1234-1234-1234567890ab", content.details?.emojiId)
+        assertEquals(2, content.details?.emojiVersion)
+        assertEquals("inv_boop_item", content.details?.inventoryItemId)
     }
 
     @Test

@@ -2,6 +2,8 @@ package io.github.vrcmteam.vrcm.presentation.screens.user
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
@@ -9,10 +11,13 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.vrcmteam.vrcm.network.api.attributes.UserStatus
+import io.github.vrcmteam.vrcm.network.api.users.data.UserBadge
+import io.github.vrcmteam.vrcm.presentation.compoments.AImage
 import io.github.vrcmteam.vrcm.presentation.designsystem.*
 import io.github.vrcmteam.vrcm.presentation.screens.user.data.UserProfileVo
 import io.github.vrcmteam.vrcm.presentation.settings.locale.strings
@@ -37,7 +42,7 @@ private fun extractLanguages(tags: List<String>): List<String> =
 private fun UserStatus?.safeStatus(): UserStatus =
     if (this == null || this == UserStatus.Offline) UserStatus.Active else this
 
-private enum class EditField { Status, Language, Pronouns, Bio, SocialLinks }
+private enum class EditField { Status, Language, Pronouns, Bio, SocialLinks, Badges }
 
 private val STATUS_OPTIONS = listOf(
     UserStatus.JoinMe, UserStatus.Active, UserStatus.AskMe, UserStatus.Busy,
@@ -59,12 +64,15 @@ fun EditProfileSheet(
     profileUpdateState: ProfileUpdateState,
     boopPrivacyState: BoopPrivacyUiState,
     avatarCopyingPrivacyState: AvatarCopyingPrivacyState,
+    editableBadges: Result<List<UserBadge>>?,
     onDismiss: () -> Unit,
     onStatusSave: (status: UserStatus, statusDescription: String) -> Unit,
     onLanguageSave: (languages: List<String>) -> Unit,
     onPronounsSave: (pronouns: String) -> Unit,
     onBioSave: (bio: String) -> Unit,
     onBioLinksSave: (bioLinks: List<String>) -> Unit,
+    onBadgesLoad: () -> Unit,
+    onBadgesSave: (selectedIds: Set<String>) -> Unit,
     onBoopPrivacyChange: (isEnabled: Boolean) -> Unit,
     onAvatarCopyingChange: (isAllowed: Boolean) -> Unit,
     onAvatarCopyingRetry: () -> Unit,
@@ -86,6 +94,7 @@ fun EditProfileSheet(
     var editBio by remember { mutableStateOf(bio) }
     var editBioLinks by remember { mutableStateOf(bioLinks) }
     var editLanguages by remember { mutableStateOf(languages) }
+    var editBadgeSelection by remember { mutableStateOf<Set<String>?>(null) }
     var handledProfileRequestId by remember {
         mutableLongStateOf(profileUpdateState.completedRequestId)
     }
@@ -155,6 +164,14 @@ fun EditProfileSheet(
                 ProfileFieldRow(strings.editProfileSocialLinks, bioLinks.filter(String::isNotBlank).joinToString().ifBlank { "—" }) {
                     editBioLinks = bioLinks; editingField = EditField.SocialLinks
                 }
+                ProfileFieldRow(
+                    strings.editProfileBadges,
+                    currentUser.showcasedBadges.joinToString { it.badgeName }.ifBlank { "—" },
+                ) {
+                    editBadgeSelection = null
+                    editingField = EditField.Badges
+                    onBadgesLoad()
+                }
                 BoopPrivacyRow(
                     state = boopPrivacyState,
                     onCheckedChange = onBoopPrivacyChange,
@@ -198,9 +215,96 @@ fun EditProfileSheet(
                         onSave = { onBioLinksSave(editBioLinks) },
                         onBack = { editingField = null },
                     )
+                    EditField.Badges -> EditBadgesField(
+                        result = editableBadges,
+                        draft = editBadgeSelection,
+                        isSaving = profileUpdateState.isSaving,
+                        onSelectionChange = { editBadgeSelection = it },
+                        onRetry = onBadgesLoad,
+                        onSave = onBadgesSave,
+                        onBack = { editingField = null },
+                    )
                     null -> {}
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun ColumnScope.EditBadgesField(
+    result: Result<List<UserBadge>>?,
+    draft: Set<String>?,
+    isSaving: Boolean,
+    onSelectionChange: (Set<String>) -> Unit,
+    onRetry: () -> Unit,
+    onSave: (Set<String>) -> Unit,
+    onBack: () -> Unit,
+) {
+    EditHeader(strings.editProfileBadges, onBack, enabled = !isSaving)
+    val badges = result?.getOrNull()
+    when {
+        result == null -> Box(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            AppActivityIndicator()
+        }
+        badges == null -> {
+            AppText(strings.editProfileBadgesLoadFailed)
+            AppButton(onClick = onRetry, style = AppButtonStyle.Plain) { AppText(strings.retry) }
+        }
+        badges.isEmpty() -> AppText(strings.editProfileBadgesEmpty)
+        else -> {
+            val initialSelection = badges.filter(UserBadge::isShowcased).map(UserBadge::badgeId).toSet()
+            val selectedIds = draft ?: initialSelection
+            AppText(
+                text = strings.editProfileBadgesHint,
+                style = AppTheme.type.caption1,
+                color = AppTheme.colors.secondaryLabel,
+                modifier = Modifier.padding(bottom = 8.dp),
+            )
+            LazyColumn(modifier = Modifier.fillMaxWidth().weight(1f, fill = false)) {
+                items(badges, key = UserBadge::badgeId) { badge ->
+                    val selected = badge.badgeId in selectedIds
+                    Row(
+                        modifier = Modifier.fillMaxWidth().toggleable(
+                            value = selected,
+                            enabled = !isSaving,
+                            role = Role.Checkbox,
+                            onValueChange = { checked ->
+                                onSelectionChange(if (checked) selectedIds + badge.badgeId else selectedIds - badge.badgeId)
+                            },
+                        ).padding(vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        AImage(
+                            modifier = Modifier.size(32.dp),
+                            imageData = badge.badgeImageUrl,
+                            contentScale = ContentScale.Fit,
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            AppText(badge.badgeName.ifBlank { badge.badgeId })
+                            if (badge.hidden) {
+                                AppText(
+                                    text = strings.editProfileBadgeHidden,
+                                    style = AppTheme.type.caption1,
+                                    color = AppTheme.colors.secondaryLabel,
+                                )
+                            }
+                        }
+                        AppCheckbox(checked = selected, onCheckedChange = null, enabled = !isSaving)
+                    }
+                    AppDivider(color = AppTheme.colors.fill)
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+            ProfileSaveButton(
+                isSaving = isSaving,
+                onSave = { onSave(selectedIds) },
+                enabled = selectedIds != initialSelection,
+            )
         }
     }
 }
@@ -482,10 +586,10 @@ private fun EditContentField(
 }
 
 @Composable
-private fun ProfileSaveButton(isSaving: Boolean, onSave: () -> Unit) {
+private fun ProfileSaveButton(isSaving: Boolean, onSave: () -> Unit, enabled: Boolean = true) {
     AppButton(
         onClick = onSave,
-        enabled = !isSaving,
+        enabled = enabled && !isSaving,
         modifier = Modifier.fillMaxWidth(),
         style = AppButtonStyle.Prominent,
     ) {

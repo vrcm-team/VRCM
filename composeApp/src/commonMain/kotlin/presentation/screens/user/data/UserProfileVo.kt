@@ -1,6 +1,7 @@
 package io.github.vrcmteam.vrcm.presentation.screens.user.data
 
 import io.github.vrcmteam.vrcm.network.api.attributes.*
+import io.github.vrcmteam.vrcm.network.api.users.data.UserBadge
 import io.github.vrcmteam.vrcm.network.api.users.data.UserData
 import kotlinx.serialization.Serializable
 
@@ -32,6 +33,7 @@ data class UserProfileVo(
     override val pronouns: String = "",
     override val location: String = LocationType.Offline.value,
     val note: String = "",
+    val showcasedBadges: List<UserBadge> = emptyList(),
 ) : IUser {
     constructor(user: IUser): this(
         id = user.id,
@@ -57,6 +59,7 @@ data class UserProfileVo(
         developerType = user.developerType,
         pronouns = user.pronouns.orEmpty(),
         location = user.location,
+        showcasedBadges = user.showcasedBadges(),
     )
 
     constructor(user: UserData): this(
@@ -86,6 +89,10 @@ data class UserProfileVo(
         pronouns = user.pronouns.orEmpty(),
         location = user.location,
         note = user.note,
+        showcasedBadges = user.showcasedBadges(),
     )
 
 }
+
+private fun IUser.showcasedBadges(): List<UserBadge> =
+    badges.orEmpty().filter { it.isShowcased && it.badgeImageUrl.isNotBlank() }

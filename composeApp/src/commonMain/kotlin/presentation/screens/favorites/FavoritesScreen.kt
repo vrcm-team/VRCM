@@ -52,7 +52,6 @@ import io.github.vrcmteam.vrcm.presentation.designsystem.AppScaffold
 import io.github.vrcmteam.vrcm.presentation.designsystem.AppTab
 import io.github.vrcmteam.vrcm.presentation.designsystem.AppTabRow
 import io.github.vrcmteam.vrcm.presentation.designsystem.AppText
-import io.github.vrcmteam.vrcm.presentation.designsystem.AppTheme
 import io.github.vrcmteam.vrcm.presentation.extensions.animateScrollToFirst
 import io.github.vrcmteam.vrcm.presentation.extensions.currentNavigator
 import io.github.vrcmteam.vrcm.presentation.navigation.AppRoute
@@ -60,6 +59,7 @@ import io.github.vrcmteam.vrcm.presentation.navigation.HandleBackNavigation
 import io.github.vrcmteam.vrcm.presentation.screens.avatar.AvatarProfileScreen
 import io.github.vrcmteam.vrcm.presentation.screens.avatar.currentSessionDeletedAvatarIds
 import io.github.vrcmteam.vrcm.presentation.screens.avatar.data.AvatarProfileVo
+import io.github.vrcmteam.vrcm.presentation.screens.home.compoments.CreatedContentOption
 import io.github.vrcmteam.vrcm.presentation.screens.home.compoments.FavoriteGroupClearDialog
 import io.github.vrcmteam.vrcm.presentation.screens.home.compoments.GroupOptionsUI
 import io.github.vrcmteam.vrcm.presentation.screens.home.pager.AvatarGroupOptions
@@ -277,30 +277,37 @@ private fun FavoriteWorldsContent(
     val createdWorlds by model.createdWorldList.collectAsState()
     val groups by model.worldFavoriteGroupsFlow.collectAsState()
     val options by model.worldGroupOptions.collectAsState()
-    val total by model.worldContentTotal.collectAsState()
+    val total by model.worldTotal.collectAsState()
     val refreshingTabs by model.refreshingTabs.collectAsState()
     val refreshErrors by model.refreshErrors.collectAsState()
     val clearState by model.favoriteGroupClearState.collectAsState()
     val removalStates by model.favoriteRemovalStates.collectAsState()
     val removalState = removalStates.getValue(FavoriteType.World)
-    val createdIds = remember(createdWorlds) { createdWorlds.mapTo(mutableSetOf()) { it.id } }
-    val favoriteOnlyWorlds = remember(worlds, createdIds) { worlds.filterNot { it.id in createdIds } }
     val favoriteRecordIdByWorldId = remember(groups) {
         groups.values.flatten().associate { it.favoriteId to it.id }
     }
-    val displayedFavoriteWorlds = if (removalState.selectionMode) worlds else favoriteOnlyWorlds
+    val displayedWorlds = remember(options.showCreated, worlds, createdWorlds, searchText, favoriteRecordIdByWorldId) {
+        if (options.showCreated) {
+            createdWorlds
+                .filter { it.name.contains(searchText, ignoreCase = true) || it.id.contains(searchText, ignoreCase = true) }
+                .map { world ->
+                    favoriteRecordIdByWorldId[world.id]?.let { world.copy(favoriteId = it) } ?: world
+                }
+        } else {
+            worlds
+        }
+    }
     val selectableWorldIds = remember(groups) {
         groups.values.flatten().mapTo(mutableSetOf()) { it.id }
     }
-    val visibleSelectionIds = remember(displayedFavoriteWorlds, selectableWorldIds) {
-        displayedFavoriteWorlds.mapNotNullTo(mutableSetOf()) { world ->
+    val visibleSelectionIds = remember(displayedWorlds, selectableWorldIds) {
+        displayedWorlds.mapNotNullTo(mutableSetOf()) { world ->
             (world.favoriteId ?: world.id).takeIf { it in selectableWorldIds }
         }
     }
     val tabIndex = FavoritesTab.World.favoriteModelTabIndex!!
     val loading = tabIndex in refreshingTabs
     val error = refreshErrors[tabIndex]
-    val empty = favoriteOnlyWorlds.isEmpty() && createdWorlds.isEmpty()
 
     HandleBackNavigation(
         enabled = removalState.selectionMode && !removalState.isSubmitting,
@@ -338,13 +345,20 @@ private fun FavoriteWorldsContent(
                         defaultText = strings.friendListPagerAllWorlds,
                         onOptionsChanged = model::updateWorldGroupOptions,
                         getSelectedGroup = WorldGroupOptions::selectedGroup,
-                        updateOptions = { current, group -> current.copy(selectedGroup = group) },
+                        updateOptions = { _, group -> WorldGroupOptions(selectedGroup = group) },
                         onClearGroup = model::openFavoriteGroupClearConfirmation,
-                        clearGroupEnabled = options.selectedGroup?.let(model::canClearFavoriteGroup) == true,
-                        clearGroupInProgress = clearState.isClearing && clearState.group?.type == FavoriteType.World.value,
+                        canClearGroup = model::canClearFavoriteGroup,
+                        clearingGroup = clearState.group.takeIf { clearState.isClearing },
+                        clearGroupInProgress = clearState.isClearing,
                         clearGroupContentDescription = strings.favoriteGroupClearAction,
                         onEditGroup = model::openFavoriteGroupEditor,
                         editGroupContentDescription = strings.favoriteGroupEditAction,
+                        createdContent = CreatedContentOption(
+                            label = strings.userCreatedWorlds,
+                            count = createdWorlds.size,
+                            selected = options.showCreated,
+                            onSelect = { model.updateWorldGroupOptions(WorldGroupOptions(showCreated = true)) },
+                        ),
                     )
                     if (removalState.selectionMode) {
                         SelectionRemovalStatusRow(
@@ -361,53 +375,26 @@ private fun FavoriteWorldsContent(
                     }
                 }
             }
-            if (displayedFavoriteWorlds.isNotEmpty()) {
-                item(key = "favorite-worlds-heading") { LibrarySectionHeader(strings.userFavoritedWorlds) }
-                if (removalState.selectionMode) {
-                    renderSelectableWorldItems(
-                        worlds = displayedFavoriteWorlds,
-                        selectedWorldIds = removalState.selectedIds,
-                        selectableWorldIds = selectableWorldIds,
-                        enabled = !removalState.isSubmitting,
-                        onSelectionToggle = {
-                            model.toggleFavoriteSelection(FavoriteType.World, it)
-                        },
-                    )
-                } else {
-                    renderWorldItems(
-                        worlds = displayedFavoriteWorlds,
-                        onWorldLongClick = { world ->
-                            model.beginFavoriteSelection(
-                                FavoriteType.World,
-                                world.favoriteId ?: world.id,
-                            )
-                        },
-                    ) { world, suffix ->
-                        if (!world.isHiddenWorld()) {
-                            navigator push WorldProfileScreen(
-                                worldProfileVO = WorldProfileVo(world),
-                                sharedSuffixKey = suffix,
-                                sharedImageCacheKey = world.safeImageUrl(),
-                            )
-                        }
-                    }
-                }
-            }
-            if (createdWorlds.isNotEmpty() && !removalState.selectionMode) {
-                item(key = "created-worlds-heading") { LibrarySectionHeader(strings.userCreatedWorlds) }
+            if (removalState.selectionMode) {
+                renderSelectableWorldItems(
+                    worlds = displayedWorlds,
+                    selectedWorldIds = removalState.selectedIds,
+                    selectableWorldIds = selectableWorldIds,
+                    enabled = !removalState.isSubmitting,
+                    onSelectionToggle = { model.toggleFavoriteSelection(FavoriteType.World, it) },
+                )
+            } else {
                 renderWorldItems(
-                    worlds = createdWorlds,
+                    worlds = displayedWorlds,
                     onWorldLongClick = { world ->
-                        favoriteRecordIdByWorldId[world.id]?.let { favoriteRecordId ->
-                            model.beginFavoriteSelection(FavoriteType.World, favoriteRecordId)
-                        }
+                        model.beginFavoriteSelection(FavoriteType.World, world.favoriteId ?: world.id)
                     },
                 ) { world, suffix ->
                     if (!world.isHiddenWorld()) {
                         navigator push WorldProfileScreen(
                             worldProfileVO = WorldProfileVo(world),
                             sharedSuffixKey = suffix,
-                            sharedKeyPrefix = "Created_",
+                            sharedKeyPrefix = if (options.showCreated) "Created_" else "",
                             sharedImageCacheKey = world.safeImageUrl(),
                         )
                     }
@@ -415,7 +402,7 @@ private fun FavoriteWorldsContent(
             }
         }
         ListStateOverlay(
-            isEmpty = empty,
+            isEmpty = displayedWorlds.isEmpty(),
             isLoading = loading,
             emptyMessage = strings.favoritesEmpty,
             errorMessage = strings.favoritesLoadFailed.takeIf { error != null },
@@ -447,7 +434,7 @@ private fun FavoriteAvatarsContent(
     val createdAvatars by model.createdAvatarList.collectAsState()
     val groups by model.avatarFavoriteGroupsFlow.collectAsState()
     val options by model.avatarGroupOptions.collectAsState()
-    val total by model.avatarContentTotal.collectAsState()
+    val total by model.avatarTotal.collectAsState()
     val refreshingTabs by model.refreshingTabs.collectAsState()
     val refreshErrors by model.refreshErrors.collectAsState()
     val clearState by model.favoriteGroupClearState.collectAsState()
@@ -457,25 +444,26 @@ private fun FavoriteAvatarsContent(
     val visibleCreatedAvatars = remember(createdAvatars, deletedAvatarIds) {
         createdAvatars.filterNot { it.id in deletedAvatarIds }
     }
-    val createdIds = remember(visibleCreatedAvatars) {
-        visibleCreatedAvatars.mapTo(mutableSetOf()) { it.id }
-    }
-    val favoriteOnlyAvatars = remember(avatars, deletedAvatarIds, createdIds) {
-        avatars.filterNot { it.id in deletedAvatarIds || it.id in createdIds }
+    val displayedAvatars = remember(options.showCreated, avatars, visibleCreatedAvatars, deletedAvatarIds, searchText) {
+        if (options.showCreated) {
+            visibleCreatedAvatars.filter {
+                it.name.contains(searchText, ignoreCase = true) || it.id.contains(searchText, ignoreCase = true)
+            }
+        } else {
+            avatars.filterNot { it.id in deletedAvatarIds }
+        }
     }
     val selectableAvatarIds = remember(groups) {
         groups.values.flatten().mapTo(mutableSetOf()) { it.favoriteId }
     }
-    val displayedFavoriteAvatars = if (removalState.selectionMode) avatars else favoriteOnlyAvatars
-    val visibleSelectionIds = remember(displayedFavoriteAvatars, selectableAvatarIds) {
-        displayedFavoriteAvatars.mapNotNullTo(mutableSetOf()) { avatar ->
+    val visibleSelectionIds = remember(displayedAvatars, selectableAvatarIds) {
+        displayedAvatars.mapNotNullTo(mutableSetOf()) { avatar ->
             avatar.id.takeIf { it in selectableAvatarIds }
         }
     }
     val tabIndex = FavoritesTab.Avatar.favoriteModelTabIndex!!
     val loading = tabIndex in refreshingTabs
     val error = refreshErrors[tabIndex]
-    val empty = favoriteOnlyAvatars.isEmpty() && visibleCreatedAvatars.isEmpty()
 
     HandleBackNavigation(
         enabled = removalState.selectionMode && !removalState.isSubmitting,
@@ -513,13 +501,20 @@ private fun FavoriteAvatarsContent(
                         defaultText = strings.friendListPagerAllAvatars,
                         onOptionsChanged = model::updateAvatarGroupOptions,
                         getSelectedGroup = AvatarGroupOptions::selectedGroup,
-                        updateOptions = { current, group -> current.copy(selectedGroup = group) },
+                        updateOptions = { _, group -> AvatarGroupOptions(selectedGroup = group) },
                         onClearGroup = model::openFavoriteGroupClearConfirmation,
-                        clearGroupEnabled = options.selectedGroup?.let(model::canClearFavoriteGroup) == true,
-                        clearGroupInProgress = clearState.isClearing && clearState.group?.type == FavoriteType.Avatar.value,
+                        canClearGroup = model::canClearFavoriteGroup,
+                        clearingGroup = clearState.group.takeIf { clearState.isClearing },
+                        clearGroupInProgress = clearState.isClearing,
                         clearGroupContentDescription = strings.favoriteGroupClearAction,
                         onEditGroup = model::openFavoriteGroupEditor,
                         editGroupContentDescription = strings.favoriteGroupEditAction,
+                        createdContent = CreatedContentOption(
+                            label = strings.userCreatedAvatars,
+                            count = visibleCreatedAvatars.size,
+                            selected = options.showCreated,
+                            onSelect = { model.updateAvatarGroupOptions(AvatarGroupOptions(showCreated = true)) },
+                        ),
                     )
                     if (removalState.selectionMode) {
                         SelectionRemovalStatusRow(
@@ -536,47 +531,29 @@ private fun FavoriteAvatarsContent(
                     }
                 }
             }
-            if (displayedFavoriteAvatars.isNotEmpty()) {
-                item(key = "favorite-avatars-heading") { LibrarySectionHeader(strings.userFavoritedAvatars) }
-                if (removalState.selectionMode) {
-                    renderSelectableAvatarItems(
-                        avatars = displayedFavoriteAvatars,
-                        selectedAvatarIds = removalState.selectedIds,
-                        selectableAvatarIds = selectableAvatarIds,
-                        enabled = !removalState.isSubmitting,
-                        onSelectionToggle = {
-                            model.toggleFavoriteSelection(FavoriteType.Avatar, it)
-                        },
-                    )
-                } else {
-                    renderAvatarItems(
-                        avatars = displayedFavoriteAvatars,
-                        onAvatarLongClick = { avatar ->
-                            model.beginFavoriteSelection(FavoriteType.Avatar, avatar.id)
-                        },
-                    ) { avatar, suffix ->
-                        if (avatar.releaseStatus != "hidden") {
-                            navigator push AvatarProfileScreen(AvatarProfileVo(avatar), suffix)
-                        }
-                    }
-                }
-            }
-            if (visibleCreatedAvatars.isNotEmpty() && !removalState.selectionMode) {
-                item(key = "created-avatars-heading") { LibrarySectionHeader(strings.userCreatedAvatars) }
+            if (removalState.selectionMode) {
+                renderSelectableAvatarItems(
+                    avatars = displayedAvatars,
+                    selectedAvatarIds = removalState.selectedIds,
+                    selectableAvatarIds = selectableAvatarIds,
+                    enabled = !removalState.isSubmitting,
+                    onSelectionToggle = { model.toggleFavoriteSelection(FavoriteType.Avatar, it) },
+                )
+            } else {
                 renderAvatarItems(
-                    avatars = visibleCreatedAvatars,
+                    avatars = displayedAvatars,
                     onAvatarLongClick = { avatar ->
-                        if (avatar.id in selectableAvatarIds) {
-                            model.beginFavoriteSelection(FavoriteType.Avatar, avatar.id)
-                        }
+                        model.beginFavoriteSelection(FavoriteType.Avatar, avatar.id)
                     },
                 ) { avatar, suffix ->
-                    navigator push AvatarProfileScreen(AvatarProfileVo(avatar), suffix)
+                    if (options.showCreated || avatar.releaseStatus != "hidden") {
+                        navigator push AvatarProfileScreen(AvatarProfileVo(avatar), suffix)
+                    }
                 }
             }
         }
         ListStateOverlay(
-            isEmpty = empty,
+            isEmpty = displayedAvatars.isEmpty(),
             isLoading = loading,
             emptyMessage = strings.favoritesEmpty,
             errorMessage = strings.favoritesLoadFailed.takeIf { error != null },
@@ -593,16 +570,6 @@ private fun FavoriteAvatarsContent(
         cancelLabel = strings.cancel,
         onConfirm = { model.confirmFavoriteRemoval(FavoriteType.Avatar) },
         onDismiss = { model.dismissFavoriteRemovalConfirmation(FavoriteType.Avatar) },
-    )
-}
-
-@Composable
-private fun LibrarySectionHeader(title: String) {
-    AppText(
-        text = title,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-        style = AppTheme.type.subheadlineEmphasized,
-        color = AppTheme.colors.secondaryLabel,
     )
 }
 

@@ -87,7 +87,7 @@ private class ControlledBoopRequest : BoopRequest {
     override suspend fun send(
         sessionToken: AccountSessionToken,
         userId: String,
-        emojiId: String?,
+        payload: BoopPayload,
     ): AuthenticatedBoopResponse {
         started.complete(sessionToken)
         return completion.await()

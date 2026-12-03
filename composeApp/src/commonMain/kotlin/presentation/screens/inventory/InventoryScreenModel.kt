@@ -106,6 +106,7 @@ internal class NetworkInventorySource(
                 type = request.filters.type,
                 archived = request.filters.archived.archived,
                 order = request.filters.order,
+                excludeUgc = true,
             )
         } ?: return null
         return AuthenticatedInventoryPage(response.result, response.sessionToken)

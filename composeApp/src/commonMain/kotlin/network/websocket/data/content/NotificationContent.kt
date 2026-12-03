@@ -29,6 +29,10 @@ data class NotificationContent(
         val ownerId: String? = null,
         val imageUrl: String? = null,
         val emojiId: String? = null,
+        val emojiVersion: Int? = null,
+        val inventoryItemId: String? = null,
+        /** Defensive fallback for future payloads carrying a direct `invt_*` template ID. */
+        val inventoryTemplateId: String? = null,
     )
 }
 

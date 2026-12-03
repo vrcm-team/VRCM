@@ -28,8 +28,10 @@ import io.github.vrcmteam.vrcm.network.api.playermoderation.PlayerChatboxModerat
 import io.github.vrcmteam.vrcm.network.api.playermoderation.PlayerModerationApi
 import io.github.vrcmteam.vrcm.network.api.playermoderation.data.PlayerModerationType
 import io.github.vrcmteam.vrcm.network.api.profile.ProfileAppearanceApi
+import io.github.vrcmteam.vrcm.network.api.profile.data.ProfileAppearanceData
 import io.github.vrcmteam.vrcm.network.api.profile.data.UpdateProfileData
 import io.github.vrcmteam.vrcm.network.api.users.UsersApi
+import io.github.vrcmteam.vrcm.network.api.users.data.UserBadge
 import io.github.vrcmteam.vrcm.network.api.users.data.UserData
 import io.github.vrcmteam.vrcm.network.api.users.data.mergeCurrentUserProfile
 import io.github.vrcmteam.vrcm.network.api.users.data.mergePublicProfile
@@ -53,6 +55,7 @@ import io.github.vrcmteam.vrcm.service.FriendActivitySummary
 import io.github.vrcmteam.vrcm.service.ImageInviteRemote
 import io.github.vrcmteam.vrcm.service.BoopResult
 import io.github.vrcmteam.vrcm.service.BoopService
+import io.github.vrcmteam.vrcm.service.BoopPayload
 import io.github.vrcmteam.vrcm.service.BoopPrivacyService
 import io.github.vrcmteam.vrcm.service.BoopPrivacyUpdateResult
 import io.github.vrcmteam.vrcm.service.InviteMessageAction
@@ -90,6 +93,21 @@ import kotlinx.coroutines.withContext
 import org.koin.core.logger.Logger
 
 internal const val MAX_PROFILE_BIO_LINKS = 3
+
+/** Removes old selections before adding their replacements. */
+internal fun planBadgeShowcaseChanges(
+    badges: List<UserBadge>,
+    selectedIds: Set<String>,
+): List<UserBadge> {
+    require(selectedIds.all { id -> badges.any { it.badgeId == id } })
+    return badges.mapNotNull { badge ->
+        val selected = badge.badgeId in selectedIds
+        if (selected == badge.isShowcased) null else badge.copy(
+            showcased = selected,
+            hidden = false,
+        )
+    }.sortedBy(UserBadge::showcased)
+}
 
 private enum class UserLoadState {
     Idle,
@@ -730,6 +748,9 @@ class UserProfileScreenModel internal constructor(
     private val profileUpdateStateMachine = ProfileUpdateStateMachine()
     internal val profileUpdateState: StateFlow<ProfileUpdateState> =
         profileUpdateStateMachine.state
+    private val _editableProfileBadges = MutableStateFlow<Result<List<UserBadge>>?>(null)
+    internal val editableProfileBadges = _editableProfileBadges.asStateFlow()
+    private var badgeLoadJob: Job? = null
     internal val boopPrivacyState: StateFlow<BoopPrivacyUiState> = combine(
         authService.currentUserState,
         SharedFlowCentre.currentSession,
@@ -989,11 +1010,12 @@ class UserProfileScreenModel internal constructor(
     private fun isProfileSessionCurrent(): Boolean =
         profileSessionToken?.let(SharedFlowCentre::isCurrentSession) == true
 
-    private suspend fun saveCache(user: UserData? = null) {
+    private suspend fun saveCache(user: UserData? = null, badges: List<UserBadge>? = null) {
         val migrationSucceeded = selfFavoriteWorldMigration.await()
         cacheMutex.withLock {
-            user?.let { cachedUserData = it }
-            val cachedUser = cachedUserData ?: return
+            val previous = user ?: cachedUserData ?: return
+            val cachedUser = badges?.let { previous.copy(badges = it) } ?: previous
+            cachedUserData = cachedUser
             userProfileCacheStore.save(
                 ownerUserId = cacheOwnerUserId,
                 userId = cachedUser.id,
@@ -1031,12 +1053,16 @@ class UserProfileScreenModel internal constructor(
                         userResult.exceptionOrNull()?.let { error -> handleError(error) }
                         val user = userResult.getOrNull()
                         if (user != null) {
-                            val publicProfile = authService.reTryAuthCatching {
-                                profileAppearanceApi.getPublicProfile(user.id)
+                            val profileDetails = authService.reTryAuthCatching {
+                                if (user.id == cacheOwnerUserId) {
+                                    profileAppearanceApi.get(user.id)
+                                } else {
+                                    profileAppearanceApi.getPublicProfile(user.id)
+                                }
                             }.getOrNull()
-                            val mergedUserData = user.mergePublicProfile(publicProfile)
+                            val mergedUserData = user.mergePublicProfile(profileDetails)
                             val currentUser = if (mergedUserData.id == cacheOwnerUserId) {
-                                authService.applyOwnProfileRefresh(mergedUserData, publicProfile)
+                                authService.applyOwnProfileRefresh(mergedUserData, profileDetails)
                             } else {
                                 null
                             }
@@ -1288,6 +1314,79 @@ class UserProfileScreenModel internal constructor(
             }
             if (avatarCopyingPrivacyStateMachine.completeUpdate(request, acceptedValue)) {
                 SharedFlowCentre.toastText.emit(ToastText.Success(successMessage))
+            }
+        }
+    }
+
+    internal fun loadEditableProfileBadges() {
+        val sessionToken = currentProfileSessionToken()?.takeIf { it.userId == profileTargetUserId }
+        if (badgeLoadJob?.isActive == true || profileUpdateState.value.isSaving) return
+        _editableProfileBadges.value = null
+        badgeLoadJob = viewModelScope.launch(Dispatchers.IO) {
+            val response = sessionToken?.let { token ->
+                authService.runSessionBoundCatching(token) {
+                    val profile = profileAppearanceApi.get(token.userId, withGroupsAndWorlds = false)
+                    check(profile.id == token.userId) { "Badge list returned for a different user" }
+                    profile.badges.orEmpty().filter { it.badgeId.isNotBlank() }.distinctBy(UserBadge::badgeId)
+                }
+            }
+            _editableProfileBadges.value = response
+                ?.takeIf { SharedFlowCentre.isCurrentSession(it.sessionToken) }
+                ?.result
+                ?: Result.failure(IllegalStateException("Badge list session is unavailable"))
+        }
+    }
+
+    internal fun updateProfileBadges(
+        selectedIds: Set<String>,
+        successMessage: String,
+        failureMessage: String,
+    ) {
+        val sessionToken = currentProfileSessionToken()
+            ?.takeIf { it.userId == profileTargetUserId } ?: return
+        val initialBadges = _editableProfileBadges.value?.getOrNull() ?: return
+        if (!profileUpdateStateMachine.tryStart()) return
+
+        viewModelScope.launch(Dispatchers.IO) {
+            var completed = false
+            try {
+                var confirmedBadges = initialBadges
+                val response = authService.runSessionBoundCatching(sessionToken) {
+                    for (change in planBadgeShowcaseChanges(confirmedBadges, selectedIds)) {
+                        usersApi.updateBadgeShowcase(sessionToken.userId, change.badgeId, change.showcased)
+                        confirmedBadges = confirmedBadges.map { if (it.badgeId == change.badgeId) change else it }
+                    }
+                } ?: return@launch
+                if (!SharedFlowCentre.isCurrentSession(response.sessionToken)) return@launch
+
+                val currentUser = authService.applyProfileUpdate(
+                    sessionToken = response.sessionToken,
+                    profile = ProfileAppearanceData(id = response.sessionToken.userId, badges = confirmedBadges),
+                    user = null,
+                ) ?: return@launch
+                val savedProfile = UserProfileVo(currentUser).withSelfIdentity()
+                _userState.value = savedProfile
+                _editableProfileBadges.value = Result.success(confirmedBadges)
+
+                if (confirmedBadges != initialBadges) {
+                    try {
+                        saveCache(badges = confirmedBadges)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (cacheError: Exception) {
+                        logger.error("BadgeShowcaseCache: ${cacheError.message.orEmpty()}")
+                    }
+                }
+                val error = response.result.exceptionOrNull()
+                if (error == null) {
+                    profileUpdateStateMachine.complete(savedProfile)
+                    completed = true
+                    SharedFlowCentre.toastText.emit(ToastText.Success(successMessage))
+                } else {
+                    handleActionError(error, failureMessage)
+                }
+            } finally {
+                if (!completed) profileUpdateStateMachine.fail()
             }
         }
     }
@@ -1658,11 +1757,11 @@ class UserProfileScreenModel internal constructor(
 
     suspend fun boop(
         userId: String,
-        emojiId: String?,
+        payload: BoopPayload,
         successMessage: String,
         cooldownMessage: String,
         disabledMessage: String,
-    ): BoopResult = when (val result = boopService.send(userId, emojiId)) {
+    ): BoopResult = when (val result = boopService.send(userId, payload)) {
         BoopResult.Sent -> result.also {
             SharedFlowCentre.toastText.emit(ToastText.Success(successMessage))
         }

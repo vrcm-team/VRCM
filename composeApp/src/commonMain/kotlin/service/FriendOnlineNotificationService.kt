@@ -3,10 +3,13 @@ package io.github.vrcmteam.vrcm.service
 import io.github.vrcmteam.vrcm.core.shared.AccountSessionToken
 import io.github.vrcmteam.vrcm.core.shared.SharedFlowCentre
 import io.github.vrcmteam.vrcm.network.api.attributes.FavoriteType
+import io.github.vrcmteam.vrcm.network.api.attributes.IUser
 import io.github.vrcmteam.vrcm.network.api.attributes.NotificationType
 import io.github.vrcmteam.vrcm.network.api.notification.NotificationApi
+import io.github.vrcmteam.vrcm.network.api.notification.data.BoopNotificationMetadata
 import io.github.vrcmteam.vrcm.network.api.notification.data.NotificationData
 import io.github.vrcmteam.vrcm.network.api.notification.data.NotificationDataV2
+import io.github.vrcmteam.vrcm.network.api.notification.data.extractBoopMetadata
 import io.github.vrcmteam.vrcm.network.api.notification.data.resolveNotificationGroupId
 import io.github.vrcmteam.vrcm.network.api.groups.GroupsApi
 import io.github.vrcmteam.vrcm.network.api.users.UsersApi
@@ -16,6 +19,7 @@ import io.github.vrcmteam.vrcm.network.websocket.data.type.NotificationEvents
 import io.github.vrcmteam.vrcm.presentation.notifications.FriendOnlineNotifier
 import io.github.vrcmteam.vrcm.storage.SettingsDao
 import kotlinx.atomicfu.atomic
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -37,6 +41,7 @@ class FriendOnlineNotificationService(
     private val notifier: FriendOnlineNotifier,
     private val usersApi: UsersApi,
     private val groupsApi: GroupsApi,
+    private val boopImageResolver: BoopImageResolver,
     private val json: Json,
     private val logger: Logger,
 ) {
@@ -46,8 +51,12 @@ class FriendOnlineNotificationService(
     private val tracker = FriendPresenceTracker()
     private var activeToken: AccountSessionToken? = null
     private var favoriteJob: Job? = null
+    private var boopEnrichmentJob: Job = SupervisorJob(scope.coroutineContext[Job])
     private val knownNotificationIds = mutableSetOf<String>()
     private val notificationDeliveryTracker = NotificationDeliveryTracker()
+    private val senderAvatarCacheLock = Mutex()
+    private var senderAvatarGeneration = 0L
+    private val senderAvatarCache = mutableMapOf<String, ResolvedUserAvatar>()
 
     // 两条拉取路径各自记录是否已播种：开关可以中途打开，晚开的那一类不能补发历史。
     private var inboxSeeded = false
@@ -60,6 +69,8 @@ class FriendOnlineNotificationService(
             SharedFlowCentre.currentSession.collect { session ->
                 favoriteJob?.cancel()
                 mutex.withLock {
+                    boopEnrichmentJob.cancel()
+                    boopEnrichmentJob = SupervisorJob(scope.coroutineContext[Job])
                     activeToken = session?.token
                     tracker.reset()
                     knownNotificationIds.clear()
@@ -67,6 +78,11 @@ class FriendOnlineNotificationService(
                     inboxSeeded = false
                     friendRequestsSeeded = false
                 }
+                senderAvatarCacheLock.withLock {
+                    senderAvatarGeneration += 1
+                    senderAvatarCache.clear()
+                }
+                boopImageResolver.syncSession(session?.token?.userId)
                 session?.let { account ->
                     favoriteJob = scope.launch {
                         favoriteService.loadFavoriteByGroup(FavoriteType.Friend)
@@ -162,12 +178,13 @@ class FriendOnlineNotificationService(
             }
 
             notification.type.equals(BOOP_TYPE, ignoreCase = true) -> {
-                if (!settingsDao.boopNotificationsEnabled) return
-                notifier.notifyBoop(
-                    eventId,
-                    notification.senderName(),
-                    notification.details?.emojiId ?: notification.data.emojiId,
-                    iconUrl = resolveUserIcon(notification.senderUserId),
+                dispatchBoopNotification(
+                    token = token,
+                    notificationId = eventId,
+                    displayName = notification.senderName(),
+                    senderUserId = notification.senderUserId,
+                    metadata = notification.extractBoopMetadata(),
+                    fallbackIconUrl = null,
                 )
             }
 
@@ -279,7 +296,7 @@ class FriendOnlineNotificationService(
                             seedOnly = seeding,
                         )
                         if (shouldDeliver) {
-                            add { dispatchInboxNotification(notification) }
+                            add { dispatchInboxNotification(token, notification) }
                         }
                     }
                 }
@@ -323,7 +340,10 @@ class FriendOnlineNotificationService(
     }
 
     /** 本地弹出提醒不改变服务器上的已读状态。 */
-    private suspend fun dispatchInboxNotification(notification: NotificationData) {
+    private suspend fun dispatchInboxNotification(
+        token: AccountSessionToken,
+        notification: NotificationData,
+    ) {
         val eventId = notification.relatedNotificationsId?.takeIf(String::isNotBlank)
             ?: notification.id
         val sender = notification.data.boopingUserDisplayName?.takeIf(String::isNotBlank)
@@ -332,13 +352,13 @@ class FriendOnlineNotificationService(
             ?: "Unknown"
         when {
             notification.type.equals(BOOP_TYPE, ignoreCase = true) -> {
-                if (!settingsDao.boopNotificationsEnabled) return
-                notifier.notifyBoop(
-                    eventId,
-                    sender,
-                    notification.details?.emojiId ?: notification.data.emojiId,
-                    iconUrl = resolveUserIcon(notification.senderUserId)
-                        ?: notification.imageUrl
+                dispatchBoopNotification(
+                    token = token,
+                    notificationId = eventId,
+                    displayName = sender,
+                    senderUserId = notification.senderUserId,
+                    metadata = notification.extractBoopMetadata(),
+                    fallbackIconUrl = notification.imageUrl
                         ?: notification.details?.imageUrl
                         ?: notification.data.imageUrl,
                 )
@@ -371,10 +391,162 @@ class FriendOnlineNotificationService(
         }
     }
 
-    private suspend fun resolveUserIcon(userId: String?): String? = userId
-        ?.trim()
-        ?.takeIf(String::isNotEmpty)
-        ?.let { id -> runCatching { usersApi.fetchUser(id).iconUrl }.getOrNull() }
+    private data class ResolvedUserAvatar(
+        val iconUrl: String,
+        val knownUrls: Set<String>,
+    )
+
+    private fun IUser.toResolvedUserAvatar(): ResolvedUserAvatar = ResolvedUserAvatar(
+        iconUrl = iconUrl,
+        knownUrls = listOfNotNull(
+            iconUrl,
+            userIcon,
+            profilePicOverride,
+            currentAvatarImageUrl,
+            currentAvatarThumbnailImageUrl,
+        ).map(String::trim).filter(String::isNotEmpty).toSet(),
+    )
+
+    private suspend fun resolveUserAvatar(
+        token: AccountSessionToken,
+        userId: String?,
+    ): ResolvedUserAvatar? {
+        val id = userId?.trim()?.takeIf(String::isNotEmpty) ?: return null
+        val (startGeneration, cached) = senderAvatarCacheLock.withLock {
+            senderAvatarGeneration to senderAvatarCache[id]
+        }
+        if (cached != null) return cached
+        val user = try {
+            usersApi.fetchUser(id)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            logger.warn("Failed to fetch Boop sender avatar for $id: ${error.message.orEmpty()}")
+            null
+        } ?: return null
+        return user.toResolvedUserAvatar().also { resolved ->
+            senderAvatarCacheLock.withLock {
+                if (senderAvatarGeneration == startGeneration && SharedFlowCentre.isCurrentSession(token)) {
+                    senderAvatarCache[id] = resolved
+                    val iterator = senderAvatarCache.keys.iterator()
+                    while (senderAvatarCache.size > MAX_SENDER_AVATAR_CACHE_ENTRIES && iterator.hasNext()) {
+                        iterator.next()
+                        iterator.remove()
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Emits the Boop notification immediately using already-available metadata so WebSocket event
+     * processing is never blocked, then asynchronously enriches missing avatar/inventory images.
+     */
+    private suspend fun dispatchBoopNotification(
+        token: AccountSessionToken,
+        notificationId: String,
+        displayName: String,
+        senderUserId: String?,
+        metadata: BoopNotificationMetadata,
+        fallbackIconUrl: String?,
+    ) {
+        if (!settingsDao.boopNotificationsEnabled) return
+        if (!SharedFlowCentre.isCurrentSession(token)) return
+        val normalizedSenderId = senderUserId?.trim()?.takeIf(String::isNotEmpty)
+        val cachedAvatar = normalizedSenderId?.let { id ->
+            friendService.friendMap[id]?.toResolvedUserAvatar()
+                ?: senderAvatarCacheLock.withLock { senderAvatarCache[id] }
+        }
+        val initialAvatarUrls = cachedAvatar?.knownUrls.orEmpty()
+        val initialIconUrl = cachedAvatar?.iconUrl ?: fallbackIconUrl
+        // Only attach directImage immediately when sender avatars are already known (or no sender exists)
+        // AND its file sprite metadata (if file-backed) is already cached; otherwise defer until async
+        // enrichment finishes so neither a sender avatar nor an uncropped sprite sheet is flashed.
+        val canDeduplicateDirectImageNow = cachedAvatar != null || normalizedSenderId == null
+        val deduplicatedDirectImage = if (canDeduplicateDirectImageNow) {
+            metadata.directImage?.takeUnless { image ->
+                initialAvatarUrls.isNotEmpty() && image.matchesAnyAvatarUrl(initialAvatarUrls)
+            }
+        } else {
+            null
+        }
+        val initialBoopImage = deduplicatedDirectImage?.let { image ->
+            val fileId = image.fileId
+            if (fileId == null || image.spriteGridSize > 1) {
+                image
+            } else {
+                boopImageResolver.cachedSpriteGridSize(fileId)?.let { gridSize ->
+                    image.withSpriteGridSize(gridSize)
+                }
+            }
+        }
+
+        notifier.notifyBoop(
+            notificationId = notificationId,
+            displayName = displayName,
+            emojiId = metadata.emojiId,
+            iconUrl = initialIconUrl,
+            boopImageUrl = initialBoopImage?.notificationPictureUrl,
+            boopSpriteGridSize = initialBoopImage?.spriteGridSize ?: 1,
+            onlyAlertOnce = false,
+        )
+
+        val needsUserFetch = cachedAvatar == null && normalizedSenderId != null
+        val needsAsyncBoopImage = initialBoopImage == null && (
+            metadata.directImage != null ||
+                metadata.inventoryItemIds.isNotEmpty() ||
+                metadata.inventoryTemplateIds.isNotEmpty()
+            )
+        if (!needsUserFetch && !needsAsyncBoopImage) return
+
+        val parentJob = mutex.withLock {
+            if (activeToken != token || !SharedFlowCentre.isCurrentSession(token)) return
+            boopEnrichmentJob
+        }
+        scope.launch(parentJob) {
+            val fetchedAvatar = if (needsUserFetch) resolveUserAvatar(token, normalizedSenderId) else cachedAvatar
+            val avatarUrls = fetchedAvatar?.knownUrls.orEmpty()
+            val resolvedDirectImage = metadata.directImage?.takeUnless { image ->
+                avatarUrls.isNotEmpty() && image.matchesAnyAvatarUrl(avatarUrls)
+            }?.let { direct ->
+                boopImageResolver.enrichSpriteMetadata(direct)
+            }
+            val resolvedBoopImage = resolvedDirectImage ?: if (
+                metadata.inventoryItemIds.isNotEmpty() || metadata.inventoryTemplateIds.isNotEmpty()
+            ) {
+                boopImageResolver.resolve(
+                    BoopImageLookupRequest(
+                        senderUserId = normalizedSenderId,
+                        inventoryItemIds = metadata.inventoryItemIds,
+                        inventoryTemplateIds = metadata.inventoryTemplateIds,
+                        avatarUrls = avatarUrls,
+                    ),
+                )
+            } else {
+                null
+            }
+            if (!SharedFlowCentre.isCurrentSession(token)) return@launch
+            val finalIconUrl = fetchedAvatar?.iconUrl ?: initialIconUrl
+            val finalBoopImageUrl = resolvedBoopImage?.notificationPictureUrl
+            val finalSpriteGridSize = resolvedBoopImage?.spriteGridSize ?: 1
+            val hasNewAvatar = !finalIconUrl.isNullOrBlank() && finalIconUrl != initialIconUrl
+            val hasNewPicture = !finalBoopImageUrl.isNullOrBlank() && (
+                finalBoopImageUrl != initialBoopImage?.notificationPictureUrl ||
+                    finalSpriteGridSize != (initialBoopImage?.spriteGridSize ?: 1)
+                )
+            if (hasNewAvatar || hasNewPicture) {
+                notifier.notifyBoop(
+                    notificationId = notificationId,
+                    displayName = displayName,
+                    emojiId = metadata.emojiId,
+                    iconUrl = finalIconUrl,
+                    boopImageUrl = finalBoopImageUrl,
+                    boopSpriteGridSize = finalSpriteGridSize,
+                    onlyAlertOnce = true,
+                )
+            }
+        }
+    }
 
     private suspend fun resolveGroupIcon(groupId: String?): String? = groupId
         ?.trim()
@@ -417,7 +589,7 @@ class FriendOnlineNotificationService(
 
     private companion object {
         const val BOOP_TYPE = "boop"
-
+        const val MAX_SENDER_AVATAR_CACHE_ENTRIES = 256
     }
 }
 

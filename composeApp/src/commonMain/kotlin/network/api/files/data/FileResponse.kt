@@ -13,7 +13,11 @@ data class FileResponse(
     val ownerId: String,
     val mimeType: String,
     val extension: String,
-    val versions: List<FileVersionResponse>
+    val versions: List<FileVersionResponse>,
+    val tags: List<String> = emptyList(),
+    val frames: Int? = null,
+    val framesOverTime: Int? = null,
+    val loopStyle: String? = null,
 )
 
 /**

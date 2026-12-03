@@ -9,6 +9,17 @@ import io.github.vrcmteam.vrcm.network.api.users.isBoopDisabled
 import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
 
+/** Payload sent with a VRChat Boop request (default emoji, custom file, or inventory emoji). */
+data class BoopPayload(
+    val emojiId: String? = null,
+    val emojiVersion: Int? = null,
+    val inventoryItemId: String? = null,
+) {
+    companion object {
+        val Default = BoopPayload()
+    }
+}
+
 sealed interface BoopResult {
     data object Sent : BoopResult
     data object Cooldown : BoopResult
@@ -27,7 +38,7 @@ internal fun interface BoopRequest {
     suspend fun send(
         sessionToken: AccountSessionToken,
         userId: String,
-        emojiId: String?,
+        payload: BoopPayload,
     ): AuthenticatedBoopResponse
 }
 
@@ -38,10 +49,15 @@ internal class NetworkBoopRequest(
     override suspend fun send(
         sessionToken: AccountSessionToken,
         userId: String,
-        emojiId: String?,
+        payload: BoopPayload,
     ): AuthenticatedBoopResponse {
         val response = authService.runSessionBoundCatching(sessionToken) {
-            usersApi.boop(userId, emojiId)
+            usersApi.boop(
+                userId = userId,
+                emojiId = payload.emojiId,
+                emojiVersion = payload.emojiVersion,
+                inventoryItemId = payload.inventoryItemId,
+            )
         } ?: return staleBoopResponse(sessionToken)
         return AuthenticatedBoopResponse(response.result, response.sessionToken)
     }
@@ -71,12 +87,12 @@ internal class BoopSubmissionGate {
 class BoopService internal constructor(private val request: BoopRequest) {
     private val submissionGate = BoopSubmissionGate()
 
-    suspend fun send(userId: String, emojiId: String? = null): BoopResult {
+    suspend fun send(userId: String, payload: BoopPayload = BoopPayload.Default): BoopResult {
         val sessionToken = SharedFlowCentre.currentSession.value?.token
             ?: return BoopResult.SessionChanged
         if (!submissionGate.tryStart(userId)) return BoopResult.InFlight
         return try {
-            val response = request.send(sessionToken, userId, emojiId)
+            val response = request.send(sessionToken, userId, payload)
             if (!SharedFlowCentre.isCurrentSession(response.sessionToken)) {
                 return BoopResult.SessionChanged
             }
