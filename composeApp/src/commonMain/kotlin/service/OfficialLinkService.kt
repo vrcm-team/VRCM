@@ -36,8 +36,10 @@ internal sealed interface OfficialLinkContent {
 
 /**
  * Host of VRCM's own share links, served by the `vrcm-team/vrcm-team.github.io` Pages repository.
- * With VRCM installed, App Links / Universal Links open the app directly; otherwise the site's
- * 404 page redirects the same path to vrchat.com. Paths mirror vrchat.com so one parser handles both.
+ * With VRCM installed, App Links / Universal Links open the app directly. Otherwise the site's 404
+ * page serves the link: on phones it offers to open VRCM through `vrcm://` or vrchat.com, and on
+ * other platforms it redirects the same path to vrchat.com. Paths mirror vrchat.com so one parser
+ * handles both.
  */
 internal const val VRCM_LINK_HOST = "vrcm-team.github.io"
 
