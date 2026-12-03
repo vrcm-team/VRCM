@@ -34,18 +34,30 @@ internal sealed interface OfficialLinkContent {
     data class Avatar(val data: AvatarData) : OfficialLinkContent
 }
 
-private val clipboardUrlPattern = Regex(
-    """(?:^|[^A-Za-z0-9_+./-])(https?)\\?://([^\s<>"“”‘’《》〈〉【】「」『』（）。，、；：！？]+)""",
+private const val CLIPBOARD_CONTENT_ID_PATTERN = "(?:avtr|wrld)_[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}"
+
+private val clipboardTargetPattern = Regex(
+    """(?:^|[^A-Za-z0-9_+./-])(?:(https?)\\?://([^\s<>"“”‘’《》〈〉【】「」『』（）。，、；：！？]+)|($CLIPBOARD_CONTENT_ID_PATTERN)(?![A-Za-z0-9_/-]))""",
     RegexOption.IGNORE_CASE,
 )
 
-/** Parses a standalone ID or the first supported VRChat URL in clipboard text. */
-internal fun parseOfficialClipboardTarget(value: String): OfficialLinkTarget? =
-    parseOfficialId(value) ?: clipboardUrlPattern.findAll(value).firstNotNullOfOrNull { match ->
-        val (scheme, address) = match.destructured
+/** Parses a standalone ID, then prefers a supported URL over an embedded avatar or world ID. */
+internal fun parseOfficialClipboardTarget(value: String): OfficialLinkTarget? {
+    parseOfficialId(value)?.let { return it }
+
+    var firstEmbeddedId: OfficialLinkTarget? = null
+    for (match in clipboardTargetPattern.findAll(value)) {
+        val (scheme, address, id) = match.destructured
+        if (id.isNotEmpty()) {
+            if (firstEmbeddedId == null) firstEmbeddedId = parseOfficialId(id)
+            continue
+        }
+
         val trimmedAddress = address.trimEnd('.', ',', '!', ';', ':', '?', ')', ']', '}', '\'')
-        parseOfficialLink("$scheme://$trimmedAddress")
+        parseOfficialLink("$scheme://$trimmedAddress")?.let { return it }
     }
+    return firstEmbeddedId
+}
 
 /** Parses a standalone ID for a VRChat content type that VRCM can open. */
 internal fun parseOfficialId(value: String): OfficialLinkTarget? {
