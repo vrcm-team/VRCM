@@ -70,6 +70,60 @@ class OfficialLinkPromptControllerTest {
     }
 
     @Test
+    fun clipboardAcceptsAnAvatarOrWorldIdSurroundedByShareText() = runTest {
+        val controller = OfficialLinkPromptController<String>(
+            scope = this,
+            resolve = { Result.success("resolved") },
+            onResolved = {},
+            onExternalConsumed = {},
+        )
+        controller.updateAuthentication(true)
+        val avatarId = "avtr_57f241ba-c542-404b-a095-2728904b2635"
+        val worldId = "wrld_12345678-1234-1234-1234-123456789abc"
+
+        controller.inspectClipboard(
+            """
+            模型ID为$avatarId\
+            1. Triturbo全参数面捕 ＜30下载大小 ＜100显存占用 ＜150解压大小
+            2. 包括 ABT GOGO 表情包贴纸 原创猫耳闲置抖动动画 巧克力抚摸反馈插件
+            3. 站姿移动跳跃动画替换为chiyu同款
+            """.trimIndent(),
+        )
+        val avatar = assertIs<OfficialLinkPromptState.ClipboardConfirmation>(controller.state.value)
+        assertEquals(OfficialLinkType.Avatar, avatar.operation.target.type)
+        assertEquals(avatarId, avatar.operation.target.id)
+
+        controller.inspectClipboard("世界ID为${worldId}，欢迎来玩。关联模型为$avatarId。")
+        val world = assertIs<OfficialLinkPromptState.ClipboardConfirmation>(controller.state.value)
+        assertEquals(OfficialLinkType.World, world.operation.target.type)
+        assertEquals(worldId, world.operation.target.id)
+    }
+
+    @Test
+    fun clipboardIgnoresPartialIdsAndIdsInsideUnsupportedLinks() = runTest {
+        val controller = OfficialLinkPromptController<String>(
+            scope = this,
+            resolve = { Result.success("resolved") },
+            onResolved = {},
+            onExternalConsumed = {},
+        )
+        controller.updateAuthentication(true)
+        val worldId = "wrld_12345678-1234-1234-1234-123456789abc"
+
+        controller.inspectClipboard(
+            """
+            世界文件：backup_$worldId
+            世界文件：${worldId}_copy
+            残缺ID：${worldId.dropLast(1)}
+            其他网站：https://example.com/?worldId=$worldId
+            错误路径：https://vrchat.com/home/world/$worldId/extra
+            """.trimIndent(),
+        )
+
+        assertEquals(OfficialLinkPromptState.Idle, controller.state.value)
+    }
+
+    @Test
     fun clipboardAcceptsAnAvatarLinkSurroundedByShareText() = runTest {
         val controller = OfficialLinkPromptController<String>(
             scope = this,
@@ -107,6 +161,7 @@ class OfficialLinkPromptControllerTest {
 
         controller.inspectClipboard(
             """
+            模型ID：avtr_57f241ba-c542-404b-a095-2728904b2635
             https://vrchat.com.example/home/avatar/avtr_foreign
             https://example.com/?next=https://vrchat.com/home/avatar/avtr_nested
             https://vrchat.com/home/avatar/avtr_invalid/extra
