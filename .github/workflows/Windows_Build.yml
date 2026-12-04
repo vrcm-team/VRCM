@@ -40,6 +40,15 @@ jobs:
         shell: pwsh
         run: |
           .\gradlew.bat :composeApp:desktopTest :composeApp:createReleaseDistributable `
-            --no-daemon --console=plain --stacktrace --max-workers=1 `
+            --continue --no-daemon --console=plain --stacktrace --max-workers=1 `
             '-Dorg.gradle.jvmargs=-Xmx2048M -Dfile.encoding=UTF-8' '-Pkotlin.daemon.jvmargs=-Xmx4096M'
           exit $LASTEXITCODE
+      - name: Collect Desktop test reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: desktop-test-reports
+          path: |
+            composeApp/build/reports/tests/desktopTest/
+            composeApp/build/test-results/desktopTest/
+          retention-days: 7
