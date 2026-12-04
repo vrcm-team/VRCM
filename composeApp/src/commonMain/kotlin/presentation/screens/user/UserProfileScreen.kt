@@ -65,6 +65,7 @@ import io.github.vrcmteam.vrcm.presentation.screens.avatar.AvatarProfileScreen
 import io.github.vrcmteam.vrcm.presentation.screens.avatar.currentSessionDeletedAvatarIds
 import io.github.vrcmteam.vrcm.presentation.screens.avatar.data.AvatarProfileVo
 import io.github.vrcmteam.vrcm.service.BoopResult
+import io.github.vrcmteam.vrcm.service.OfficialLinkType
 import io.github.vrcmteam.vrcm.service.data.ContentReportType
 import io.github.vrcmteam.vrcm.service.data.ReportTarget
 import io.github.vrcmteam.vrcm.service.InviteMessageAction
@@ -230,7 +231,8 @@ data class UserProfileScreen(
                 innerScrollState = innerScrollState,
                 topBarActions = {
                     OfficialUrlShareButton(
-                        url = "https://vrchat.com/home/user/${currentUser.id}",
+                        type = OfficialLinkType.User,
+                        id = currentUser.id,
                     )
                 },
             ) { _, contentMinHeight ->

@@ -64,6 +64,7 @@ import io.github.vrcmteam.vrcm.presentation.screens.world.components.FavoriteGro
 import io.github.vrcmteam.vrcm.presentation.settings.locale.LocaleStrings
 import io.github.vrcmteam.vrcm.presentation.settings.locale.strings
 import io.github.vrcmteam.vrcm.presentation.supports.AppIcons
+import io.github.vrcmteam.vrcm.service.OfficialLinkType
 import io.github.vrcmteam.vrcm.service.data.ContentReportType
 import io.github.vrcmteam.vrcm.service.data.ReportTarget
 import kotlinx.coroutines.launch
@@ -285,7 +286,8 @@ class AvatarProfileScreen(
                         menuContentDescription = strings.avatarProfileMoreActions,
                         topBarActions = {
                             OfficialUrlShareButton(
-                                url = "https://vrchat.com/home/avatar/${displayedAvatar.avatarId}",
+                                type = OfficialLinkType.Avatar,
+                                id = displayedAvatar.avatarId,
                             )
                         },
                     ) { _, _ ->
