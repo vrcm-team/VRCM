@@ -194,6 +194,7 @@ build_desktop() {
     MINGW*|MSYS*|CYGWIN*)
       copy_latest_matching "$ROOT_DIR/composeApp/build/compose/binaries/main-release" '*.msi' "$ARTIFACT_DIR/VRCM-v$VERSION.msi"
       if iscc="$(find_iscc)"; then
+        run_gradle :composeApp:createReleaseDistributable
         "$iscc" "$ROOT_DIR/installer/VRCM.iss"
         copy_one "$ROOT_DIR/composeApp/build/installer/VRCM-v$VERSION-setup.exe" "$ARTIFACT_DIR/VRCM-v$VERSION-setup.exe"
       else

@@ -52,12 +52,17 @@ import kotlin.test.assertTrue
 class PlayerChatboxModerationControllerTest {
     @Test
     fun duplicateToggleRemovesOldOverrideBeforeCreatingNewOne() = runBlocking {
+        val finishRemoval = CompletableDeferred<Unit>()
+        val mutationCompleted = CompletableDeferred<Unit>()
         val operations = mutableListOf<Pair<HttpMethod, String>>()
         val fixture = fixture { request ->
             operations += request.method to request.url.encodedPath
             when (request.method) {
                 HttpMethod.Get -> jsonResponse("[${moderationJson(TARGET_ONE, "muteChat")}]")
-                HttpMethod.Put -> jsonResponse(SUCCESS_JSON)
+                HttpMethod.Put -> {
+                    finishRemoval.await()
+                    jsonResponse(SUCCESS_JSON)
+                }
                 HttpMethod.Post -> jsonResponse(moderationJson(TARGET_ONE, "unmuteChat"))
                 else -> error("Unexpected request: ${request.method} ${request.url}")
             }
@@ -67,15 +72,21 @@ class PlayerChatboxModerationControllerTest {
             assertTrue(fixture.controller.awaitState<PlayerChatboxModerationState.Ready>().isMuted)
             val successes = mutableListOf<Boolean>()
             var failures = 0
+            val onSuccess: suspend (Boolean) -> Unit = { muted ->
+                successes += muted
+                mutationCompleted.complete(Unit)
+            }
 
-            fixture.controller.toggle(successes::add) { failures++ }
-            fixture.controller.toggle(successes::add) { failures++ }
+            fixture.controller.toggle(onSuccess) { failures++ }
+            fixture.controller.toggle(onSuccess) { failures++ }
 
             assertIs<PlayerChatboxModerationState.Updating>(fixture.controller.state.value)
+            finishRemoval.complete(Unit)
 
             assertFalse(
                 fixture.controller.awaitState<PlayerChatboxModerationState.Ready> { !it.isMuted }.isMuted,
             )
+            withTimeout(5_000) { mutationCompleted.await() }
             assertEquals(listOf(false), successes)
             assertEquals(0, failures)
             assertEquals(
