@@ -263,7 +263,7 @@ private class EditingFixture(val type: FavoriteType) {
                 ))
                 "/avatars", "/worlds" -> editingJson("[]")
                 "/avatars/favorites" -> {
-                    listReads.incrementAndGet()
+                    recordListRead(FavoriteType.Avatar.value)
                     val tag = request.url.parameters["tag"]
                     editingJson(json.encodeToString(records.value.filter {
                         it.type == "avatar" && (tag == null || tag in it.tags)
@@ -284,11 +284,12 @@ private class EditingFixture(val type: FavoriteType) {
                         }
                     }
                 } else {
-                    listReads.incrementAndGet()
-                    editingJson(json.encodeToString(records.value.filter { it.type == request.url.parameters["type"] }))
+                    val requestedType = request.url.parameters["type"]
+                    recordListRead(requestedType)
+                    editingJson(json.encodeToString(records.value.filter { it.type == requestedType }))
                 }
                 "/worlds/favorites" -> {
-                    listReads.incrementAndGet()
+                    recordListRead(FavoriteType.World.value)
                     val snapshot = records.value.filter { it.type == "world" }.map { FavoritedWorld(
                         id = it.favoriteId, name = it.favoriteId, favoriteId = it.id, favoriteGroup = it.tags.single(),
                     ) }
@@ -329,6 +330,11 @@ private class EditingFixture(val type: FavoriteType) {
         UserProfileEnrichmentService(UsersApi(client), scope), friends, auth, favoriteService,
         WorldsApi(client), AvatarsApi(client), cache, cacheManager,
     )
+
+    private fun recordListRead(requestedType: String?) {
+        if (requestedType == type.value) listReads.incrementAndGet()
+    }
+
     fun group(name: String) = FavoriteGroupData(
         id = name, ownerId = account.userId, type = type.value, visibility = "private",
         displayName = name, name = name, ownerDisplayName = "Editor", tags = emptyList(),
