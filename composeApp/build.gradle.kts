@@ -276,3 +276,30 @@ compose.desktop {
         }
     }
 }
+
+val hostOs = providers.systemProperty("os.name").get()
+val hostArch = providers.systemProperty("os.arch").get()
+if (hostOs.startsWith("Windows", ignoreCase = true) && hostArch in listOf("amd64", "x86_64")) {
+    val prepareWindowsStartup = rootProject.layout.projectDirectory.file("scripts/prepare-windows-startup.ps1")
+    val appName = libs.versions.app.name.get()
+    val appImage = layout.buildDirectory.dir("compose/binaries/main-release/app/$appName")
+    val execProvider = providers
+    tasks.matching { it.name == "createReleaseDistributable" }.configureEach {
+        inputs.file(prepareWindowsStartup)
+        doLast {
+            val preparation = execProvider.exec {
+                isIgnoreExitValue = true
+                commandLine(
+                    "powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+                    "-File", prepareWindowsStartup.asFile.absolutePath,
+                    "-AppImage", appImage.get().asFile.absolutePath,
+                )
+            }
+            if (preparation.result.get().exitValue != 0) {
+                throw GradleException("Could not prepare the Windows startup archive.\n" +
+                    preparation.standardError.asText.get() + preparation.standardOutput.asText.get())
+            }
+            logger.lifecycle(preparation.standardOutput.asText.get().trim())
+        }
+    }
+}
