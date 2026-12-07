@@ -81,7 +81,10 @@ class IosKeychainSecureStorage(
     }
 
     override fun remove(key: String) {
-        withQueryDictionary(key) { query -> SecItemDelete(query) }
+        val status = withQueryDictionary(key) { query -> SecItemDelete(query) }
+        check(status == errSecSuccess || status == errSecItemNotFound) {
+            "Failed to remove credential from Keychain ($status)"
+        }
     }
 
     override fun clear() {

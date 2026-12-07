@@ -107,12 +107,13 @@ class AuthService(
             SharedFlowCentre.authed.collect { session ->
                 val accountDto = session.account
                 homeWorldMutationGate.withLock {
+                    if (!SharedFlowCentre.isCurrentSession(session.token)) return@withLock
                     synchronized(currentUserLock) {
                         if (currentUser?.id != accountDto.userId) clearCurrentUserLocked()
                     }
+                    currentAccountDto = accountDto
+                    accountDao.saveAccountInfo(accountDto)
                 }
-                currentAccountDto = accountDto
-                accountDao.saveAccountInfo(accountDto)
             }
         }
     }
@@ -814,9 +815,29 @@ class AuthService(
     }
 
     private fun clearAuthCookie(userId: String) {
+        clearSessionCookies()
+        if (userId.isNotEmpty()) accountDao.logout(userId)
+    }
+
+    private fun clearSessionCookies() {
         cookiesStorage.removeCookie(AUTH_COOKIE)
         cookiesStorage.removeCookie(TWO_FACTOR_AUTH_COOKIE)
-        if (userId.isNotEmpty()) accountDao.logout(userId)
+    }
+
+    /** 移除本机保存的凭据。若对应当前会话，在通知导航退出前完成凭据删除。 */
+    internal suspend fun forgetSavedAccount(userId: String): Result<Unit> = runRequestCatching {
+        authMutex.withLock {
+            homeWorldMutationGate.withLock {
+                val isCurrent = SharedFlowCentre.currentSession.value?.account?.userId == userId
+                accountDao.removeAccount(userId)
+                if (currentAccountDto?.userId == userId) currentAccountDto = null
+                if (isCurrent) {
+                    clearSessionCookies()
+                    synchronized(currentUserLock) { clearCurrentUserLocked() }
+                    withContext(NonCancellable) { SharedFlowCentre.emitLogout() }
+                }
+            }
+        }
     }
 
     suspend fun removeAccount(userId: String) = runCatching {
