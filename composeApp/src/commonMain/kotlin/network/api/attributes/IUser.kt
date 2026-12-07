@@ -32,6 +32,12 @@ interface IUser {
     val statusDescription: String
     val developerType: String
     val location: String get() = LocationType.Offline.value
+    val bannerType: String? get() = null
+    val bannerUrl: String? get() = null
+    val bannerCustomUrl: String? get() = null
+    val bannerColor: String? get() = null
+    val iconFrame: String? get() = null
+    val profileEffect: String? get() = null
 
     val speakLanguages:List<String>
         get() = tags.filter { it.startsWith("language_") }.map { it.removePrefix("language_") }

@@ -176,9 +176,13 @@ class ProfileAppearanceApiTest {
                 "bio":"Profile bio",
                 "bioLinks":["https://example.invalid"],
                 "displayName":"Profile name",
-                "iconUrl":"https://api.vrchat.cloud/file/file_profile/1/file",
+                "iconUrl":"https://api.vrchat.cloud/api/1/image/file_profile/1/256",
+                "userIcon":"https://api.vrchat.cloud/api/1/file/file_profile/1/file",
                 "pronouns":"they/them",
+                "bannerType":"customImage",
                 "bannerUrl":"https://api.vrchat.cloud/file/file_banner/1/file",
+                "bannerCustomUrl":"https://api.vrchat.cloud/file/file_banner_custom/1/file",
+                "bannerColor":"2cc92c",
                 "unknownAppearanceField":{"nested":true}
             }"""
         }
@@ -191,9 +195,13 @@ class ProfileAppearanceApiTest {
             assertEquals("Profile bio", result.bio)
             assertEquals(listOf("https://example.invalid"), result.bioLinks)
             assertEquals("Profile name", result.displayName)
-            assertEquals("https://api.vrchat.cloud/file/file_profile/1/file", result.iconUrl)
+            assertEquals("https://api.vrchat.cloud/api/1/image/file_profile/1/256", result.iconUrl)
+            assertEquals("https://api.vrchat.cloud/api/1/file/file_profile/1/file", result.userIcon)
             assertEquals("they/them", result.pronouns)
+            assertEquals("customImage", result.bannerType)
             assertEquals("https://api.vrchat.cloud/file/file_banner/1/file", result.bannerUrl)
+            assertEquals("https://api.vrchat.cloud/file/file_banner_custom/1/file", result.bannerCustomUrl)
+            assertEquals("2cc92c", result.bannerColor)
             assertNull(result.profileEffect)
             assertNull(result.nameplateEffect)
         } finally {

@@ -32,6 +32,12 @@ data class UserProfileVo(
     override val developerType: String = "",
     override val pronouns: String = "",
     override val location: String = LocationType.Offline.value,
+    override val bannerType: String? = null,
+    override val bannerUrl: String? = null,
+    override val bannerCustomUrl: String? = null,
+    override val bannerColor: String? = null,
+    override val iconFrame: String? = null,
+    override val profileEffect: String? = null,
     val note: String = "",
     val showcasedBadges: List<UserBadge> = emptyList(),
 ) : IUser {
@@ -59,6 +65,12 @@ data class UserProfileVo(
         developerType = user.developerType,
         pronouns = user.pronouns.orEmpty(),
         location = user.location,
+        bannerType = user.bannerType,
+        bannerUrl = user.bannerUrl,
+        bannerCustomUrl = user.bannerCustomUrl,
+        bannerColor = user.bannerColor,
+        iconFrame = user.iconFrame,
+        profileEffect = user.profileEffect,
         showcasedBadges = user.showcasedBadges(),
     )
 
@@ -88,6 +100,12 @@ data class UserProfileVo(
         developerType = user.developerType,
         pronouns = user.pronouns.orEmpty(),
         location = user.location,
+        bannerType = user.bannerType,
+        bannerUrl = user.bannerUrl,
+        bannerCustomUrl = user.bannerCustomUrl,
+        bannerColor = user.bannerColor,
+        iconFrame = user.iconFrame,
+        profileEffect = user.profileEffect,
         note = user.note,
         showcasedBadges = user.showcasedBadges(),
     )

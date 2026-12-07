@@ -46,8 +46,12 @@ data class UserData(
     override val userIcon: String = "",
     val worldId: String = "",
     override val pronouns: String? = null,
-    val bannerType: String? = null,
-    val bannerUrl: String? = null,
+    override val bannerType: String? = null,
+    override val bannerUrl: String? = null,
+    override val bannerCustomUrl: String? = null,
+    override val bannerColor: String? = null,
+    override val iconFrame: String? = null,
+    override val profileEffect: String? = null,
     override val badges: List<UserBadge>? = null,
 ) : IUser, IAccessType {
     override val iconUrl: String
@@ -88,6 +92,12 @@ internal fun UserData.mergeCurrentUserProfile(currentUser: CurrentUserData?): Us
             .ifBlank { profileIconUrl },
         userIcon = currentUser.userIcon.ifBlank { userIcon },
         pronouns = currentUser.pronouns ?: pronouns,
+        bannerType = currentUser.bannerType ?: bannerType,
+        bannerUrl = currentUser.bannerUrl ?: bannerUrl,
+        bannerCustomUrl = currentUser.bannerCustomUrl ?: bannerCustomUrl,
+        bannerColor = currentUser.bannerColor ?: bannerColor,
+        iconFrame = currentUser.iconFrame ?: iconFrame,
+        profileEffect = currentUser.profileEffect ?: profileEffect,
     )
 }
 
@@ -95,6 +105,8 @@ internal fun UserData.mergeCurrentUserProfile(currentUser: CurrentUserData?): Us
 internal fun UserData.mergePublicProfile(profile: ProfileAppearanceData?): UserData {
     if (profile == null || profile.id.isNotBlank() && profile.id != id) return this
     val iconUrl = profile.iconUrl.orEmpty()
+    val originalUserIcon = profile.userIcon?.takeIf(String::isNotBlank)
+        ?: iconUrl.takeIf(String::isNotBlank)
     return copy(
         badges = profile.badges ?: badges,
         bio = profile.bio ?: bio,
@@ -107,7 +119,13 @@ internal fun UserData.mergePublicProfile(profile: ProfileAppearanceData?): UserD
             ?: iconUrl.takeIf(String::isNotBlank),
         displayName = profile.displayName?.takeIf(String::isNotBlank) ?: displayName,
         profileIconUrl = iconUrl.takeIf(String::isNotBlank) ?: profileIconUrl,
-        userIcon = iconUrl.takeIf(String::isNotBlank) ?: userIcon,
+        userIcon = originalUserIcon ?: userIcon,
         pronouns = profile.pronouns ?: pronouns,
+        bannerType = profile.bannerType ?: bannerType,
+        bannerUrl = profile.bannerUrl ?: bannerUrl,
+        bannerCustomUrl = profile.bannerCustomUrl ?: bannerCustomUrl,
+        bannerColor = profile.bannerColor ?: bannerColor,
+        iconFrame = profile.iconFrame ?: iconFrame,
+        profileEffect = profile.profileEffect ?: profileEffect,
     )
 }

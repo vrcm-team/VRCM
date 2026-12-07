@@ -461,6 +461,10 @@ class AuthService(
                         pronouns = user.pronouns ?: existing.pronouns,
                         bannerType = user.bannerType ?: existing.bannerType,
                         bannerUrl = user.bannerUrl ?: existing.bannerUrl,
+                        bannerCustomUrl = user.bannerCustomUrl ?: existing.bannerCustomUrl,
+                        bannerColor = user.bannerColor ?: existing.bannerColor,
+                        iconFrame = user.iconFrame ?: existing.iconFrame,
+                        profileEffect = user.profileEffect ?: existing.profileEffect,
                         presence = updatedPresence,
                     ).let { merged -> publicProfile?.let(merged::mergePublicProfile) ?: merged }
                 )
@@ -902,18 +906,28 @@ private fun AuthCardPage.toAuthType(): AuthType = when (this) {
 }
 
 /** Merges fields moved from the user endpoint to the public profile endpoint. */
-internal fun CurrentUserData.mergePublicProfile(profile: ProfileAppearanceData): CurrentUserData = copy(
-    badges = profile.badges ?: badges,
-    bio = profile.bio ?: bio,
-    bioLinks = profile.bioLinks ?: bioLinks,
-    tags = profile.languages?.let { languages ->
-        tags.filterNot { it.startsWith("language_") } + languages.map { "language_$it" }
-    } ?: tags,
-    displayName = profile.displayName?.takeIf(String::isNotBlank) ?: displayName,
-    profileIconUrl = profile.iconUrl?.takeIf(String::isNotBlank) ?: profileIconUrl,
-    userIcon = profile.iconUrl?.takeIf(String::isNotBlank) ?: userIcon,
-    pronouns = profile.pronouns ?: pronouns,
-)
+internal fun CurrentUserData.mergePublicProfile(profile: ProfileAppearanceData): CurrentUserData {
+    val iconUrl = profile.iconUrl?.takeIf(String::isNotBlank)
+    val originalUserIcon = profile.userIcon?.takeIf(String::isNotBlank) ?: iconUrl
+    return copy(
+        badges = profile.badges ?: badges,
+        bio = profile.bio ?: bio,
+        bioLinks = profile.bioLinks ?: bioLinks,
+        tags = profile.languages?.let { languages ->
+            tags.filterNot { it.startsWith("language_") } + languages.map { "language_$it" }
+        } ?: tags,
+        displayName = profile.displayName?.takeIf(String::isNotBlank) ?: displayName,
+        profileIconUrl = iconUrl ?: profileIconUrl,
+        userIcon = originalUserIcon ?: userIcon,
+        pronouns = profile.pronouns ?: pronouns,
+        bannerType = profile.bannerType ?: bannerType,
+        bannerUrl = profile.bannerUrl ?: bannerUrl,
+        bannerCustomUrl = profile.bannerCustomUrl ?: bannerCustomUrl,
+        bannerColor = profile.bannerColor ?: bannerColor,
+        iconFrame = profile.iconFrame ?: iconFrame,
+        profileEffect = profile.profileEffect ?: profileEffect,
+    )
+}
 
 internal fun socketLocationToPresenceParts(location: String): Pair<String, String> =
     if (location.startsWith("wrld_") && location.contains(':')) {

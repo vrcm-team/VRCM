@@ -36,8 +36,8 @@ data class UserContent(
     override val tags: List<String>,
     override val userIcon: String = "",
     override val pronouns: String? = null,
-    val bannerType: String? = null,
-    val bannerUrl: String? = null,
+    override val bannerType: String? = null,
+    override val bannerUrl: String? = null,
 ): IUser {
     override val iconUrl: String
         get() = profileIconUrl.ifBlank { userIcon.ifBlank { profileImageUrl } }

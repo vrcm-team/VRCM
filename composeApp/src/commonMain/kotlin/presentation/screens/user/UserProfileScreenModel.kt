@@ -62,6 +62,8 @@ import io.github.vrcmteam.vrcm.service.InviteMessageAction
 import io.github.vrcmteam.vrcm.service.InviteMessageActionService
 import io.github.vrcmteam.vrcm.service.InviteMessageLoadResult
 import io.github.vrcmteam.vrcm.service.InviteMessageSendResult
+import io.github.vrcmteam.vrcm.service.meetup.DecorationResolver
+import io.github.vrcmteam.vrcm.service.meetup.ResolvedDecoration
 import io.github.vrcmteam.vrcm.storage.AccountCacheManager
 import io.github.vrcmteam.vrcm.storage.FavoriteListCacheStore
 import io.github.vrcmteam.vrcm.storage.UserProfileCacheStore
@@ -623,6 +625,12 @@ internal fun resolveProfileSessionBinding(
     sessionToken = activeSessionToken,
 )
 
+/** Resolved profile header decorations (icon frame and profile effect) for a user profile. */
+data class UserProfileDecorations(
+    val iconFrame: ResolvedDecoration? = null,
+    val profileEffect: ResolvedDecoration? = null,
+)
+
 class UserProfileScreenModel internal constructor(
     userProfileVO: UserProfileVo,
     private val authService: AuthService,
@@ -649,6 +657,7 @@ class UserProfileScreenModel internal constructor(
     friendActivityService: FriendActivityService,
     private val boopService: BoopService,
     private val boopPrivacyService: BoopPrivacyService,
+    private val decorationResolver: DecorationResolver? = null,
 ) : ViewModel() {
 
     private val imageInviteCoordinator = ImageInviteCoordinator(
@@ -686,6 +695,12 @@ class UserProfileScreenModel internal constructor(
     private val favoriteCacheWriteToken = accountCacheManager.captureWriteToken(cacheOwnerUserId)
     private val _userState = mutableStateOf(userProfileVO.withSelfIdentity())
     val userState by _userState
+
+    private val decorationSyncLock = SynchronizedObject()
+    private var syncedDecorationIds: Pair<String, String>? = null
+    private var decorationSyncJob: Job? = null
+    private val _decorations = MutableStateFlow(UserProfileDecorations())
+    internal val decorations: StateFlow<UserProfileDecorations> = _decorations.asStateFlow()
 
     private val _friendLocation = mutableStateOf<FriendLocation?>(null)
     val friendLocation by _friendLocation
@@ -796,7 +811,57 @@ class UserProfileScreenModel internal constructor(
     private fun UserProfileVo.withSelfIdentity(): UserProfileVo =
         copy(isSelf = id == cacheOwnerUserId)
 
+    private fun syncProfileDecorations(profile: UserProfileVo) {
+        val resolver = decorationResolver ?: return
+        val iconFrameId = profile.iconFrame?.trim().orEmpty()
+        val profileEffectId = profile.profileEffect?.trim().orEmpty()
+        val key = iconFrameId to profileEffectId
+        val previousJob = synchronized(decorationSyncLock) {
+            if (syncedDecorationIds == key) return
+            syncedDecorationIds = key
+            decorationSyncJob.also { decorationSyncJob = null }
+        }
+        previousJob?.cancel()
+
+        val templateIds = listOf(iconFrameId, profileEffectId).filter(String::isNotEmpty)
+        if (templateIds.isEmpty()) {
+            _decorations.value = UserProfileDecorations()
+            return
+        }
+
+        val cached = resolver.restoreCached(templateIds)
+        _decorations.value = UserProfileDecorations(
+            iconFrame = cached[iconFrameId],
+            profileEffect = cached[profileEffectId],
+        )
+
+        val job = viewModelScope.launch(Dispatchers.IO) {
+            val resolved = try {
+                resolver.refresh(templateIds)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                return@launch
+            }
+            val stillCurrent = synchronized(decorationSyncLock) { syncedDecorationIds == key }
+            if (stillCurrent) {
+                _decorations.value = UserProfileDecorations(
+                    iconFrame = resolved[iconFrameId],
+                    profileEffect = resolved[profileEffectId],
+                )
+            }
+        }
+        synchronized(decorationSyncLock) {
+            if (syncedDecorationIds == key) {
+                decorationSyncJob = job
+            } else {
+                job.cancel()
+            }
+        }
+    }
+
     init {
+        syncProfileDecorations(_userState.value)
         var observedBlockSessionToken = profileSessionToken
         viewModelScope.launch {
             SharedFlowCentre.currentSession.collect { session ->
@@ -884,7 +949,19 @@ class UserProfileScreenModel internal constructor(
         if (userProfileVO.id == cacheOwnerUserId) {
             viewModelScope.launch {
                 authService.currentUserState.collect { currentUser ->
-                    currentUser?.let { _userState.value = UserProfileVo(it).withSelfIdentity() }
+                    currentUser?.let {
+                        val existing = _userState.value
+                        val updated = UserProfileVo(it).copy(
+                            bannerType = it.bannerType ?: existing.bannerType,
+                            bannerUrl = it.bannerUrl ?: existing.bannerUrl,
+                            bannerCustomUrl = it.bannerCustomUrl ?: existing.bannerCustomUrl,
+                            bannerColor = it.bannerColor ?: existing.bannerColor,
+                            iconFrame = it.iconFrame ?: existing.iconFrame,
+                            profileEffect = it.profileEffect ?: existing.profileEffect,
+                        ).withSelfIdentity()
+                        _userState.value = updated
+                        syncProfileDecorations(updated)
+                    }
                 }
             }
             viewModelScope.launch {
@@ -939,6 +1016,12 @@ class UserProfileScreenModel internal constructor(
             UserProfileVo(currentUser).copy(
                 friendRequestStatus = cache.user.friendRequestStatus,
                 note = cache.user.note,
+                bannerType = currentUser.bannerType ?: cache.user.bannerType,
+                bannerUrl = currentUser.bannerUrl ?: cache.user.bannerUrl,
+                bannerCustomUrl = currentUser.bannerCustomUrl ?: cache.user.bannerCustomUrl,
+                bannerColor = currentUser.bannerColor ?: cache.user.bannerColor,
+                iconFrame = currentUser.iconFrame ?: cache.user.iconFrame,
+                profileEffect = currentUser.profileEffect ?: cache.user.profileEffect,
             ).withSelfIdentity()
         } else {
             mergeCachedProfile(
@@ -948,6 +1031,7 @@ class UserProfileScreenModel internal constructor(
             ).withSelfIdentity()
         }
         _userState.value = profile
+        syncProfileDecorations(profile)
         computeFriendLocation(profile.location)
         val cachedVisibleGroups = visibleUserGroups(cache.groups, profile.isSelf)
         _userGroups.value = applyCurrentRepresentationState(
@@ -1078,6 +1162,7 @@ class UserProfileScreenModel internal constructor(
                                 _userState.value = profile
                                 computeFriendLocation(profile.location)
                             }
+                            syncProfileDecorations(profile)
                             saveCache(mergedUserData.mergeCurrentUserProfile(currentUser))
                         }
                         _userJson.value = response.bodyAsText().pretty()

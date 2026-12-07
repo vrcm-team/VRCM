@@ -358,6 +358,7 @@ fun UserInfoRow(
     sharedUserId: String? = user?.id,
     sharedSuffixKey: String? = null,
     pronouns: String? = null,
+    leadingCompensation: Dp = (-4).dp,
 ) {
     val userNameText = @Composable {
         AppText(
@@ -379,7 +380,7 @@ fun UserInfoRow(
     val hasPronouns = !pronouns.isNullOrBlank()
     val isSupporter = user?.isSupporter == true
     Layout(
-        modifier = modifier.offset(x = (-4).dp),
+        modifier = modifier.offset(x = leadingCompensation),
         content = {
             AppIcon(
                 modifier = Modifier

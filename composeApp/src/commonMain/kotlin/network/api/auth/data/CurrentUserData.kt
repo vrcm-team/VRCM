@@ -83,8 +83,12 @@ data class CurrentUserData(
     val username: String,
     val viveId: String,
     override val pronouns: String?,
-    val bannerType: String? = null,
-    val bannerUrl: String? = null,
+    override val bannerType: String? = null,
+    override val bannerUrl: String? = null,
+    override val bannerCustomUrl: String? = null,
+    override val bannerColor: String? = null,
+    override val iconFrame: String? = null,
+    override val profileEffect: String? = null,
     override val badges: List<UserBadge>? = null,
 ): IUser {
     override val iconUrl: String

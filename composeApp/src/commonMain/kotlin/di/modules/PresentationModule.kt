@@ -150,6 +150,7 @@ val presentationModule: Module = module {
             friendActivityService = get(),
             boopService = get(),
             boopPrivacyService = get(),
+            decorationResolver = get(),
         )
     }
     viewModelOf(::MutualFriendsScreenModel)

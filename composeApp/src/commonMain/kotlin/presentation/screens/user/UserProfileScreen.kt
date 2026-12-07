@@ -33,6 +33,7 @@ import io.github.vrcmteam.vrcm.getAppPlatform
 import io.github.vrcmteam.vrcm.network.api.attributes.FavoriteType
 import io.github.vrcmteam.vrcm.network.api.users.data.PlayerInteractionOverride
 import io.github.vrcmteam.vrcm.network.api.attributes.FriendRequestStatus.*
+import io.github.vrcmteam.vrcm.network.api.files.FileApi
 import io.github.vrcmteam.vrcm.network.api.files.resolveOriginalImageUrl
 import io.github.vrcmteam.vrcm.presentation.compoments.*
 import io.github.vrcmteam.vrcm.presentation.compoments.isHiddenWorld
@@ -43,6 +44,7 @@ import io.github.vrcmteam.vrcm.presentation.extensions.openUrl
 import io.github.vrcmteam.vrcm.presentation.screens.auth.AuthAnimeScreen
 import io.github.vrcmteam.vrcm.presentation.screens.gallery.GalleryScreen
 import io.github.vrcmteam.vrcm.presentation.screens.gallery.GalleryPickerScreen
+import io.github.vrcmteam.vrcm.presentation.screens.gallery.ImagePreviewDialog
 import io.github.vrcmteam.vrcm.presentation.screens.home.data.FriendLocation
 import io.github.vrcmteam.vrcm.presentation.screens.group.GroupProfileScreen
 import io.github.vrcmteam.vrcm.presentation.screens.group.data.GroupProfileVo
@@ -219,13 +221,76 @@ data class UserProfileScreen(
             Unit
         }
 
+        val (_, setDialogContent) = LocationDialogContent.current
+        val decorations by userProfileScreenModel.decorations.collectAsState()
+        val bannerVisual = remember(
+            currentUser.bannerType,
+            currentUser.bannerUrl,
+            currentUser.bannerCustomUrl,
+            currentUser.bannerColor,
+            currentUser.currentAvatarImageUrl,
+        ) {
+            resolveProfileBanner(currentUser)
+        }
+        val avatarDisplayUrl = remember(
+            currentUser.iconUrl,
+            currentUser.userIcon,
+            currentUser.profilePicOverride,
+            currentUser.currentAvatarThumbnailImageUrl,
+            currentUser.currentAvatarImageUrl,
+        ) {
+            resolveProfileAvatarDisplayUrl(currentUser)
+        }
+        val avatarPreviewUrl = remember(
+            currentUser.iconUrl,
+            currentUser.userIcon,
+            currentUser.profilePicOverride,
+            currentUser.currentAvatarThumbnailImageUrl,
+            currentUser.currentAvatarImageUrl,
+        ) {
+            resolveProfileAvatarPreviewUrl(currentUser)
+        }
+        val openImagePreview: (String, String) -> Unit = { imageUrl, suffix ->
+            val trimmedUrl = imageUrl.trim()
+            if (trimmedUrl.isNotEmpty()) {
+                val fileId = FileApi.findFileId(trimmedUrl)
+                val fileName = "${currentUser.displayName.ifBlank { currentUser.id }}_$suffix"
+                val dialog = if (fileId.isNotBlank()) {
+                    ImagePreviewDialog(
+                        fileId = fileId,
+                        fileName = fileName,
+                        fileExtension = ".png",
+                        fileVersion = FileApi.findFileVersion(trimmedUrl).toIntOrNull(),
+                        isPrintLayout = false,
+                    )
+                } else {
+                    ImagePreviewDialog(
+                        fileId = "${currentUser.id}_$suffix",
+                        fileName = fileName,
+                        fileExtension = ".png",
+                        directImageUrl = trimmedUrl,
+                        isPrintLayout = false,
+                    )
+                }
+                setDialogContent(dialog)
+            }
+        }
+
         CompositionLocalProvider(LocalSharedSuffixKey provides sharedSuffixKey) {
-            ProfileScaffold(
-                imageModifier = Modifier.sharedBoundsBy("${userProfileVO.id}UserIcon"),
-                profileImageUrl = currentUser.profileImageUrl,
-                iconUrl = currentUser.iconUrl,
+            UserProfileScaffold(
+                avatarSharedModifier = Modifier.sharedBoundsBy("${userProfileVO.id}UserIcon"),
+                banner = bannerVisual,
+                avatarUrl = avatarDisplayUrl.takeIf(String::isNotBlank),
+                iconFrame = decorations.iconFrame,
+                profileEffect = decorations.profileEffect,
                 onReturn = { currentNavigator.pop() },
                 onMenu = { bottomSheetIsVisible = true },
+                onBannerClick = { previewUrl -> openImagePreview(previewUrl, "banner") },
+                onAvatarClick = {
+                    if (avatarPreviewUrl.isNotBlank()) {
+                        openImagePreview(avatarPreviewUrl, "avatar")
+                    }
+                },
                 outerScrollState = outerScrollState,
                 innerScrollState = innerScrollState,
                 topBarActions = {
@@ -2044,8 +2109,10 @@ private fun UserProfileIdentity(
     sharedUserId: String,
 ) {
     Column(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp),
+        horizontalAlignment = Alignment.Start,
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         UserInfoRow(
@@ -2053,6 +2120,7 @@ private fun UserProfileIdentity(
             canCopy = true,
             sharedUserId = sharedUserId,
             pronouns = userProfileVO.pronouns,
+            leadingCompensation = 0.dp,
         )
         UserStatusRow(
             canCopy = true,
@@ -2157,7 +2225,7 @@ private fun ProfileDetailsRow(userProfileVO: UserProfileVo) {
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(
             space = groupSpacing,
-            alignment = Alignment.CenterHorizontally,
+            alignment = Alignment.Start,
         ),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
