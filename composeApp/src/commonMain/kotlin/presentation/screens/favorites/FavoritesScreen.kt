@@ -259,7 +259,7 @@ internal fun FavoritesHubTabRow(pagerState: PagerState, modifier: Modifier = Mod
 
 @Composable
 private fun FavoritesTab.title(): String = when (this) {
-    FavoritesTab.Player -> strings.favoritesPlayers
+    FavoritesTab.Player -> strings.players
     FavoritesTab.World -> strings.worlds
     FavoritesTab.Avatar -> strings.avatars
     FavoritesTab.Group -> strings.groups
