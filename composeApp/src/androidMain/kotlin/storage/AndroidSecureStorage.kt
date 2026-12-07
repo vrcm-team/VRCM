@@ -26,7 +26,9 @@ class AndroidSecureStorage(
     }
 
     override fun remove(key: String) {
-        preferences.edit().remove(key).commit()
+        check(preferences.edit().remove(key).commit()) {
+            "Failed to remove encrypted credential"
+        }
     }
 
     override fun clear() {

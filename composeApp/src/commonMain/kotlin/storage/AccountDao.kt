@@ -10,14 +10,17 @@ import io.github.vrcmteam.vrcm.storage.DaoKeys.Account.TWO_FACTOR_AUTH_KEY
 import io.github.vrcmteam.vrcm.storage.DaoKeys.Account.USERNAME_KEY
 import io.github.vrcmteam.vrcm.storage.DaoKeys.CURRENT_KEY
 import io.ktor.util.*
+import kotlinx.atomicfu.locks.SynchronizedObject
+import kotlinx.atomicfu.locks.synchronized
 import okio.ByteString.Companion.decodeBase64
 
 class AccountDao(
     private val accountSettings: Settings,
     private val secureStorage: SecureStorage,
 ) {
+    private val lock = SynchronizedObject()
 
-    fun saveAccountInfo(accountDto: AccountDto) {
+    fun saveAccountInfo(accountDto: AccountDto): Unit = synchronized(lock) {
         accountSettings.keys
             .filter { it.startsWith(CURRENT_KEY) }
             .forEach { accountSettings[it] = false }
@@ -38,7 +41,7 @@ class AccountDao(
         }
     }
 
-    fun accountDtoList(): List<AccountDto> =
+    fun accountDtoList(): List<AccountDto> = synchronized(lock) {
         accountSettings.keys
             .asSequence()
             .filter { it.startsWith("${DaoKeys.PREFIX}.") }
@@ -62,6 +65,7 @@ class AccountDao(
                     }
                 )
             }
+    }
 
     fun currentAccountDto(): AccountDto =
         currentAccountDtoOrNull() ?: AccountDto()
@@ -76,27 +80,25 @@ class AccountDao(
             it.username.lowercase() == userName.lowercase()
         }
 
-    fun clearAccount() {
+    fun clearAccount() = synchronized(lock) {
         accountSettings.clear()
         secureStorage.clear()
     }
 
-    fun logout(userId: String) {
+    fun logout(userId: String) = synchronized(lock) {
         accountSettings.keys
             .firstOrNull { it == "${AUTH_KEY}|${userId}" }
             ?.let(accountSettings::remove)
         secureStorage.remove(secretKey(AUTH_KEY, userId))
     }
 
-    fun removeAccount(userId: String) {
-        accountSettings.keys.asSequence()
-            .filter { it.contains("|${userId}") }
-            .forEach {
-                accountSettings.remove(it)
-            }
+    fun removeAccount(userId: String) = synchronized(lock) {
         listOf(PASSWORD_KEY, AUTH_KEY, TWO_FACTOR_AUTH_KEY).forEach { type ->
             secureStorage.remove(secretKey(type, userId))
         }
+        accountSettings.keys
+            .filter { it.startsWith("${DaoKeys.PREFIX}.") && it.substringAfter('|', "") == userId }
+            .forEach(accountSettings::remove)
     }
 
     private fun secretKey(type: String, userId: String) = "$userId|${type.substringAfterLast('.')}"

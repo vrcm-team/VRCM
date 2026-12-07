@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -122,7 +123,7 @@ fun AppGroupedItem(
 
 /**
  * 列表行：前导（图标 / 色块）+ 标题 / 副标题 + 尾随（值、胶囊、开关、chevron）。
- * 最小高度 44 dp；`onClick` 为空时不可点。
+ * 最小高度 44 dp；可分别提供点击和长按操作。
  */
 @Composable
 fun AppRow(
@@ -136,16 +137,30 @@ fun AppRow(
     enabled: Boolean = true,
     onClick: (() -> Unit)? = null,
     titleColor: Color = AppTheme.colors.label,
+    onLongClick: (() -> Unit)? = null,
+    onLongClickLabel: String? = null,
 ) {
     val c = AppTheme.colors
     Row(
         modifier
             .fillMaxWidth()
             .then(
-                if (onClick != null) {
-                    Modifier.clickable(interactionSource = null, indication = LocalIndication.current, enabled = enabled, onClick = onClick)
-                } else {
-                    Modifier
+                when {
+                    onLongClick != null -> Modifier.combinedClickable(
+                        interactionSource = null,
+                        indication = LocalIndication.current,
+                        enabled = enabled,
+                        onClick = onClick ?: {},
+                        onLongClick = onLongClick,
+                        onLongClickLabel = onLongClickLabel,
+                    )
+                    onClick != null -> Modifier.clickable(
+                        interactionSource = null,
+                        indication = LocalIndication.current,
+                        enabled = enabled,
+                        onClick = onClick,
+                    )
+                    else -> Modifier
                 }
             )
             .defaultMinSize(minHeight = AppSize.rowMinHeight)
