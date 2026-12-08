@@ -10,6 +10,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -30,9 +31,11 @@ import io.github.vrcmteam.vrcm.presentation.compoments.AImage
 import io.github.vrcmteam.vrcm.presentation.compoments.LocalSharedTransitionDialogScope
 import io.github.vrcmteam.vrcm.presentation.compoments.LocalSharedTransitionScreenScope
 import io.github.vrcmteam.vrcm.presentation.compoments.SharedTextBoundsResizeMode
+import io.github.vrcmteam.vrcm.presentation.compoments.StandardVrcBannerImageSizePx
 import io.github.vrcmteam.vrcm.presentation.compoments.UserStateIcon
 import io.github.vrcmteam.vrcm.presentation.compoments.UserStatusIndicator
 import io.github.vrcmteam.vrcm.presentation.compoments.VrcPlusIcon
+import io.github.vrcmteam.vrcm.presentation.compoments.normalizeVrcImageUrl
 import io.github.vrcmteam.vrcm.presentation.compoments.sharedBoundsBy
 import io.github.vrcmteam.vrcm.presentation.designsystem.*
 import io.github.vrcmteam.vrcm.presentation.extensions.enableIf
@@ -206,13 +209,18 @@ private fun ProfileCard(
                         }
                         .fillMaxSize()
                     when (val banner = user?.banner ?: ProfileBannerVisual.Default) {
-                        is ProfileBannerVisual.Image -> AImage(
-                            modifier = bannerModifier,
-                            imageData = banner.displayUrl,
-                            contentDescription = null,
-                            contentScale = ContentScale.Crop,
-                            memoryCacheKey = userId?.let { profileBannerMemoryCacheKey(it, banner.displayUrl) },
-                        )
+                        is ProfileBannerVisual.Image -> {
+                            val resolvedBannerUrl = remember(banner.displayUrl) {
+                                normalizeVrcImageUrl(banner.displayUrl, StandardVrcBannerImageSizePx)
+                            }
+                            AImage(
+                                modifier = bannerModifier,
+                                imageData = resolvedBannerUrl,
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                memoryCacheKey = userId?.let { profileBannerMemoryCacheKey(it, banner.displayUrl) },
+                            )
+                        }
                         is ProfileBannerVisual.SolidColor -> Box(
                             bannerModifier.background(Color(banner.argb)),
                         )

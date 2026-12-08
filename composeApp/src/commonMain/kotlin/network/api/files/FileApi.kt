@@ -50,30 +50,6 @@ class FileApi(private val client: HttpClient) {
             val fileVersion = findFileVersion(fileUrl)
             return "https://api.vrchat.cloud/api/1/file/$fileId/$fileVersion/file"
         }
-
-        /**
-         * Maps a target display size in physical pixels to the smallest standard VRChat CDN
-         * resolution bucket (`128`, `256`, `512`, `1024`) that stays crisp at native density.
-         */
-        fun selectImageResolutionBucket(targetPx: Int): Int = when {
-            targetPx <= 128 -> 128
-            targetPx <= 256 -> 256
-            targetPx <= 512 -> 512
-            else -> 1024
-        }
-
-        /**
-         * Normalizes a VRChat `file_...` URL (whether `/file/.../file` or `/image/.../{size}`)
-         * to the appropriate CDN resolution bucket for [targetPx], maximizing Coil disk/memory
-         * cache sharing while avoiding oversized downloads for small list avatars.
-         */
-        fun normalizeImageUrlForTargetPx(fileUrl: String?, targetPx: Int): String {
-            val raw = fileUrl?.trim().orEmpty()
-            if (raw.isEmpty()) return ""
-            if (findFileId(raw).isBlank()) return raw
-            val bucket = selectImageResolutionBucket(targetPx)
-            return convertFileUrl(raw, fileSize = bucket).ifBlank { raw }
-        }
     }
 
     suspend fun findImageFileLocal(fileUrl: String, fileSize: Int = 128): String {

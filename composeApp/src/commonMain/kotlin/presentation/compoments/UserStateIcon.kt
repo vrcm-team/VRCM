@@ -58,19 +58,23 @@ import org.koin.compose.koinInject
 
 private val FriendIconItemWidth = 60.dp
 
-/** 玩家头像与群组图标统一使用的 VRChat CDN 缩略图档位（与好友列表接口默认返回一致，兼顾清晰度与流量）。 */
 internal const val StandardVrcAvatarImageSizePx = 256
+internal const val StandardVrcBannerImageSizePx = 1024
 
-/**
- * 将玩家头像与群组图标 URL 统一规范到 VRChat CDN 256px 档位：
- * - 与 `/auth/user/friends` 及 `/profile/{id}` 下发的默认档位一致，避免 1440p 手机列表升档至 512px 暴增流量；
- * - 避免 PC 端 125%/150% 缩放下 4:3 模型封面 128px 档短边仅 96px 发虚，且跨显示器拖拽时不切换 URL 重复下载；
- * - 群组图标从 `/file/.../file` 原图降档至 256px，并让列表、抽屉与资料页共享同一 Coil 缓存键。
- */
+/** 将 VRChat `file_...` 图片链接规范到指定 CDN 缩略图档位；已命中目标档位或非 VRChat 链接直接原样返回。 */
+internal fun normalizeVrcImageUrl(rawUrl: String?, fileSize: Int): String {
+    val raw = rawUrl?.trim().orEmpty()
+    if (raw.isEmpty()) return ""
+    if (raw.endsWith("/$fileSize") && raw.contains("/api/1/image/file_")) return raw
+    if (FileApi.findFileId(raw).isBlank()) return raw
+    return FileApi.convertFileUrl(raw, fileSize = fileSize).ifBlank { raw }
+}
+
+/** 将玩家头像与群组图标统一规范到 256px CDN 缩略图，使列表、抽屉与资料页共享同一缓存键。 */
 @Composable
 fun rememberVrcAvatarImageUrl(rawUrl: String?): String =
     remember(rawUrl) {
-        FileApi.normalizeImageUrlForTargetPx(rawUrl, StandardVrcAvatarImageSizePx)
+        normalizeVrcImageUrl(rawUrl, StandardVrcAvatarImageSizePx)
     }
 
 @Composable

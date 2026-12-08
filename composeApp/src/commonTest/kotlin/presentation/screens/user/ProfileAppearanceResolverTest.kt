@@ -87,31 +87,44 @@ class ProfileAppearanceResolverTest {
     }
 
     @Test
-    fun normalizeImageUrlForTargetPxSelectsAppropriateBucketAndPreservesNonVrcUrls() {
+    fun normalizeVrcImageUrlConvertsVrcFilesAndPreservesNonVrcUrls() {
         val originalFile = "https://api.vrchat.cloud/api/1/file/file_071a3f63-6140-4ad4-a6dc-e6b25405df30/3/file"
         val largeImage = "https://api.vrchat.cloud/api/1/image/file_071a3f63-6140-4ad4-a6dc-e6b25405df30/3/1024"
+        val standard256 = "https://api.vrchat.cloud/api/1/image/file_071a3f63-6140-4ad4-a6dc-e6b25405df30/3/256"
 
         assertEquals(
-            "https://api.vrchat.cloud/api/1/image/file_071a3f63-6140-4ad4-a6dc-e6b25405df30/3/128",
-            io.github.vrcmteam.vrcm.network.api.files.FileApi.normalizeImageUrlForTargetPx(originalFile, 96),
+            standard256,
+            io.github.vrcmteam.vrcm.presentation.compoments.normalizeVrcImageUrl(
+                originalFile,
+                io.github.vrcmteam.vrcm.presentation.compoments.StandardVrcAvatarImageSizePx,
+            ),
         )
         assertEquals(
-            "https://api.vrchat.cloud/api/1/image/file_071a3f63-6140-4ad4-a6dc-e6b25405df30/3/256",
-            io.github.vrcmteam.vrcm.network.api.files.FileApi.normalizeImageUrlForTargetPx(largeImage, 220),
+            standard256,
+            io.github.vrcmteam.vrcm.presentation.compoments.normalizeVrcImageUrl(
+                largeImage,
+                io.github.vrcmteam.vrcm.presentation.compoments.StandardVrcAvatarImageSizePx,
+            ),
         )
         assertEquals(
-            "https://api.vrchat.cloud/api/1/image/file_071a3f63-6140-4ad4-a6dc-e6b25405df30/3/512",
-            io.github.vrcmteam.vrcm.network.api.files.FileApi.normalizeImageUrlForTargetPx(originalFile, 480),
+            standard256,
+            io.github.vrcmteam.vrcm.presentation.compoments.normalizeVrcImageUrl(
+                standard256,
+                io.github.vrcmteam.vrcm.presentation.compoments.StandardVrcAvatarImageSizePx,
+            ),
         )
         assertEquals(
-            "https://api.vrchat.cloud/api/1/image/file_071a3f63-6140-4ad4-a6dc-e6b25405df30/3/1024",
-            io.github.vrcmteam.vrcm.network.api.files.FileApi.normalizeImageUrlForTargetPx(originalFile, 1080),
+            largeImage,
+            io.github.vrcmteam.vrcm.presentation.compoments.normalizeVrcImageUrl(
+                originalFile,
+                io.github.vrcmteam.vrcm.presentation.compoments.StandardVrcBannerImageSizePx,
+            ),
         )
         assertEquals(
             "https://assets.vrchat.com/badges/supporter.png",
-            io.github.vrcmteam.vrcm.network.api.files.FileApi.normalizeImageUrlForTargetPx(
+            io.github.vrcmteam.vrcm.presentation.compoments.normalizeVrcImageUrl(
                 "https://assets.vrchat.com/badges/supporter.png",
-                220,
+                io.github.vrcmteam.vrcm.presentation.compoments.StandardVrcAvatarImageSizePx,
             ),
         )
     }
