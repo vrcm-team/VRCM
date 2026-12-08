@@ -22,7 +22,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -52,7 +51,6 @@ import io.github.vrcmteam.vrcm.presentation.supports.AppIcons
 import io.github.vrcmteam.vrcm.presentation.theme.GameColor
 import io.github.vrcmteam.vrcm.service.AuthService
 import kotlin.math.ceil
-import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.launch
@@ -60,21 +58,20 @@ import org.koin.compose.koinInject
 
 private val FriendIconItemWidth = 60.dp
 
-/** 应用内普通头像的最大展示逻辑尺寸（资料页头部展开态 84.dp），统一按屏幕密度映射到同一 VRChat CDN 分辨率档位。 */
-private const val MaxProfileAvatarDisplayDp = 84f
+/** 玩家头像与群组图标统一使用的 VRChat CDN 缩略图档位（与好友列表接口默认返回一致，兼顾清晰度与流量）。 */
+internal const val StandardVrcAvatarImageSizePx = 256
 
 /**
- * 按当前屏幕密度把玩家头像 URL 归一到 VRChat CDN 合适分辨率档位（如普通手机 256px、1x 桌面 128px），
- * 使好友列表、房间卡片、侧边抽屉与资料页共享同一张轻量化磁盘/内存缓存图，避免列表滑动下载 1024px 或原图。
+ * 将玩家头像与群组图标 URL 统一规范到 VRChat CDN 256px 档位：
+ * - 与 `/auth/user/friends` 及 `/profile/{id}` 下发的默认档位一致，避免 1440p 手机列表升档至 512px 暴增流量；
+ * - 避免 PC 端 125%/150% 缩放下 4:3 模型封面 128px 档短边仅 96px 发虚，且跨显示器拖拽时不切换 URL 重复下载；
+ * - 群组图标从 `/file/.../file` 原图降档至 256px，并让列表、抽屉与资料页共享同一 Coil 缓存键。
  */
 @Composable
-fun rememberVrcAvatarImageUrl(rawUrl: String?): String {
-    val density = LocalDensity.current.density
-    return remember(rawUrl, density) {
-        val targetPx = (MaxProfileAvatarDisplayDp * density).roundToInt()
-        FileApi.normalizeImageUrlForTargetPx(rawUrl, targetPx)
+fun rememberVrcAvatarImageUrl(rawUrl: String?): String =
+    remember(rawUrl) {
+        FileApi.normalizeImageUrlForTargetPx(rawUrl, StandardVrcAvatarImageSizePx)
     }
-}
 
 @Composable
 fun UserStateIcon(
