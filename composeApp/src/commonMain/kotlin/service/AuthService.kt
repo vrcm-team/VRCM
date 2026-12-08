@@ -913,6 +913,12 @@ internal fun CurrentUserData.mergePublicProfile(profile: ProfileAppearanceData):
     profileIconUrl = profile.iconUrl?.takeIf(String::isNotBlank) ?: profileIconUrl,
     userIcon = profile.iconUrl?.takeIf(String::isNotBlank) ?: userIcon,
     pronouns = profile.pronouns ?: pronouns,
+    bannerType = profile.bannerType ?: bannerType,
+    bannerUrl = profile.bannerUrl ?: bannerUrl,
+    bannerCustomUrl = profile.bannerCustomUrl ?: bannerCustomUrl,
+    bannerColor = profile.bannerColor ?: bannerColor,
+    iconFrame = profile.iconFrame ?: iconFrame,
+    profileEffect = profile.profileEffect ?: profileEffect,
 )
 
 internal fun socketLocationToPresenceParts(location: String): Pair<String, String> =

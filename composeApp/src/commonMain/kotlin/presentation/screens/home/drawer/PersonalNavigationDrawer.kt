@@ -13,6 +13,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -22,10 +23,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.vrcmteam.vrcm.network.api.attributes.UserStatus
+import io.github.vrcmteam.vrcm.network.api.auth.data.CurrentUserData
+import io.github.vrcmteam.vrcm.network.api.files.FileApi
 import io.github.vrcmteam.vrcm.presentation.animations.NoClip
 import io.github.vrcmteam.vrcm.presentation.animations.TextBoundsTransform
 import io.github.vrcmteam.vrcm.presentation.compoments.AImage
 import io.github.vrcmteam.vrcm.presentation.compoments.LocalSharedTransitionDialogScope
+import io.github.vrcmteam.vrcm.presentation.compoments.LocalSharedTransitionScreenScope
 import io.github.vrcmteam.vrcm.presentation.compoments.SharedTextBoundsResizeMode
 import io.github.vrcmteam.vrcm.presentation.compoments.UserStateIcon
 import io.github.vrcmteam.vrcm.presentation.compoments.UserStatusIndicator
@@ -33,13 +37,27 @@ import io.github.vrcmteam.vrcm.presentation.compoments.VrcPlusIcon
 import io.github.vrcmteam.vrcm.presentation.compoments.sharedBoundsBy
 import io.github.vrcmteam.vrcm.presentation.designsystem.*
 import io.github.vrcmteam.vrcm.presentation.extensions.enableIf
+import io.github.vrcmteam.vrcm.presentation.screens.meetup.animation.DecorationVisualImage
+import io.github.vrcmteam.vrcm.presentation.screens.meetup.animation.rememberDecorationVisualState
 import io.github.vrcmteam.vrcm.presentation.settings.locale.strings
 import io.github.vrcmteam.vrcm.presentation.supports.AppIcons
+import io.github.vrcmteam.vrcm.service.meetup.ResolvedDecoration
+
+/** Resolved visual representation for the drawer profile card top banner. */
+sealed interface PersonalDrawerBanner {
+    data class Image(val displayUrl: String) : PersonalDrawerBanner
+
+    data class SolidColor(val argb: Long) : PersonalDrawerBanner
+
+    data object Default : PersonalDrawerBanner
+}
 
 data class PersonalDrawerUser(
     val id: String,
     val avatarUrl: String?,
-    val customBannerUrl: String?,
+    val banner: PersonalDrawerBanner = PersonalDrawerBanner.Default,
+    val iconFrame: ResolvedDecoration? = null,
+    val profileEffect: ResolvedDecoration? = null,
     val displayName: String,
     val pronouns: String?,
     val isSupporter: Boolean,
@@ -48,13 +66,15 @@ data class PersonalDrawerUser(
     val location: String,
 )
 
-/** 资料卡片顶部横幅的高度；头像压在它的下沿上。 */
+/** 资料卡片顶部横幅的高度；头像压在它的下沿上，外圈保留 130% 头像框。 */
 private val ProfileBannerHeight = 80.dp
 private val ProfileAvatarSize = 64.dp
-/** 头像外圈的卡片色描边：把头像从横幅上"切"出来。 */
+/** 头像外圈的卡片色描边：未佩戴头像框时把头像从横幅上"切"出来。 */
 private val ProfileAvatarRing = 3.dp
+private const val ProfileIconFrameScale = 1.30f
 
 /** Personal navigation drawer shell. Services and navigation remain owned by its caller. */
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun PersonalNavigationDrawer(
     drawerState: AppDrawerState,
@@ -75,6 +95,9 @@ fun PersonalNavigationDrawer(
     content: @Composable () -> Unit,
 ) {
     val drawerDescription = strings.personalDrawerTitle
+    val isTransitionActive = LocalSharedTransitionScreenScope.current?.isTransitionActive == true
+    // 抽屉完全展开且静止、且未在进行页面共享元素转场时才解码和推进装饰帧，避免收起态后台空转或拖慢转场。
+    val decorationsPlaying = drawerState.isOpen && !drawerState.isAnimationRunning && !isTransitionActive
     AppModalDrawer(
         drawerState = drawerState,
         gesturesEnabled = gesturesEnabled,
@@ -103,6 +126,7 @@ fun PersonalNavigationDrawer(
                             user = user,
                             sharedSuffixKey = profileSharedSuffixKey,
                             sharedElementsEnabled = gesturesEnabled,
+                            decorationsPlaying = decorationsPlaying,
                             statusVisible = statusVisible,
                             onProfileClick = onProfileClick,
                             onStatusClick = onStatusClick,
@@ -139,8 +163,8 @@ fun PersonalNavigationDrawer(
 }
 
 /**
- * 资料卡片：横幅 + 压在横幅下沿的头像 + 名字，整块点进个人资料；下面一行是当前状态，点开状态编辑。
- * 没有自定义横幅时用主题的浅强调色垫一条，卡片结构保持一致。
+ * 资料卡片：VRChat 横幅（含资料特效）+ 压在横幅下沿的头像（含头像框）+ 名字，整块点进个人资料；
+ * 下面一行是当前状态，点开状态编辑。没有横幅时用主题的浅强调色垫一条，卡片结构保持一致。
  */
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
@@ -148,6 +172,7 @@ private fun ProfileCard(
     user: PersonalDrawerUser?,
     sharedSuffixKey: String,
     sharedElementsEnabled: Boolean,
+    decorationsPlaying: Boolean,
     statusVisible: Boolean,
     onProfileClick: () -> Unit,
     onStatusClick: () -> Unit,
@@ -155,6 +180,16 @@ private fun ProfileCard(
     val loaded = user != null
     val userId = user?.id
     val cardColor = AppTheme.colors.secondaryGroupedBackground
+    val iconFrameState = rememberDecorationVisualState(
+        decoration = user?.iconFrame,
+        playing = decorationsPlaying,
+    )
+    val profileEffectState = rememberDecorationVisualState(
+        decoration = user?.profileEffect,
+        playing = decorationsPlaying,
+    )
+    val frameSize = ProfileAvatarSize * ProfileIconFrameScale
+    val frameOverhang = (frameSize - ProfileAvatarSize) / 2
     AppGroup(background = cardColor) {
         Column(
             Modifier
@@ -162,27 +197,51 @@ private fun ProfileCard(
                 .clickable(enabled = loaded, onClick = onProfileClick),
         ) {
             Box(Modifier.fillMaxWidth()) {
-                val bannerModifier = Modifier.fillMaxWidth().height(ProfileBannerHeight)
-                val bannerUrl = user?.customBannerUrl
-                if (bannerUrl != null) {
-                    AImage(
-                        modifier = bannerModifier,
-                        imageData = bannerUrl,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                    )
-                } else {
-                    Box(bannerModifier.background(AppTheme.colors.tintSoft))
-                }
                 Box(
                     Modifier
-                        .padding(
-                            start = AppSpacing.row - ProfileAvatarRing,
-                            top = ProfileBannerHeight - ProfileAvatarSize / 2 - ProfileAvatarRing,
-                        )
-                        .background(cardColor, CircleShape)
-                        .padding(ProfileAvatarRing),
+                        .fillMaxWidth()
+                        .height(ProfileBannerHeight)
+                        .clipToBounds(),
                 ) {
+                    val bannerModifier = Modifier.fillMaxSize()
+                    when (val banner = user?.banner ?: PersonalDrawerBanner.Default) {
+                        is PersonalDrawerBanner.Image -> AImage(
+                            modifier = bannerModifier,
+                            imageData = banner.displayUrl,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                        )
+                        is PersonalDrawerBanner.SolidColor -> Box(
+                            bannerModifier.background(Color(banner.argb)),
+                        )
+                        PersonalDrawerBanner.Default -> Box(
+                            bannerModifier.background(AppTheme.colors.tintSoft),
+                        )
+                    }
+                    DecorationVisualImage(
+                        state = profileEffectState,
+                        contentScale = ContentScale.FillWidth,
+                        alignment = Alignment.TopCenter,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .padding(
+                            start = (AppSpacing.row - frameOverhang).coerceAtLeast(0.dp),
+                            top = ProfileBannerHeight - frameSize / 2,
+                        )
+                        .size(frameSize),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    // 未佩戴头像框时保留卡片色切口描边；佩戴头像框时取消切口避免外圈穿帮。
+                    if (!iconFrameState.hasVisual) {
+                        Box(
+                            Modifier
+                                .size(ProfileAvatarSize + ProfileAvatarRing * 2)
+                                .background(cardColor, CircleShape),
+                        )
+                    }
                     UserStateIcon(
                         modifier = Modifier
                             .enableIf(loaded && sharedElementsEnabled) {
@@ -193,6 +252,11 @@ private fun ProfileCard(
                             }
                             .size(ProfileAvatarSize),
                         iconUrl = user?.avatarUrl,
+                    )
+                    DecorationVisualImage(
+                        state = iconFrameState,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.matchParentSize(),
                     )
                 }
             }
@@ -339,3 +403,51 @@ private fun UserStatus.localizedLabel(): String = when (this) {
 }
 
 internal fun drawerStatusSharedUserId(userId: String): String = "${userId}Drawer"
+
+/** Resolves the drawer top banner strictly from VRChat's `bannerType` contract. */
+internal fun resolvePersonalDrawerBanner(user: CurrentUserData): PersonalDrawerBanner =
+    resolvePersonalDrawerBanner(
+        bannerType = user.bannerType,
+        bannerUrl = user.bannerUrl,
+        bannerCustomUrl = user.bannerCustomUrl,
+        bannerColor = user.bannerColor,
+        currentAvatarImageUrl = user.currentAvatarImageUrl,
+    )
+
+internal fun resolvePersonalDrawerBanner(
+    bannerType: String?,
+    bannerUrl: String?,
+    bannerCustomUrl: String?,
+    bannerColor: String?,
+    currentAvatarImageUrl: String?,
+): PersonalDrawerBanner = when (bannerType?.trim()) {
+    "color" -> parseDrawerHexRgbColor(bannerColor)
+        ?.let(PersonalDrawerBanner::SolidColor)
+        ?: PersonalDrawerBanner.Default
+    "avatarBanner" -> (bannerUrl.normalizedNonBlank() ?: currentAvatarImageUrl.normalizedNonBlank())
+        .toDrawerBannerImageOrDefault()
+    "customImage" -> (bannerUrl.normalizedNonBlank() ?: bannerCustomUrl.normalizedNonBlank())
+        .toDrawerBannerImageOrDefault()
+    else -> (bannerUrl.normalizedNonBlank() ?: bannerCustomUrl.normalizedNonBlank())
+        .toDrawerBannerImageOrDefault()
+}
+
+private fun parseDrawerHexRgbColor(raw: String?): Long? {
+    val cleaned = raw?.trim()?.removePrefix("#") ?: return null
+    if (cleaned.length != 6) return null
+    val rgb = cleaned.toLongOrNull(16) ?: return null
+    if (rgb < 0L) return null
+    return 0xFF000000L or rgb
+}
+
+private fun String?.toDrawerBannerImageOrDefault(): PersonalDrawerBanner {
+    val rawUrl = this ?: return PersonalDrawerBanner.Default
+    val displayUrl = if (FileApi.findFileId(rawUrl).isNotBlank()) {
+        FileApi.convertFileUrl(rawUrl).ifBlank { rawUrl }
+    } else {
+        rawUrl
+    }
+    return PersonalDrawerBanner.Image(displayUrl = displayUrl)
+}
+
+private fun String?.normalizedNonBlank(): String? = this?.trim()?.takeIf(String::isNotEmpty)

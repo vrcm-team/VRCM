@@ -33,6 +33,7 @@ import io.github.vrcmteam.vrcm.getAppPlatform
 import io.github.vrcmteam.vrcm.network.api.attributes.FavoriteType
 import io.github.vrcmteam.vrcm.network.api.users.data.PlayerInteractionOverride
 import io.github.vrcmteam.vrcm.network.api.attributes.FriendRequestStatus.*
+import io.github.vrcmteam.vrcm.network.api.files.FileApi
 import io.github.vrcmteam.vrcm.network.api.files.resolveOriginalImageUrl
 import io.github.vrcmteam.vrcm.presentation.compoments.*
 import io.github.vrcmteam.vrcm.presentation.compoments.isHiddenWorld
@@ -220,9 +221,17 @@ data class UserProfileScreen(
         }
 
         CompositionLocalProvider(LocalSharedSuffixKey provides sharedSuffixKey) {
+            val headerProfileImageUrl = if (currentUser.isSelf) {
+                currentUser.iconUrl
+                    .takeIf(String::isNotBlank)
+                    ?.let { FileApi.convertFileUrl(it).ifBlank { it } }
+                    ?: currentUser.profileImageUrl
+            } else {
+                currentUser.profileImageUrl
+            }
             ProfileScaffold(
                 imageModifier = Modifier.sharedBoundsBy("${userProfileVO.id}UserIcon"),
-                profileImageUrl = currentUser.profileImageUrl,
+                profileImageUrl = headerProfileImageUrl,
                 iconUrl = currentUser.iconUrl,
                 onReturn = { currentNavigator.pop() },
                 onMenu = { bottomSheetIsVisible = true },
