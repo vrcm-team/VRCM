@@ -1,6 +1,6 @@
 name: Android Build CI
 
-# 在面向 main 的 PR 合并前检查；手动触发时额外构建带 R8 优化的 Release 测试包（使用临时 debug keystore 签名）。
+# 在面向 main 的 PR 合并前检查；保留手动触发。
 on:
   pull_request:
     branches:
@@ -56,36 +56,21 @@ jobs:
             -Dorg.gradle.jvmargs="-Xmx2048M -Dfile.encoding=UTF-8" \
             -Pkotlin.daemon.jvmargs=-Xmx4096M
 
-      - name: Build Release Test APK with Gradle # 手动触发时额外构建开启 R8 优化的 Release 测试包
-        if: ${{ github.event_name == 'workflow_dispatch' }}
-        run: |
-          ./gradlew :composeApp:assembleGithubRelease --stacktrace --max-workers=1 \
-            -Dorg.gradle.jvmargs="-Xmx2048M -Dfile.encoding=UTF-8" \
-            -Pkotlin.daemon.jvmargs=-Xmx4096M
-
       - name: List APK files (for debugging) # 列出所有生成的 APK 文件（用于调试）
-        run: find composeApp/build/outputs/apk -name "*.apk"
+        run: find . -name "*.apk"
 
-      - name: Collect Debug APK Artifact # 收集生成的 Debug APK
+      # 将生成的 APK 文件复制到单独目录，并可选地重命名为 app-debug.apk
+      - name: Move Debug APK # 移动 Debug APK 文件到指定目录
         run: |
-          mkdir -p artifact-debug
-          find composeApp/build/outputs/apk -path "*/debug/*.apk" -exec cp {} artifact-debug/ \;
-
-      - name: Collect Release Test APK Artifact # 收集生成的 Release 测试 APK
-        if: ${{ github.event_name == 'workflow_dispatch' }}
-        run: |
-          mkdir -p artifact-release
-          find composeApp/build/outputs/apk/github/release -name "*.apk" -exec cp {} artifact-release/ \;
+          mkdir -p artifact
+          # 如果只会生成一个 .apk，可直接执行重命名：
+          # find . -name "*.apk" -exec mv {} artifact/app-debug.apk \;
+          #
+          # 如果可能生成多个 .apk，这里示例是复制到 artifact 目录下：
+          find . -name "*.apk" -exec cp {} artifact/ \;
 
       - name: Upload Debug Artifact # 上传构建好的 Debug APK 作为工作流产物
         uses: actions/upload-artifact@v4
         with:
           name: VRCM-DEBUG
-          path: artifact-debug/*.apk
-
-      - name: Upload Release Test Artifact # 上传构建好的 Release 测试 APK 作为工作流产物
-        if: ${{ github.event_name == 'workflow_dispatch' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: VRCM-RELEASE-TEST
-          path: artifact-release/*.apk
+          path: artifact/*.apk
