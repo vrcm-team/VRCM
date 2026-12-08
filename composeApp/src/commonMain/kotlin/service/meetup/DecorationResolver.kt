@@ -15,11 +15,8 @@ import io.ktor.client.request.prepareGet
 import io.ktor.client.statement.bodyAsChannel
 import io.ktor.http.contentLength
 import io.ktor.utils.io.readRemaining
-import kotlinx.atomicfu.locks.SynchronizedObject
-import kotlinx.atomicfu.locks.synchronized
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.io.readByteArray
+import kotlinx.coroutines.CancellationException
 import okio.IOException
 
 /** Rendering strategy selected for a resolved profile decoration. */
@@ -104,141 +101,50 @@ class DecorationResolver(
     private val animatedWebpDecoder: AnimatedWebpDecoder,
     private val cacheDao: DecorationTemplateCacheDao,
 ) {
-    private val memoryLock = SynchronizedObject()
-    private val memoryCache = mutableMapOf<String, ResolvedDecoration>()
-    private val refreshedInSession = mutableSetOf<String>()
-    private var syncedAssetEpoch: Long = assetStore.decorationCacheEpoch.value
-    private var manualClearGeneration: Long = 0L
-
-    /** 底层装饰磁盘缓存被清理或回收时递增，供常驻页面重新同步装饰状态。 */
-    val cacheInvalidationEpoch: StateFlow<Long>
-        get() = assetStore.decorationCacheEpoch
-
-    /** 清空会话内存缓存与刷新标记，避免缓存被清理后继续返回已删除的本地文件引用。 */
-    fun clearMemoryCache() = synchronized(memoryLock) {
-        memoryCache.clear()
-        refreshedInSession.clear()
-        syncedAssetEpoch = assetStore.decorationCacheEpoch.value
-        manualClearGeneration++
-    }
-
-    private fun ensureMemorySyncedLocked(): Long {
-        val currentEpoch = assetStore.decorationCacheEpoch.value
-        if (syncedAssetEpoch != currentEpoch) {
-            memoryCache.clear()
-            refreshedInSession.clear()
-            syncedAssetEpoch = currentEpoch
-        }
-        return currentEpoch
-    }
-
-    /**
-     * Reads already-resolved decorations from memory without disk or database I/O.
-     * Safe to invoke synchronously during screen initialization to avoid main-thread stalls.
-     */
-    fun peekMemoryCached(templateIds: List<String>): Map<String, ResolvedDecoration> = synchronized(memoryLock) {
-        ensureMemorySyncedLocked()
-        buildMap {
-            templateIds.asSequence()
-                .map(String::trim)
-                .filter(String::isNotEmpty)
-                .distinct()
-                .forEach { templateId ->
-                    memoryCache[templateId]?.let { put(templateId, it) }
-                }
-        }
-    }
-
-    /** Returns normalized template IDs that have not yet been refreshed successfully in this session. */
-    fun needsSessionRefresh(templateIds: List<String>): List<String> = synchronized(memoryLock) {
-        ensureMemorySyncedLocked()
+    /** Restores persisted decoration references without network access or byte-level reads. */
+    fun restoreCached(templateIds: List<String>): Map<String, ResolvedDecoration> = buildMap {
         templateIds.asSequence()
             .map(String::trim)
             .filter(String::isNotEmpty)
             .distinct()
-            .filterNot(refreshedInSession::contains)
-            .toList()
-    }
-
-    /** Restores persisted decoration references without network access or byte-level reads. */
-    fun restoreCached(templateIds: List<String>): Map<String, ResolvedDecoration> {
-        val (startEpoch, startClearGeneration) = synchronized(memoryLock) {
-            ensureMemorySyncedLocked() to manualClearGeneration
-        }
-        return buildMap {
-            templateIds.asSequence()
-                .map(String::trim)
-                .filter(String::isNotEmpty)
-                .distinct()
-                .forEach { templateId ->
-                    if (!ID_PATTERN.matches(templateId)) {
-                        // 与 refresh 一致：非法 ID 给出明确降级状态，而不是让槽位悄然消失。
-                        put(templateId, unavailable(templateId))
-                        return@forEach
-                    }
-                    val cached = cacheDao.load(templateId) ?: return@forEach
-                    // 元数据可能引用已被普通缓存清理/prune 删除的文件，恢复前过滤悬挂引用。
-                    val mainAsset = cached.mainAnimationAsset?.takeIf(assetStore::exists)
-                    val baseAsset = cached.baseAsset?.takeIf(assetStore::exists)
-                    val resolved = when {
-                        mainAsset != null -> cached.resolved(
-                            DecorationRenderMode.Animated,
-                            mainAsset,
-                            staticFallback = baseAsset,
-                        )
-                        baseAsset != null -> cached.resolved(DecorationRenderMode.Static, baseAsset)
-                        else -> cached.resolved(DecorationRenderMode.Unavailable, null)
-                    }
-                    put(templateId, resolved)
+            .forEach { templateId ->
+                if (!ID_PATTERN.matches(templateId)) {
+                    // 与 refresh 一致：非法 ID 给出明确降级状态，而不是让槽位悄然消失。
+                    put(templateId, unavailable(templateId))
+                    return@forEach
                 }
-        }.also { restored ->
-            if (restored.isNotEmpty()) {
-                synchronized(memoryLock) {
-                    val currentEpoch = ensureMemorySyncedLocked()
-                    if (currentEpoch == startEpoch && manualClearGeneration == startClearGeneration) {
-                        restored.forEach { (id, decoration) ->
-                            memoryCache[id] = decoration
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    suspend fun refresh(templateIds: List<String>): Map<String, ResolvedDecoration> {
-        val (startEpoch, startClearGeneration) = synchronized(memoryLock) {
-            ensureMemorySyncedLocked() to manualClearGeneration
-        }
-        return buildMap {
-            templateIds.asSequence()
-                .map(String::trim)
-                .filter(String::isNotEmpty)
-                .distinct()
-                .forEach { templateId ->
-                    put(
-                        templateId,
-                        if (ID_PATTERN.matches(templateId)) {
-                            resolveIndependently(templateId)
-                        } else {
-                            unavailable(templateId)
-                        },
+                val cached = cacheDao.load(templateId) ?: return@forEach
+                // 元数据可能引用已被普通缓存清理/prune 删除的文件，恢复前过滤悬挂引用。
+                val mainAsset = cached.mainAnimationAsset?.takeIf(assetStore::exists)
+                val baseAsset = cached.baseAsset?.takeIf(assetStore::exists)
+                val resolved = when {
+                    mainAsset != null -> cached.resolved(
+                        DecorationRenderMode.Animated,
+                        mainAsset,
+                        staticFallback = baseAsset,
                     )
+                    baseAsset != null -> cached.resolved(DecorationRenderMode.Static, baseAsset)
+                    else -> cached.resolved(DecorationRenderMode.Unavailable, null)
                 }
-        }.also { resolved ->
-            if (resolved.isNotEmpty()) {
-                synchronized(memoryLock) {
-                    val currentEpoch = ensureMemorySyncedLocked()
-                    if (currentEpoch == startEpoch && manualClearGeneration == startClearGeneration) {
-                        resolved.forEach { (id, decoration) ->
-                            memoryCache[id] = decoration
-                            if (decoration.mode != DecorationRenderMode.Unavailable) {
-                                refreshedInSession.add(id)
-                            }
-                        }
-                    }
-                }
+                put(templateId, resolved)
             }
-        }
+    }
+
+    suspend fun refresh(templateIds: List<String>): Map<String, ResolvedDecoration> = buildMap {
+        templateIds.asSequence()
+            .map(String::trim)
+            .filter(String::isNotEmpty)
+            .distinct()
+            .forEach { templateId ->
+                put(
+                    templateId,
+                    if (ID_PATTERN.matches(templateId)) {
+                        resolveIndependently(templateId)
+                    } else {
+                        unavailable(templateId)
+                    },
+                )
+            }
     }
 
     private suspend fun resolveIndependently(templateId: String): ResolvedDecoration = try {

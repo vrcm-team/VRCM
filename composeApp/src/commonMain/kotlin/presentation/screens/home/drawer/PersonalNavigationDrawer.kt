@@ -29,7 +29,6 @@ import io.github.vrcmteam.vrcm.presentation.animations.NoClip
 import io.github.vrcmteam.vrcm.presentation.animations.TextBoundsTransform
 import io.github.vrcmteam.vrcm.presentation.compoments.AImage
 import io.github.vrcmteam.vrcm.presentation.compoments.LocalSharedTransitionDialogScope
-import io.github.vrcmteam.vrcm.presentation.compoments.LocalSharedTransitionScreenScope
 import io.github.vrcmteam.vrcm.presentation.compoments.SharedTextBoundsResizeMode
 import io.github.vrcmteam.vrcm.presentation.compoments.UserStateIcon
 import io.github.vrcmteam.vrcm.presentation.compoments.UserStatusIndicator
@@ -38,9 +37,10 @@ import io.github.vrcmteam.vrcm.presentation.compoments.sharedBoundsBy
 import io.github.vrcmteam.vrcm.presentation.designsystem.*
 import io.github.vrcmteam.vrcm.presentation.extensions.enableIf
 import io.github.vrcmteam.vrcm.presentation.screens.meetup.animation.DecorationVisualImage
-import io.github.vrcmteam.vrcm.presentation.screens.meetup.animation.rememberDecorationVisualState
+import io.github.vrcmteam.vrcm.presentation.screens.meetup.animation.rememberDecorationVisual
 import io.github.vrcmteam.vrcm.presentation.settings.locale.strings
 import io.github.vrcmteam.vrcm.presentation.supports.AppIcons
+import io.github.vrcmteam.vrcm.service.meetup.DecorationRenderMode
 import io.github.vrcmteam.vrcm.service.meetup.ResolvedDecoration
 
 /** Resolved visual representation for the drawer profile card top banner. */
@@ -74,7 +74,6 @@ private val ProfileAvatarRing = 3.dp
 private const val ProfileIconFrameScale = 1.30f
 
 /** Personal navigation drawer shell. Services and navigation remain owned by its caller. */
-@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun PersonalNavigationDrawer(
     drawerState: AppDrawerState,
@@ -95,9 +94,7 @@ fun PersonalNavigationDrawer(
     content: @Composable () -> Unit,
 ) {
     val drawerDescription = strings.personalDrawerTitle
-    val isTransitionActive = LocalSharedTransitionScreenScope.current?.isTransitionActive == true
-    // 抽屉完全展开且静止、且未在进行页面共享元素转场时才解码和推进装饰帧，避免收起态后台空转或拖慢转场。
-    val decorationsPlaying = drawerState.isOpen && !drawerState.isAnimationRunning && !isTransitionActive
+    val decorationsActive = drawerState.isOpen || drawerState.isAnimationRunning
     AppModalDrawer(
         drawerState = drawerState,
         gesturesEnabled = gesturesEnabled,
@@ -126,7 +123,7 @@ fun PersonalNavigationDrawer(
                             user = user,
                             sharedSuffixKey = profileSharedSuffixKey,
                             sharedElementsEnabled = gesturesEnabled,
-                            decorationsPlaying = decorationsPlaying,
+                            decorationsActive = decorationsActive,
                             statusVisible = statusVisible,
                             onProfileClick = onProfileClick,
                             onStatusClick = onStatusClick,
@@ -172,7 +169,7 @@ private fun ProfileCard(
     user: PersonalDrawerUser?,
     sharedSuffixKey: String,
     sharedElementsEnabled: Boolean,
-    decorationsPlaying: Boolean,
+    decorationsActive: Boolean,
     statusVisible: Boolean,
     onProfileClick: () -> Unit,
     onStatusClick: () -> Unit,
@@ -180,14 +177,9 @@ private fun ProfileCard(
     val loaded = user != null
     val userId = user?.id
     val cardColor = AppTheme.colors.secondaryGroupedBackground
-    val iconFrameState = rememberDecorationVisualState(
-        decoration = user?.iconFrame,
-        playing = decorationsPlaying,
-    )
-    val profileEffectState = rememberDecorationVisualState(
-        decoration = user?.profileEffect,
-        playing = decorationsPlaying,
-    )
+    val hasIconFrame = user?.iconFrame?.let {
+        it.asset != null && it.mode != DecorationRenderMode.Unavailable
+    } == true
     val frameSize = ProfileAvatarSize * ProfileIconFrameScale
     val frameOverhang = (frameSize - ProfileAvatarSize) / 2
     AppGroup(background = cardColor) {
@@ -218,8 +210,9 @@ private fun ProfileCard(
                             bannerModifier.background(AppTheme.colors.tintSoft),
                         )
                     }
-                    DecorationVisualImage(
-                        state = profileEffectState,
+                    DrawerDecorationOverlay(
+                        decoration = user?.profileEffect,
+                        enabled = decorationsActive,
                         contentScale = ContentScale.FillWidth,
                         alignment = Alignment.TopCenter,
                         modifier = Modifier.fillMaxSize(),
@@ -235,7 +228,7 @@ private fun ProfileCard(
                     contentAlignment = Alignment.Center,
                 ) {
                     // 未佩戴头像框时保留卡片色切口描边；佩戴头像框时取消切口避免外圈穿帮。
-                    if (!iconFrameState.hasVisual) {
+                    if (!hasIconFrame) {
                         Box(
                             Modifier
                                 .size(ProfileAvatarSize + ProfileAvatarRing * 2)
@@ -253,8 +246,9 @@ private fun ProfileCard(
                             .size(ProfileAvatarSize),
                         iconUrl = user?.avatarUrl,
                     )
-                    DecorationVisualImage(
-                        state = iconFrameState,
+                    DrawerDecorationOverlay(
+                        decoration = user?.iconFrame,
+                        enabled = decorationsActive,
                         contentScale = ContentScale.Fit,
                         modifier = Modifier.matchParentSize(),
                     )
@@ -400,6 +394,23 @@ private fun UserStatus.localizedLabel(): String = when (this) {
     UserStatus.AskMe -> strings.editProfileStatusAskMe
     UserStatus.Busy -> strings.editProfileStatusBusy
     UserStatus.Offline -> strings.friendDirectoryOffline
+}
+
+@Composable
+private fun DrawerDecorationOverlay(
+    decoration: ResolvedDecoration?,
+    enabled: Boolean,
+    contentScale: ContentScale,
+    alignment: Alignment = Alignment.Center,
+    modifier: Modifier = Modifier,
+) {
+    val visual = rememberDecorationVisual(decoration = decoration, enabled = enabled)
+    DecorationVisualImage(
+        visual = visual,
+        contentScale = contentScale,
+        alignment = alignment,
+        modifier = modifier,
+    )
 }
 
 internal fun drawerStatusSharedUserId(userId: String): String = "${userId}Drawer"

@@ -121,15 +121,6 @@ class HomeScreenModel(
                 .drop(1)
                 .collect { clearOverlays() }
         }
-        decorationResolver?.let { resolver ->
-            viewModelScope.launch {
-                resolver.cacheInvalidationEpoch
-                    .drop(1)
-                    .collect {
-                        syncDrawerDecorations(_currentUser.value, force = true)
-                    }
-            }
-        }
     }
 
     private fun refreshCurrentUser() =
@@ -142,16 +133,13 @@ class HomeScreenModel(
                 }
         }
 
-    private fun syncDrawerDecorations(
-        user: CurrentUserData?,
-        force: Boolean = false,
-    ) {
+    private fun syncDrawerDecorations(user: CurrentUserData?) {
         val resolver = decorationResolver ?: return
         val iconFrameId = user?.iconFrame?.trim().orEmpty()
         val profileEffectId = user?.profileEffect?.trim().orEmpty()
         val key = iconFrameId to profileEffectId
         val previousJob = synchronized(decorationSyncLock) {
-            if (!force && syncedDecorationIds == key) return
+            if (syncedDecorationIds == key) return
             syncedDecorationIds = key
             decorationSyncJob.also { decorationSyncJob = null }
         }
@@ -163,53 +151,31 @@ class HomeScreenModel(
             return
         }
 
-        val memoryCached = resolver.peekMemoryCached(templateIds)
-        _drawerDecorations.value = PersonalDrawerDecorations(
-            iconFrame = memoryCached[iconFrameId],
-            profileEffect = memoryCached[profileEffectId],
-        )
-
-        val missingMemoryIds = templateIds.filterNot(memoryCached::containsKey)
-        val refreshIds = resolver.needsSessionRefresh(templateIds)
-        if (missingMemoryIds.isEmpty() && refreshIds.isEmpty()) {
-            return
-        }
-
         val job = viewModelScope.launch(Dispatchers.IO) {
-            val merged = memoryCached.toMutableMap()
-            if (missingMemoryIds.isNotEmpty()) {
-                val diskCached = try {
-                    resolver.restoreCached(missingMemoryIds)
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
-                    emptyMap()
-                }
-                if (diskCached.isNotEmpty()) {
-                    merged.putAll(diskCached)
-                    val stillCurrent = synchronized(decorationSyncLock) { syncedDecorationIds == key }
-                    if (stillCurrent) {
-                        _drawerDecorations.value = PersonalDrawerDecorations(
-                            iconFrame = merged[iconFrameId],
-                            profileEffect = merged[profileEffectId],
-                        )
-                    }
-                }
+            val cached = try {
+                resolver.restoreCached(templateIds)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                emptyMap()
             }
-            if (refreshIds.isEmpty()) return@launch
+            if (cached.isNotEmpty() && synchronized(decorationSyncLock) { syncedDecorationIds == key }) {
+                _drawerDecorations.value = PersonalDrawerDecorations(
+                    iconFrame = cached[iconFrameId],
+                    profileEffect = cached[profileEffectId],
+                )
+            }
             val resolved = try {
-                resolver.refresh(refreshIds)
+                resolver.refresh(templateIds)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
                 return@launch
             }
-            merged.putAll(resolved)
-            val stillCurrent = synchronized(decorationSyncLock) { syncedDecorationIds == key }
-            if (stillCurrent) {
+            if (synchronized(decorationSyncLock) { syncedDecorationIds == key }) {
                 _drawerDecorations.value = PersonalDrawerDecorations(
-                    iconFrame = merged[iconFrameId],
-                    profileEffect = merged[profileEffectId],
+                    iconFrame = resolved[iconFrameId],
+                    profileEffect = resolved[profileEffectId],
                 )
             }
         }
