@@ -1,15 +1,22 @@
 package io.github.vrcmteam.vrcm.presentation.screens.user
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
@@ -42,7 +49,17 @@ private fun extractLanguages(tags: List<String>): List<String> =
 private fun UserStatus?.safeStatus(): UserStatus =
     if (this == null || this == UserStatus.Offline) UserStatus.Active else this
 
-private enum class EditField { Status, Language, Pronouns, Bio, SocialLinks, Badges }
+private enum class EditField {
+    Status,
+    Language,
+    Pronouns,
+    Bio,
+    SocialLinks,
+    Badges,
+    IconFrame,
+    ProfileEffect,
+    NameplateEffect,
+}
 
 private val STATUS_OPTIONS = listOf(
     UserStatus.JoinMe, UserStatus.Active, UserStatus.AskMe, UserStatus.Busy,
@@ -65,6 +82,7 @@ fun EditProfileSheet(
     boopPrivacyState: BoopPrivacyUiState,
     avatarCopyingPrivacyState: AvatarCopyingPrivacyState,
     editableBadges: Result<List<UserBadge>>?,
+    editableCosmetics: Result<EditableProfileCosmetics>?,
     onDismiss: () -> Unit,
     onStatusSave: (status: UserStatus, statusDescription: String) -> Unit,
     onLanguageSave: (languages: List<String>) -> Unit,
@@ -73,6 +91,10 @@ fun EditProfileSheet(
     onBioLinksSave: (bioLinks: List<String>) -> Unit,
     onBadgesLoad: () -> Unit,
     onBadgesSave: (selectedIds: Set<String>) -> Unit,
+    onCosmeticsLoad: (forceReload: Boolean) -> Unit,
+    onIconFrameSave: (templateId: String) -> Unit,
+    onProfileEffectSave: (templateId: String) -> Unit,
+    onNameplateEffectSave: (templateId: String) -> Unit,
     onBoopPrivacyChange: (isEnabled: Boolean) -> Unit,
     onAvatarCopyingChange: (isAllowed: Boolean) -> Unit,
     onAvatarCopyingRetry: () -> Unit,
@@ -88,6 +110,9 @@ fun EditProfileSheet(
         mutableStateOf(currentUser.bioLinks.take(MAX_PROFILE_BIO_LINKS))
     }
     var languages by remember { mutableStateOf(extractLanguages(currentUser.tags)) }
+    var iconFrame by remember { mutableStateOf(currentUser.iconFrame.orEmpty()) }
+    var profileEffect by remember { mutableStateOf(currentUser.profileEffect.orEmpty()) }
+    var nameplateEffect by remember { mutableStateOf(currentUser.nameplateEffect.orEmpty()) }
     var editStatus by remember { mutableStateOf(status) }
     var editStatusDesc by remember { mutableStateOf(statusDescription) }
     var editPronouns by remember { mutableStateOf(pronouns) }
@@ -95,6 +120,7 @@ fun EditProfileSheet(
     var editBioLinks by remember { mutableStateOf(bioLinks) }
     var editLanguages by remember { mutableStateOf(languages) }
     var editBadgeSelection by remember { mutableStateOf<Set<String>?>(null) }
+    var editCosmeticSelection by remember { mutableStateOf<String?>(null) }
     var handledProfileRequestId by remember {
         mutableLongStateOf(profileUpdateState.completedRequestId)
     }
@@ -106,6 +132,18 @@ fun EditProfileSheet(
         },
     )
 
+    LaunchedEffect(Unit) {
+        onCosmeticsLoad(false)
+    }
+
+    LaunchedEffect(currentUser.iconFrame, currentUser.profileEffect, currentUser.nameplateEffect) {
+        if (editingField == null) {
+            iconFrame = currentUser.iconFrame.orEmpty()
+            profileEffect = currentUser.profileEffect.orEmpty()
+            nameplateEffect = currentUser.nameplateEffect.orEmpty()
+        }
+    }
+
     LaunchedEffect(profileUpdateState.completedRequestId) {
         if (profileUpdateState.completedRequestId == handledProfileRequestId) return@LaunchedEffect
         handledProfileRequestId = profileUpdateState.completedRequestId
@@ -116,6 +154,9 @@ fun EditProfileSheet(
             bio = saved.bio
             bioLinks = saved.bioLinks.take(MAX_PROFILE_BIO_LINKS)
             languages = extractLanguages(saved.tags)
+            iconFrame = saved.iconFrame.orEmpty()
+            profileEffect = saved.profileEffect.orEmpty()
+            nameplateEffect = saved.nameplateEffect.orEmpty()
             editingField = null
         }
     }
@@ -138,6 +179,7 @@ fun EditProfileSheet(
                 ),
         ) {
             if (editingField == null) {
+                val loadedCosmetics = editableCosmetics?.getOrNull()
                 AppText(
                     text = strings.editProfileTitle,
                     style = AppTheme.type.title2,
@@ -171,6 +213,30 @@ fun EditProfileSheet(
                     editBadgeSelection = null
                     editingField = EditField.Badges
                     onBadgesLoad()
+                }
+                ProfileFieldRow(
+                    strings.editProfileIconFrame,
+                    cosmeticSummaryLabel(loadedCosmetics, ProfileCosmeticCategory.IconFrame, iconFrame),
+                ) {
+                    editCosmeticSelection = iconFrame
+                    editingField = EditField.IconFrame
+                    onCosmeticsLoad(false)
+                }
+                ProfileFieldRow(
+                    strings.editProfileProfileEffect,
+                    cosmeticSummaryLabel(loadedCosmetics, ProfileCosmeticCategory.ProfileEffect, profileEffect),
+                ) {
+                    editCosmeticSelection = profileEffect
+                    editingField = EditField.ProfileEffect
+                    onCosmeticsLoad(false)
+                }
+                ProfileFieldRow(
+                    strings.editProfileNameplateEffect,
+                    cosmeticSummaryLabel(loadedCosmetics, ProfileCosmeticCategory.NameplateEffect, nameplateEffect),
+                ) {
+                    editCosmeticSelection = nameplateEffect
+                    editingField = EditField.NameplateEffect
+                    onCosmeticsLoad(false)
                 }
                 BoopPrivacyRow(
                     state = boopPrivacyState,
@@ -224,10 +290,203 @@ fun EditProfileSheet(
                         onSave = onBadgesSave,
                         onBack = { editingField = null },
                     )
+                    EditField.IconFrame -> EditCosmeticField(
+                        title = strings.editProfileIconFrame,
+                        category = ProfileCosmeticCategory.IconFrame,
+                        result = editableCosmetics,
+                        initialTemplateId = iconFrame,
+                        draft = editCosmeticSelection,
+                        isSaving = profileUpdateState.isSaving,
+                        onSelectionChange = { editCosmeticSelection = it },
+                        onRetry = { onCosmeticsLoad(true) },
+                        onSave = onIconFrameSave,
+                        onBack = { editingField = null },
+                    )
+                    EditField.ProfileEffect -> EditCosmeticField(
+                        title = strings.editProfileProfileEffect,
+                        category = ProfileCosmeticCategory.ProfileEffect,
+                        result = editableCosmetics,
+                        initialTemplateId = profileEffect,
+                        draft = editCosmeticSelection,
+                        isSaving = profileUpdateState.isSaving,
+                        onSelectionChange = { editCosmeticSelection = it },
+                        onRetry = { onCosmeticsLoad(true) },
+                        onSave = onProfileEffectSave,
+                        onBack = { editingField = null },
+                    )
+                    EditField.NameplateEffect -> EditCosmeticField(
+                        title = strings.editProfileNameplateEffect,
+                        category = ProfileCosmeticCategory.NameplateEffect,
+                        result = editableCosmetics,
+                        initialTemplateId = nameplateEffect,
+                        draft = editCosmeticSelection,
+                        isSaving = profileUpdateState.isSaving,
+                        onSelectionChange = { editCosmeticSelection = it },
+                        onRetry = { onCosmeticsLoad(true) },
+                        onSave = onNameplateEffectSave,
+                        onBack = { editingField = null },
+                    )
                     null -> {}
                 }
             }
         }
+    }
+}
+
+private fun cosmeticSummaryLabel(
+    cosmetics: EditableProfileCosmetics?,
+    category: ProfileCosmeticCategory,
+    currentTemplateId: String,
+): String {
+    val trimmed = currentTemplateId.trim()
+    if (trimmed.isEmpty()) return "—"
+    return cosmetics?.labelFor(category, trimmed) ?: if (cosmetics == null) "…" else trimmed
+}
+
+@Composable
+private fun ColumnScope.EditCosmeticField(
+    title: String,
+    category: ProfileCosmeticCategory,
+    result: Result<EditableProfileCosmetics>?,
+    initialTemplateId: String,
+    draft: String?,
+    isSaving: Boolean,
+    onSelectionChange: (String) -> Unit,
+    onRetry: () -> Unit,
+    onSave: (String) -> Unit,
+    onBack: () -> Unit,
+) {
+    EditHeader(title, onBack, enabled = !isSaving)
+    val cosmetics = result?.getOrNull()
+    val normalizedInitial = initialTemplateId.trim()
+    val selectedId = (draft ?: normalizedInitial).trim()
+    when {
+        result == null -> Box(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            AppActivityIndicator()
+        }
+        cosmetics == null -> {
+            AppText(strings.editProfileCosmeticLoadFailed)
+            AppButton(onClick = onRetry, style = AppButtonStyle.Plain) { AppText(strings.retry) }
+        }
+        else -> {
+            val options = cosmetics.optionsFor(category)
+            if (options.isEmpty() && normalizedInitial.isEmpty()) {
+                AppText(strings.editProfileCosmeticEmpty)
+            } else {
+                val noneSelected = selectedId.isEmpty()
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(AppShapes.m)
+                        .clickable(enabled = !isSaving) { onSelectionChange("") }
+                        .padding(vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(AppSpacing.s),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    AppRadioButton(
+                        selected = noneSelected,
+                        onClick = { onSelectionChange("") },
+                        enabled = !isSaving,
+                    )
+                    AppText(
+                        text = strings.editProfileCosmeticNone,
+                        style = AppTheme.type.body,
+                        color = AppTheme.colors.label,
+                    )
+                }
+                AppDivider(color = AppTheme.colors.fill)
+                if (options.isNotEmpty()) {
+                    Spacer(Modifier.height(AppSpacing.s))
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(2),
+                        modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
+                        horizontalArrangement = Arrangement.spacedBy(AppSpacing.s),
+                        verticalArrangement = Arrangement.spacedBy(AppSpacing.s),
+                        contentPadding = PaddingValues(vertical = AppSpacing.xs),
+                    ) {
+                        items(options, key = ProfileCosmeticOption::templateId) { option ->
+                            val selected = selectedId == option.templateId
+                            CosmeticOptionCard(
+                                option = option,
+                                selected = selected,
+                                enabled = !isSaving,
+                                onClick = { onSelectionChange(option.templateId) },
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(16.dp))
+                ProfileSaveButton(
+                    isSaving = isSaving,
+                    onSave = { onSave(selectedId) },
+                    enabled = selectedId != normalizedInitial,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CosmeticOptionCard(
+    option: ProfileCosmeticOption,
+    selected: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    val borderColor = if (selected) AppTheme.colors.tint else AppTheme.colors.separator
+    val borderWidth = if (selected) 2.dp else 1.dp
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(AppShapes.m)
+            .background(AppTheme.colors.secondaryGroupedBackground)
+            .border(borderWidth, borderColor, AppShapes.m)
+            .clickable(enabled = enabled, onClick = onClick),
+    ) {
+        // 1:1 比例固定装扮预览缩略图，避免不同尺寸原图造成网格参差不齐；下方标题高度随系统字体自然扩展。
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(1f)
+                .background(AppTheme.colors.secondaryFill),
+        ) {
+            AImage(
+                modifier = Modifier.fillMaxSize(),
+                imageData = option.imageUrl,
+                contentScale = ContentScale.Crop,
+            )
+            if (selected) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(AppSpacing.s)
+                        .size(24.dp)
+                        .clip(CircleShape)
+                        .background(AppTheme.colors.tint),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    AppIcon(
+                        imageVector = AppIcons.Check,
+                        contentDescription = null,
+                        modifier = Modifier.size(14.dp),
+                        tint = AppTheme.colors.onTint,
+                    )
+                }
+            }
+        }
+        AppText(
+            text = option.name,
+            style = AppTheme.type.footnoteEmphasized,
+            color = AppTheme.colors.label,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = AppSpacing.s, vertical = AppSpacing.s),
+        )
     }
 }
 

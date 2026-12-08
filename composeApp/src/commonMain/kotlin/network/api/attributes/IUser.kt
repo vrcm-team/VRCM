@@ -38,6 +38,7 @@ interface IUser {
     val bannerColor: String? get() = null
     val iconFrame: String? get() = null
     val profileEffect: String? get() = null
+    val nameplateEffect: String? get() = null
 
     val speakLanguages:List<String>
         get() = tags.filter { it.startsWith("language_") }.map { it.removePrefix("language_") }

@@ -61,6 +61,33 @@ class InventoryApi(private val client: HttpClient) {
     }
 
     /**
+     * Fetches a page of the signed-in account's owned cosmetics for [cosmeticType]
+     * (`iconFrame`, `profileEffect`, `nameplateEffect`).
+     */
+    suspend fun getCosmeticInventory(
+        cosmeticType: String,
+        n: Int = MAX_PAGE_SIZE,
+        offset: Int = 0,
+        order: InventorySortOrder = InventorySortOrder.NewestUpdated,
+    ): InventoryData {
+        require(ID_PATTERN.matches(cosmeticType)) { "Invalid cosmetic inventory type" }
+        require(n in 1..MAX_PAGE_SIZE) { "Inventory page size must be between 1 and 100" }
+        require(offset >= 0) { "Inventory offset must not be negative" }
+
+        return client.get("inventory") {
+            parameter("n", n)
+            parameter("offset", offset)
+            parameter("order", order.value)
+            parameter("types", cosmeticType)
+            parameter("notFlags", "ugc")
+        }.checkSuccess()
+    }
+
+    /** Returns globally available inventory items (e.g. default/free cosmetics). */
+    suspend fun getGlobalInventory(): List<InventoryItemData> =
+        client.get("inventory/global").checkSuccess()
+
+    /**
      * Fetches the public VRChat cosmetics catalog for [cosmeticType]
      * (`iconFrame`, `profileEffect`, `nameplateEffect`), allowing resolution of
      * decorations equipped by other players that the current account does not own.

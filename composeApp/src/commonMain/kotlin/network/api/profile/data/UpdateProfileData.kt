@@ -8,4 +8,7 @@ data class UpdateProfileData(
     val bio: String? = null,
     val bioLinks: List<String>? = null,
     val languages: List<String>? = null,
+    val iconFrame: String? = null,
+    val profileEffect: String? = null,
+    val nameplateEffect: String? = null,
 )

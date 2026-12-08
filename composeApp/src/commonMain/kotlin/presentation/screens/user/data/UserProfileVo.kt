@@ -38,6 +38,7 @@ data class UserProfileVo(
     override val bannerColor: String? = null,
     override val iconFrame: String? = null,
     override val profileEffect: String? = null,
+    override val nameplateEffect: String? = null,
     val note: String = "",
     val showcasedBadges: List<UserBadge> = emptyList(),
 ) : IUser {
@@ -71,6 +72,7 @@ data class UserProfileVo(
         bannerColor = user.bannerColor,
         iconFrame = user.iconFrame,
         profileEffect = user.profileEffect,
+        nameplateEffect = user.nameplateEffect,
         showcasedBadges = user.showcasedBadges(),
     )
 
@@ -106,6 +108,7 @@ data class UserProfileVo(
         bannerColor = user.bannerColor,
         iconFrame = user.iconFrame,
         profileEffect = user.profileEffect,
+        nameplateEffect = user.nameplateEffect,
         note = user.note,
         showcasedBadges = user.showcasedBadges(),
     )

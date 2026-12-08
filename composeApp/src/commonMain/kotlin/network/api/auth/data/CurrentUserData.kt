@@ -89,6 +89,7 @@ data class CurrentUserData(
     override val bannerColor: String? = null,
     override val iconFrame: String? = null,
     override val profileEffect: String? = null,
+    override val nameplateEffect: String? = null,
     override val badges: List<UserBadge>? = null,
 ): IUser {
     override val iconUrl: String

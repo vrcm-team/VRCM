@@ -926,6 +926,7 @@ internal fun CurrentUserData.mergePublicProfile(profile: ProfileAppearanceData):
         bannerColor = profile.bannerColor ?: bannerColor,
         iconFrame = profile.iconFrame ?: iconFrame,
         profileEffect = profile.profileEffect ?: profileEffect,
+        nameplateEffect = profile.nameplateEffect ?: nameplateEffect,
     )
 }
 

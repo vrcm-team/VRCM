@@ -246,6 +246,62 @@ class ProfileAppearanceApiTest {
         }
     }
 
+    @Test
+    fun cosmeticUpdatesSendOnlyEditedFieldAndNormalizeClearedValues(): Unit = runBlocking {
+        val setClient = testClient { request ->
+            assertEquals(HttpMethod.Put, request.method)
+            assertEquals("/api/1/profile/usr_123", request.url.encodedPath)
+            assertEquals(
+                Json.parseToJsonElement("""{"iconFrame":"invt_frame_1"}"""),
+                Json.parseToJsonElement((request.body as OutgoingContent.ByteArrayContent).bytes().decodeToString()),
+            )
+            """{"id":"usr_123","iconFrame":"invt_frame_1"}"""
+        }
+        try {
+            val saved = ProfileAppearanceApi(setClient).update(
+                "usr_123",
+                UpdateProfileData(iconFrame = "invt_frame_1"),
+            )
+            assertEquals("invt_frame_1", saved.iconFrame)
+        } finally {
+            setClient.close()
+        }
+
+        // Clearing sends "" and normalizes a null/omitted server response to "" so mergePublicProfile clears stale state.
+        val clearClient = testClient { request ->
+            assertEquals(
+                Json.parseToJsonElement("""{"profileEffect":"","nameplateEffect":""}"""),
+                Json.parseToJsonElement((request.body as OutgoingContent.ByteArrayContent).bytes().decodeToString()),
+            )
+            """{"id":"usr_123","profileEffect":null}"""
+        }
+        try {
+            val cleared = ProfileAppearanceApi(clearClient).update(
+                "usr_123",
+                UpdateProfileData(profileEffect = "", nameplateEffect = ""),
+            )
+            assertEquals("", cleared.profileEffect)
+            assertEquals("", cleared.nameplateEffect)
+            assertNull(cleared.iconFrame)
+        } finally {
+            clearClient.close()
+        }
+
+        val ignoredClient = testClient {
+            """{"id":"usr_123","nameplateEffect":"invt_old"}"""
+        }
+        try {
+            assertFailsWith<IllegalStateException> {
+                ProfileAppearanceApi(ignoredClient).update(
+                    "usr_123",
+                    UpdateProfileData(nameplateEffect = "invt_new"),
+                )
+            }
+        } finally {
+            ignoredClient.close()
+        }
+    }
+
     private fun testClient(
         status: HttpStatusCode = HttpStatusCode.OK,
         responseBody: (io.ktor.client.request.HttpRequestData) -> String,

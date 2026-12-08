@@ -371,6 +371,55 @@ class InventoryApiTest {
         }
     }
 
+    @Test
+    fun getCosmeticInventoryAndGlobalInventoryUseExpectedEndpointsAndParams(): Unit = runBlocking {
+        val capturedRequests = mutableListOf<io.ktor.client.request.HttpRequestData>()
+        val client = testClient { request ->
+            capturedRequests += request
+            when (request.url.encodedPath) {
+                "/api/1/inventory" -> """{
+                    "data":[{
+                        "id":"inv_1",
+                        "templateId":"invt_frame_1",
+                        "name":"Neon Frame",
+                        "itemType":"iconFrame",
+                        "imageUrl":"https://example.com/frame.png"
+                    }],
+                    "totalCount":1
+                }"""
+                "/api/1/inventory/global" -> """[{
+                    "id":"inv_global_1",
+                    "templateId":"invt_nameplate_global",
+                    "name":"Default Glow",
+                    "itemType":"nameplateEffect",
+                    "imageUrl":"https://example.com/nameplate.png"
+                }]"""
+                else -> error("Unexpected path: ${request.url.encodedPath}")
+            }
+        }
+
+        try {
+            val api = InventoryApi(client)
+            val owned = api.getCosmeticInventory("iconFrame", n = 100, offset = 0)
+            val global = api.getGlobalInventory()
+
+            assertEquals("invt_frame_1", owned.data.single().templateId)
+            assertEquals("invt_nameplate_global", global.single().templateId)
+            val ownedReq = capturedRequests[0]
+            assertEquals("/api/1/inventory", ownedReq.url.encodedPath)
+            assertEquals("iconFrame", ownedReq.url.parameters["types"])
+            assertEquals("ugc", ownedReq.url.parameters["notFlags"])
+            assertEquals("newest", ownedReq.url.parameters["order"])
+            assertEquals("/api/1/inventory/global", capturedRequests[1].url.encodedPath)
+
+            assertFailsWith<IllegalArgumentException> {
+                api.getCosmeticInventory("../evil")
+            }
+        } finally {
+            client.close()
+        }
+    }
+
     private fun testClient(
         status: HttpStatusCode = HttpStatusCode.OK,
         responseBody: (io.ktor.client.request.HttpRequestData) -> String,

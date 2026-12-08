@@ -480,6 +480,7 @@ data class UserProfileScreen(
         val avatarCopyingDisabledMessage = strings.editProfileAvatarCopyingDisabled
         val profileUpdateState by userProfileScreenModel.profileUpdateState.collectAsState()
         val editableProfileBadges by userProfileScreenModel.editableProfileBadges.collectAsState()
+        val editableProfileCosmetics by userProfileScreenModel.editableProfileCosmetics.collectAsState()
         val boopPrivacyState by userProfileScreenModel.boopPrivacyState.collectAsState()
         val avatarCopyingPrivacyState by userProfileScreenModel
             .avatarCopyingPrivacyState
@@ -491,6 +492,7 @@ data class UserProfileScreen(
             boopPrivacyState = boopPrivacyState,
             avatarCopyingPrivacyState = avatarCopyingPrivacyState,
             editableBadges = editableProfileBadges,
+            editableCosmetics = editableProfileCosmetics,
             onDismiss = { openEditProfileDialog = false },
             onStatusSave = { status, statusDescription ->
                 userProfileScreenModel.updateUserProfile(status = status, statusDescription = statusDescription, successMessage = editSuccessMsg, failureMessage = profileSaveFailureMsg)
@@ -515,6 +517,28 @@ data class UserProfileScreen(
             onBadgesSave = { selectedIds ->
                 userProfileScreenModel.updateProfileBadges(
                     selectedIds = selectedIds,
+                    successMessage = editSuccessMsg,
+                    failureMessage = profileSaveFailureMsg,
+                )
+            },
+            onCosmeticsLoad = userProfileScreenModel::loadEditableProfileCosmetics,
+            onIconFrameSave = { templateId ->
+                userProfileScreenModel.updateUserProfile(
+                    iconFrame = templateId,
+                    successMessage = editSuccessMsg,
+                    failureMessage = profileSaveFailureMsg,
+                )
+            },
+            onProfileEffectSave = { templateId ->
+                userProfileScreenModel.updateUserProfile(
+                    profileEffect = templateId,
+                    successMessage = editSuccessMsg,
+                    failureMessage = profileSaveFailureMsg,
+                )
+            },
+            onNameplateEffectSave = { templateId ->
+                userProfileScreenModel.updateUserProfile(
+                    nameplateEffect = templateId,
                     successMessage = editSuccessMsg,
                     failureMessage = profileSaveFailureMsg,
                 )
@@ -748,18 +772,17 @@ private fun ColumnScope.SheetItems(
                         } else {
                             ProfileActionRow(localeStrings.selectFavoriteGroup, AppIcons.FavoriteBorder, { performAction(onManageFriendFavorite) })
                             ProfileActionRow(localeStrings.userNoteEditTitle, AppIcons.Edit, { performAction(openEditNoteDialog) }, divider = true)
+                            ProfileActionRow(
+                                text = localeStrings.profileViewMutualFriends,
+                                icon = AppIcons.Group,
+                                divider = true,
+                                onClick = {
+                                    performAction {
+                                        navigator.push(MutualFriendsScreen(currentUser.id, currentUser.displayName))
+                                    }
+                                },
+                            )
                         }
-                        ProfileActionRow(
-                            text = if (currentUser.isSelf) localeStrings.profileViewFriendNetwork else localeStrings.profileViewMutualFriends,
-                            icon = AppIcons.Group,
-                            divider = true,
-                            onClick = {
-                                performAction {
-                                    if (currentUser.isSelf) navigator.push(FriendNetworkScreen)
-                                    else navigator.push(MutualFriendsScreen(currentUser.id, currentUser.displayName))
-                                }
-                            },
-                        )
                         if (!currentUser.isSelf && !currentUser.isFriend) {
                             FriendRequestSheetItem(currentUser, userProfileScreenModel, friendActionEnabled && !closing, runFriendAction)
                         }

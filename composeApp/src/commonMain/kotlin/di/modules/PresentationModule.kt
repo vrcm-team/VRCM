@@ -158,6 +158,7 @@ val presentationModule: Module = module {
             boopService = get(),
             boopPrivacyService = get(),
             decorationResolver = get(),
+            inventoryApi = get(),
         )
     }
     viewModelOf(::MutualFriendsScreenModel)

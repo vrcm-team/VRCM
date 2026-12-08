@@ -52,6 +52,7 @@ data class UserData(
     override val bannerColor: String? = null,
     override val iconFrame: String? = null,
     override val profileEffect: String? = null,
+    override val nameplateEffect: String? = null,
     override val badges: List<UserBadge>? = null,
 ) : IUser, IAccessType {
     override val iconUrl: String
@@ -98,6 +99,7 @@ internal fun UserData.mergeCurrentUserProfile(currentUser: CurrentUserData?): Us
         bannerColor = currentUser.bannerColor ?: bannerColor,
         iconFrame = currentUser.iconFrame ?: iconFrame,
         profileEffect = currentUser.profileEffect ?: profileEffect,
+        nameplateEffect = currentUser.nameplateEffect ?: nameplateEffect,
     )
 }
 
@@ -127,5 +129,6 @@ internal fun UserData.mergePublicProfile(profile: ProfileAppearanceData?): UserD
         bannerColor = profile.bannerColor ?: bannerColor,
         iconFrame = profile.iconFrame ?: iconFrame,
         profileEffect = profile.profileEffect ?: profileEffect,
+        nameplateEffect = profile.nameplateEffect ?: nameplateEffect,
     )
 }

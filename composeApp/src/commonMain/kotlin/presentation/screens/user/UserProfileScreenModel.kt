@@ -21,6 +21,8 @@ import io.github.vrcmteam.vrcm.network.api.attributes.FavoriteType
 import io.github.vrcmteam.vrcm.network.api.friends.date.FriendData
 import io.github.vrcmteam.vrcm.network.api.groups.GroupsApi
 import io.github.vrcmteam.vrcm.network.api.instances.InstancesApi
+import io.github.vrcmteam.vrcm.network.api.inventory.InventoryApi
+import io.github.vrcmteam.vrcm.network.api.inventory.data.InventoryItemData
 import io.github.vrcmteam.vrcm.network.api.invite.InviteApi
 import io.github.vrcmteam.vrcm.network.api.invite.data.InviteMessageData
 import io.github.vrcmteam.vrcm.network.api.notification.NotificationApi
@@ -81,6 +83,7 @@ import kotlinx.coroutines.IO
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -95,6 +98,71 @@ import kotlinx.coroutines.withContext
 import org.koin.core.logger.Logger
 
 internal const val MAX_PROFILE_BIO_LINKS = 3
+private const val COSMETIC_INVENTORY_PAGE_SIZE = 100
+private const val MAX_COSMETIC_INVENTORY_PAGES = 20
+
+/** Editable VRChat profile cosmetic categories backed by `/profile/{userId}` and `/inventory`. */
+enum class ProfileCosmeticCategory(val apiType: String) {
+    IconFrame("iconFrame"),
+    ProfileEffect("profileEffect"),
+    NameplateEffect("nameplateEffect"),
+}
+
+/** A single selectable profile cosmetic option keyed by its inventory template ID. */
+data class ProfileCosmeticOption(
+    val templateId: String,
+    val name: String,
+    val imageUrl: String?,
+)
+
+/** Available profile cosmetics grouped by category for the edit-profile sheet. */
+data class EditableProfileCosmetics(
+    val iconFrames: List<ProfileCosmeticOption> = emptyList(),
+    val profileEffects: List<ProfileCosmeticOption> = emptyList(),
+    val nameplateEffects: List<ProfileCosmeticOption> = emptyList(),
+) {
+    fun optionsFor(category: ProfileCosmeticCategory): List<ProfileCosmeticOption> = when (category) {
+        ProfileCosmeticCategory.IconFrame -> iconFrames
+        ProfileCosmeticCategory.ProfileEffect -> profileEffects
+        ProfileCosmeticCategory.NameplateEffect -> nameplateEffects
+    }
+
+    fun labelFor(category: ProfileCosmeticCategory, templateId: String?): String? {
+        val normalized = templateId?.trim().orEmpty()
+        if (normalized.isEmpty()) return null
+        return optionsFor(category).firstOrNull { it.templateId == normalized }?.name
+    }
+}
+
+/** Normalizes and deduplicates owned + global inventory items for [category] by `templateId`. */
+internal fun toProfileCosmeticOptions(
+    ownedItems: List<InventoryItemData>,
+    globalItems: List<InventoryItemData>,
+    category: ProfileCosmeticCategory,
+): List<ProfileCosmeticOption> {
+    val byTemplateId = linkedMapOf<String, ProfileCosmeticOption>()
+    val matchingGlobal = globalItems.filter { it.itemType == category.apiType }
+    (ownedItems + matchingGlobal).forEach { item ->
+        val templateId = item.templateId?.trim().orEmpty()
+        if (templateId.isEmpty()) return@forEach
+        val name = item.name?.trim()?.takeIf(String::isNotEmpty) ?: templateId
+        val imageUrl = item.displayImageUrl
+        val existing = byTemplateId[templateId]
+        if (existing == null) {
+            byTemplateId[templateId] = ProfileCosmeticOption(
+                templateId = templateId,
+                name = name,
+                imageUrl = imageUrl,
+            )
+        } else if (existing.imageUrl.isNullOrBlank() && !imageUrl.isNullOrBlank()) {
+            byTemplateId[templateId] = existing.copy(
+                name = if (existing.name == templateId) name else existing.name,
+                imageUrl = imageUrl,
+            )
+        }
+    }
+    return byTemplateId.values.toList()
+}
 
 /** Removes old selections before adding their replacements. */
 internal fun planBadgeShowcaseChanges(
@@ -658,6 +726,7 @@ class UserProfileScreenModel internal constructor(
     private val boopService: BoopService,
     private val boopPrivacyService: BoopPrivacyService,
     private val decorationResolver: DecorationResolver? = null,
+    private val inventoryApi: InventoryApi? = null,
 ) : ViewModel() {
 
     private val imageInviteCoordinator = ImageInviteCoordinator(
@@ -766,6 +835,9 @@ class UserProfileScreenModel internal constructor(
     private val _editableProfileBadges = MutableStateFlow<Result<List<UserBadge>>?>(null)
     internal val editableProfileBadges = _editableProfileBadges.asStateFlow()
     private var badgeLoadJob: Job? = null
+    private val _editableProfileCosmetics = MutableStateFlow<Result<EditableProfileCosmetics>?>(null)
+    internal val editableProfileCosmetics = _editableProfileCosmetics.asStateFlow()
+    private var cosmeticLoadJob: Job? = null
     internal val boopPrivacyState: StateFlow<BoopPrivacyUiState> = combine(
         authService.currentUserState,
         SharedFlowCentre.currentSession,
@@ -1505,6 +1577,84 @@ class UserProfileScreenModel internal constructor(
         }
     }
 
+    internal fun loadEditableProfileCosmetics(forceReload: Boolean = false) {
+        if (!forceReload && _editableProfileCosmetics.value?.isSuccess == true) return
+        if (cosmeticLoadJob?.isActive == true || profileUpdateState.value.isSaving) return
+        val sessionToken = currentProfileSessionToken()?.takeIf { it.userId == profileTargetUserId }
+        val api = inventoryApi
+        _editableProfileCosmetics.value = null
+        cosmeticLoadJob = viewModelScope.launch(Dispatchers.IO) {
+            val response = if (sessionToken != null && api != null) {
+                authService.runSessionBoundCatching(sessionToken) {
+                    coroutineScope {
+                        val iconFramesDeferred = async {
+                            fetchOwnedCosmeticItems(api, ProfileCosmeticCategory.IconFrame)
+                        }
+                        val profileEffectsDeferred = async {
+                            fetchOwnedCosmeticItems(api, ProfileCosmeticCategory.ProfileEffect)
+                        }
+                        val nameplateEffectsDeferred = async {
+                            fetchOwnedCosmeticItems(api, ProfileCosmeticCategory.NameplateEffect)
+                        }
+                        val globalItemsDeferred = async {
+                            try {
+                                api.getGlobalInventory()
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (_: Exception) {
+                                emptyList()
+                            }
+                        }
+                        val globalItems = globalItemsDeferred.await()
+                        EditableProfileCosmetics(
+                            iconFrames = toProfileCosmeticOptions(
+                                ownedItems = iconFramesDeferred.await(),
+                                globalItems = globalItems,
+                                category = ProfileCosmeticCategory.IconFrame,
+                            ),
+                            profileEffects = toProfileCosmeticOptions(
+                                ownedItems = profileEffectsDeferred.await(),
+                                globalItems = globalItems,
+                                category = ProfileCosmeticCategory.ProfileEffect,
+                            ),
+                            nameplateEffects = toProfileCosmeticOptions(
+                                ownedItems = nameplateEffectsDeferred.await(),
+                                globalItems = globalItems,
+                                category = ProfileCosmeticCategory.NameplateEffect,
+                            ),
+                        )
+                    }
+                }
+            } else {
+                null
+            }
+            _editableProfileCosmetics.value = response
+                ?.takeIf { SharedFlowCentre.isCurrentSession(it.sessionToken) }
+                ?.result
+                ?: Result.failure(IllegalStateException("Cosmetics inventory session is unavailable"))
+        }
+    }
+
+    private suspend fun fetchOwnedCosmeticItems(
+        api: InventoryApi,
+        category: ProfileCosmeticCategory,
+    ): List<InventoryItemData> = buildList {
+        var offset = 0
+        repeat(MAX_COSMETIC_INVENTORY_PAGES) {
+            val page = api.getCosmeticInventory(
+                cosmeticType = category.apiType,
+                n = COSMETIC_INVENTORY_PAGE_SIZE,
+                offset = offset,
+            )
+            addAll(page.data)
+            if (page.data.isEmpty()) return@buildList
+            offset += page.data.size
+            val totalCount = page.totalCount
+            if (totalCount != null && offset >= totalCount) return@buildList
+            if (totalCount == null && page.data.size < COSMETIC_INVENTORY_PAGE_SIZE) return@buildList
+        }
+    }
+
     fun updateUserProfile(
         bio: String? = null,
         bioLinks: List<String>? = null,
@@ -1512,31 +1662,38 @@ class UserProfileScreenModel internal constructor(
         statusDescription: String? = null,
         pronouns: String? = null,
         languages: List<String>? = null,
+        iconFrame: String? = null,
+        profileEffect: String? = null,
+        nameplateEffect: String? = null,
         successMessage: String,
         failureMessage: String,
     ) {
         val sessionToken = currentProfileSessionToken()
             ?.takeIf { it.userId == userState.id } ?: return
-        if (bio == null && bioLinks == null && languages == null &&
-            status == null && statusDescription == null && pronouns == null
-        ) return
+        val hasProfileUpdate = bio != null || bioLinks != null || languages != null ||
+            iconFrame != null || profileEffect != null || nameplateEffect != null
+        val hasUserUpdate = status != null || statusDescription != null || pronouns != null
+        if (!hasProfileUpdate && !hasUserUpdate) return
         if (!profileUpdateStateMachine.tryStart()) return
 
         viewModelScope.launch(Dispatchers.IO) {
             var completed = false
             try {
                 val response = authService.runSessionBoundCatching(sessionToken) {
-                    val profile = if (bio != null || bioLinks != null || languages != null) {
+                    val profile = if (hasProfileUpdate) {
                         profileAppearanceApi.update(
                             userId = sessionToken.userId,
                             data = UpdateProfileData(
                                 bio = bio,
                                 bioLinks = bioLinks?.take(MAX_PROFILE_BIO_LINKS),
                                 languages = languages,
+                                iconFrame = iconFrame,
+                                profileEffect = profileEffect,
+                                nameplateEffect = nameplateEffect,
                             ),
                         )
                     } else null
-                    val user = if (status != null || statusDescription != null || pronouns != null) {
+                    val user = if (hasUserUpdate) {
                         usersApi.updateUserInfo(
                             userId = sessionToken.userId,
                             updateUserInfoData = UpdateUserInfoData(
@@ -1572,6 +1729,9 @@ class UserProfileScreenModel internal constructor(
                     ?: return@launch
                 val savedProfile = UserProfileVo(currentUser).withSelfIdentity()
                 _userState.value = savedProfile
+                if (iconFrame != null || profileEffect != null) {
+                    syncProfileDecorations(savedProfile)
+                }
                 completed = true
                 profileUpdateStateMachine.complete(savedProfile)
                 SharedFlowCentre.toastText.emit(ToastText.Success(successMessage))

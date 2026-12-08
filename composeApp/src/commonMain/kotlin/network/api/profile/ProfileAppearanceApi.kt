@@ -53,7 +53,26 @@ class ProfileAppearanceApi(private val client: HttpClient) {
                 "Profile update did not apply the requested languages"
             }
         }
-        return profile
+        if (data.iconFrame != null) {
+            check(profile.iconFrame.orEmpty() == data.iconFrame) {
+                "Profile update did not apply the requested icon frame"
+            }
+        }
+        if (data.profileEffect != null) {
+            check(profile.profileEffect.orEmpty() == data.profileEffect) {
+                "Profile update did not apply the requested profile effect"
+            }
+        }
+        if (data.nameplateEffect != null) {
+            check(profile.nameplateEffect.orEmpty() == data.nameplateEffect) {
+                "Profile update did not apply the requested nameplate effect"
+            }
+        }
+        return profile.copy(
+            iconFrame = if (data.iconFrame != null) profile.iconFrame.orEmpty() else profile.iconFrame,
+            profileEffect = if (data.profileEffect != null) profile.profileEffect.orEmpty() else profile.profileEffect,
+            nameplateEffect = if (data.nameplateEffect != null) profile.nameplateEffect.orEmpty() else profile.nameplateEffect,
+        )
     }
 
     private companion object {
