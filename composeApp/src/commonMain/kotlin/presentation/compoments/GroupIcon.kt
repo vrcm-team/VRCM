@@ -20,7 +20,8 @@ fun GroupIcon(
     modifier: Modifier = Modifier,
     size: Dp = 48.dp,
 ) {
-    if (iconUrl.isNullOrBlank()) {
+    val resolvedIconUrl = rememberVrcAvatarImageUrl(iconUrl)
+    if (resolvedIconUrl.isBlank()) {
         AppSurface(
             modifier = modifier.size(size),
             shape = CircleShape,
@@ -40,7 +41,9 @@ fun GroupIcon(
         modifier = modifier
             .size(size)
             .clip(CircleShape),
-        imageData = iconUrl,
-        contentDescription = "GroupIcon"
+        imageData = resolvedIconUrl,
+        contentDescription = "GroupIcon",
+        cachedPlaceholderKey = resolvedIconUrl,
+        memoryCacheKey = resolvedIconUrl,
     )
 }
