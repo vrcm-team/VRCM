@@ -772,17 +772,18 @@ private fun ColumnScope.SheetItems(
                         } else {
                             ProfileActionRow(localeStrings.selectFavoriteGroup, AppIcons.FavoriteBorder, { performAction(onManageFriendFavorite) })
                             ProfileActionRow(localeStrings.userNoteEditTitle, AppIcons.Edit, { performAction(openEditNoteDialog) }, divider = true)
-                            ProfileActionRow(
-                                text = localeStrings.profileViewMutualFriends,
-                                icon = AppIcons.Group,
-                                divider = true,
-                                onClick = {
-                                    performAction {
-                                        navigator.push(MutualFriendsScreen(currentUser.id, currentUser.displayName))
-                                    }
-                                },
-                            )
                         }
+                        ProfileActionRow(
+                            text = if (currentUser.isSelf) localeStrings.profileViewFriendNetwork else localeStrings.profileViewMutualFriends,
+                            icon = AppIcons.Group,
+                            divider = true,
+                            onClick = {
+                                performAction {
+                                    if (currentUser.isSelf) navigator.push(FriendNetworkScreen)
+                                    else navigator.push(MutualFriendsScreen(currentUser.id, currentUser.displayName))
+                                }
+                            },
+                        )
                         if (!currentUser.isSelf && !currentUser.isFriend) {
                             FriendRequestSheetItem(currentUser, userProfileScreenModel, friendActionEnabled && !closing, runFriendAction)
                         }
