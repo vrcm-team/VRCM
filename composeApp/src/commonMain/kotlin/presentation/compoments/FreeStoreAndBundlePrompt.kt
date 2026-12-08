@@ -3,13 +3,16 @@ package io.github.vrcmteam.vrcm.presentation.compoments
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.runtime.Composable
@@ -27,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -247,11 +251,8 @@ private fun FreeStoreItemDialog(
         icon = { AppIcon(AppIcons.Redeem, contentDescription = null) },
         title = { AppText(locale.freeStoreDialogTitle) },
         text = {
-            LazyColumn(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                item(key = "description") {
+            PromptDialogBody(
+                description = {
                     AppText(
                         text = locale.freeStoreDialogDescription,
                         modifier = Modifier.fillMaxWidth(),
@@ -259,9 +260,9 @@ private fun FreeStoreItemDialog(
                         color = AppTheme.colors.secondaryLabel,
                         textAlign = TextAlign.Center,
                     )
-                }
-                if (dialog.listings.size > 1) {
-                    item(key = "selection_summary") {
+                },
+                selectionSummary = if (dialog.listings.size > 1) {
+                    {
                         SelectionSummaryRow(
                             selectedCount = selectedIds.size,
                             totalCount = dialog.listings.size,
@@ -277,7 +278,35 @@ private fun FreeStoreItemDialog(
                             },
                         )
                     }
-                }
+                } else {
+                    null
+                },
+                error = if (dialog.error != null) {
+                    {
+                        AppText(
+                            text = locale.freeStoreClaimFailed,
+                            modifier = Modifier.fillMaxWidth(),
+                            style = AppTheme.type.caption1,
+                            color = AppTheme.colors.destructive,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                } else {
+                    null
+                },
+                dontShowAgain = if (!dialog.isManual) {
+                    {
+                        DontShowAgainRow(
+                            checked = dontShowAgain,
+                            enabled = !dialog.isSubmitting,
+                            label = locale.freeStoreDialogDontShowAgain,
+                            onCheckedChange = { dontShowAgain = it },
+                        )
+                    }
+                } else {
+                    null
+                },
+            ) {
                 items(
                     items = dialog.listings,
                     key = { "listing_${it.id}" },
@@ -296,27 +325,6 @@ private fun FreeStoreItemDialog(
                             }
                         },
                     )
-                }
-                if (dialog.error != null) {
-                    item(key = "error") {
-                        AppText(
-                            text = locale.freeStoreClaimFailed,
-                            modifier = Modifier.fillMaxWidth(),
-                            style = AppTheme.type.caption1,
-                            color = AppTheme.colors.destructive,
-                            textAlign = TextAlign.Center,
-                        )
-                    }
-                }
-                if (!dialog.isManual) {
-                    item(key = "dont_show_again") {
-                        DontShowAgainRow(
-                            checked = dontShowAgain,
-                            enabled = !dialog.isSubmitting,
-                            label = locale.freeStoreDialogDontShowAgain,
-                            onCheckedChange = { dontShowAgain = it },
-                        )
-                    }
                 }
             }
         },
@@ -372,11 +380,8 @@ private fun InventoryBundleDialog(
         icon = { AppIcon(AppIcons.Inventory, contentDescription = null) },
         title = { AppText(locale.inventoryBundleDialogTitle) },
         text = {
-            LazyColumn(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                item(key = "description") {
+            PromptDialogBody(
+                description = {
                     AppText(
                         text = locale.inventoryBundleDialogDescription,
                         modifier = Modifier.fillMaxWidth(),
@@ -384,9 +389,9 @@ private fun InventoryBundleDialog(
                         color = AppTheme.colors.secondaryLabel,
                         textAlign = TextAlign.Center,
                     )
-                }
-                if (dialog.bundles.size > 1) {
-                    item(key = "selection_summary") {
+                },
+                selectionSummary = if (dialog.bundles.size > 1) {
+                    {
                         SelectionSummaryRow(
                             selectedCount = selectedIds.size,
                             totalCount = dialog.bundles.size,
@@ -402,7 +407,35 @@ private fun InventoryBundleDialog(
                             },
                         )
                     }
-                }
+                } else {
+                    null
+                },
+                error = if (dialog.error != null) {
+                    {
+                        AppText(
+                            text = locale.inventoryBundleConsumeFailed,
+                            modifier = Modifier.fillMaxWidth(),
+                            style = AppTheme.type.caption1,
+                            color = AppTheme.colors.destructive,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                } else {
+                    null
+                },
+                dontShowAgain = if (!dialog.isManual) {
+                    {
+                        DontShowAgainRow(
+                            checked = dontShowAgain,
+                            enabled = !dialog.isSubmitting,
+                            label = locale.freeStoreDialogDontShowAgain,
+                            onCheckedChange = { dontShowAgain = it },
+                        )
+                    }
+                } else {
+                    null
+                },
+            ) {
                 items(
                     items = dialog.bundles,
                     key = { "bundle_${it.id}" },
@@ -421,27 +454,6 @@ private fun InventoryBundleDialog(
                             }
                         },
                     )
-                }
-                if (dialog.error != null) {
-                    item(key = "error") {
-                        AppText(
-                            text = locale.inventoryBundleConsumeFailed,
-                            modifier = Modifier.fillMaxWidth(),
-                            style = AppTheme.type.caption1,
-                            color = AppTheme.colors.destructive,
-                            textAlign = TextAlign.Center,
-                        )
-                    }
-                }
-                if (!dialog.isManual) {
-                    item(key = "dont_show_again") {
-                        DontShowAgainRow(
-                            checked = dontShowAgain,
-                            enabled = !dialog.isSubmitting,
-                            label = locale.freeStoreDialogDontShowAgain,
-                            onCheckedChange = { dontShowAgain = it },
-                        )
-                    }
                 }
             }
         },
@@ -476,6 +488,68 @@ private fun InventoryBundleDialog(
             }
         },
     )
+}
+
+/**
+ * Keeps the description, selection bar, error notice, and "don't show again" toggle pinned while
+ * scrolling only the item list. Falls back to a single unified scroll container only when available
+ * dialog height is too tight (e.g. compact landscape + large system font) so cards and footer remain
+ * reachable.
+ */
+@Composable
+private fun PromptDialogBody(
+    description: @Composable () -> Unit,
+    selectionSummary: (@Composable () -> Unit)?,
+    error: (@Composable () -> Unit)?,
+    dontShowAgain: (@Composable () -> Unit)?,
+    listContent: LazyListScope.() -> Unit,
+) {
+    val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+    val minPinnedHeight = (
+        152.dp +
+            (if (selectionSummary != null) 44.dp else 0.dp) +
+            (if (error != null) 40.dp else 0.dp) +
+            (if (dontShowAgain != null) 52.dp else 0.dp)
+        ) * fontScale
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        val usePinnedChrome = maxHeight >= minPinnedHeight
+        if (usePinnedChrome) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                description()
+                selectionSummary?.invoke()
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .heightIn(max = 320.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    content = listContent,
+                )
+                error?.invoke()
+                dontShowAgain?.invoke()
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                item(key = "description") { description() }
+                selectionSummary?.let { summary ->
+                    item(key = "selection_summary") { summary() }
+                }
+                listContent()
+                error?.let { err ->
+                    item(key = "error") { err() }
+                }
+                dontShowAgain?.let { toggle ->
+                    item(key = "dont_show_again") { toggle() }
+                }
+            }
+        }
+    }
 }
 
 @Composable
