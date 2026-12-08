@@ -8,16 +8,25 @@ import io.github.vrcmteam.vrcm.network.api.economy.EconomyApi
 import io.github.vrcmteam.vrcm.network.api.inventory.InventoryApi
 import io.github.vrcmteam.vrcm.network.api.inventory.InventoryItemType
 import io.github.vrcmteam.vrcm.network.api.inventory.InventorySortOrder
+import io.github.vrcmteam.vrcm.network.api.inventory.data.InventoryConsumeResultData
 import io.github.vrcmteam.vrcm.network.api.inventory.data.InventoryData
 import io.github.vrcmteam.vrcm.network.api.inventory.data.InventoryItemData
 import io.github.vrcmteam.vrcm.service.AuthService
+import io.github.vrcmteam.vrcm.service.StoreAndBundleClaimService
+import io.github.vrcmteam.vrcm.service.StoreAndBundleEvent
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
@@ -68,6 +77,16 @@ internal data class AuthenticatedCreditsBalance(
     val sessionToken: AccountSessionToken,
 )
 
+internal data class AuthenticatedBundleConsume(
+    val result: Result<InventoryConsumeResultData>,
+    val sessionToken: AccountSessionToken,
+)
+
+sealed interface InventoryBundleActionEvent {
+    data object Consumed : InventoryBundleActionEvent
+    data object Failed : InventoryBundleActionEvent
+}
+
 internal interface InventorySource {
     val sessionTokens: Flow<AccountSessionToken?>
 
@@ -81,6 +100,11 @@ internal interface InventorySource {
     suspend fun loadCreditsBalance(
         sessionToken: AccountSessionToken,
     ): AuthenticatedCreditsBalance?
+
+    suspend fun consumeBundle(
+        sessionToken: AccountSessionToken,
+        inventoryItemId: String,
+    ): AuthenticatedBundleConsume? = null
 }
 
 internal class NetworkInventorySource(
@@ -120,6 +144,19 @@ internal class NetworkInventorySource(
         } ?: return null
         return AuthenticatedCreditsBalance(
             result = response.result.map { it.balance },
+            sessionToken = response.sessionToken,
+        )
+    }
+
+    override suspend fun consumeBundle(
+        sessionToken: AccountSessionToken,
+        inventoryItemId: String,
+    ): AuthenticatedBundleConsume? {
+        val response = authService.runSessionBoundCatching(sessionToken) {
+            inventoryApi.consumeBundle(inventoryItemId)
+        } ?: return null
+        return AuthenticatedBundleConsume(
+            result = response.result,
             sessionToken = response.sessionToken,
         )
     }
@@ -163,20 +200,37 @@ internal fun appendInventoryPage(
 class InventoryScreenModel internal constructor(
     private val source: InventorySource,
     private val pageSize: Int = DEFAULT_PAGE_SIZE,
+    private val inventoryChangedUserIds: Flow<String> = emptyFlow(),
+    private val onBundleConsumed: suspend (userId: String, bundleId: String) -> Unit = { _, _ -> },
 ) : ViewModel() {
     constructor(
         authService: AuthService,
         inventoryApi: InventoryApi,
         economyApi: EconomyApi,
+        storeAndBundleClaimService: StoreAndBundleClaimService? = null,
     ) : this(
         source = NetworkInventorySource(authService, inventoryApi, economyApi),
+        inventoryChangedUserIds = storeAndBundleClaimService?.events
+            ?.filterIsInstance<StoreAndBundleEvent.InventoryChanged>()
+            ?.map { it.userId }
+            ?: emptyFlow(),
+        onBundleConsumed = { userId, bundleId ->
+            storeAndBundleClaimService?.onBundleConsumedExternally(userId, bundleId)
+        },
     )
 
     private val _filters = MutableStateFlow(InventoryFilters())
     private val _state = MutableStateFlow<InventoryScreenState>(InventoryScreenState.Loading)
+    private val _consumingBundleIds = MutableStateFlow<Set<String>>(emptySet())
+    private val _bundleActionEvents = MutableSharedFlow<InventoryBundleActionEvent>(
+        extraBufferCapacity = 8,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST,
+    )
 
     val filters = _filters.asStateFlow()
     val state = _state.asStateFlow()
+    val consumingBundleIds = _consumingBundleIds.asStateFlow()
+    val bundleActionEvents: SharedFlow<InventoryBundleActionEvent> = _bundleActionEvents.asSharedFlow()
 
     private val creditsBalanceStateMachine = CreditsBalanceStateMachine()
     internal val creditsBalanceState = creditsBalanceStateMachine.state
@@ -187,6 +241,9 @@ class InventoryScreenModel internal constructor(
     private var paging = InventoryPagingSnapshot()
     private var activeRequest: Job? = null
     private var pendingSessionReload: AccountSessionToken? = null
+    private var pendingInventoryRefresh: Boolean = false
+    private var nextConsumeRequestId: Long = 0L
+    private val activeConsumeRequests = mutableMapOf<String, Long>()
     private var creditsBalanceRequest: Job? = null
     private var pendingCreditsSessionReload: AccountSessionToken? = null
 
@@ -194,6 +251,13 @@ class InventoryScreenModel internal constructor(
         require(pageSize > 0) { "Inventory page size must be positive" }
         viewModelScope.launch {
             source.sessionTokens.distinctUntilChanged().collect(::onSessionChanged)
+        }
+        viewModelScope.launch {
+            inventoryChangedUserIds.collect { changedUserId ->
+                if (activeToken?.userId == changedUserId) {
+                    requestInventoryRefresh()
+                }
+            }
         }
     }
 
@@ -282,11 +346,66 @@ class InventoryScreenModel internal constructor(
         loadMore()
     }
 
+    /** Consumes an unopened inventory bundle card directly from the inventory list and refreshes. */
+    fun consumeBundle(inventoryItemId: String) {
+        if (inventoryItemId.isBlank()) return
+        val token = activeToken ?: return
+        if (inventoryItemId in activeConsumeRequests) return
+        val requestId = ++nextConsumeRequestId
+        activeConsumeRequests[inventoryItemId] = requestId
+        _consumingBundleIds.value = activeConsumeRequests.keys.toSet()
+        viewModelScope.launch {
+            try {
+                val response = try {
+                    source.consumeBundle(token, inventoryItemId)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Throwable) {
+                    if (source.isCurrentSession(token)) {
+                        AuthenticatedBundleConsume(Result.failure(error), token)
+                    } else {
+                        null
+                    }
+                } ?: return@launch
+                if (!source.isCurrentSession(response.sessionToken) ||
+                    activeToken?.userId != response.sessionToken.userId
+                ) {
+                    return@launch
+                }
+                activeToken = response.sessionToken
+                response.result.fold(
+                    onSuccess = {
+                        onBundleConsumed(response.sessionToken.userId, inventoryItemId)
+                        if (!source.isCurrentSession(response.sessionToken) ||
+                            activeToken?.userId != response.sessionToken.userId
+                        ) {
+                            return@fold
+                        }
+                        _bundleActionEvents.tryEmit(InventoryBundleActionEvent.Consumed)
+                        requestInventoryRefresh()
+                    },
+                    onFailure = {
+                        _bundleActionEvents.tryEmit(InventoryBundleActionEvent.Failed)
+                    },
+                )
+            } finally {
+                if (activeConsumeRequests[inventoryItemId] == requestId) {
+                    activeConsumeRequests.remove(inventoryItemId)
+                    _consumingBundleIds.value = activeConsumeRequests.keys.toSet()
+                }
+            }
+        }
+    }
+
     private fun onSessionChanged(token: AccountSessionToken?) {
         val previous = activeToken
         if (sessionObserved && previous == token) return
         sessionObserved = true
         activeToken = token
+        if (previous?.userId != token?.userId) {
+            activeConsumeRequests.clear()
+            _consumingBundleIds.value = emptySet()
+        }
 
         if (previous != null && token != null && previous.userId == token.userId &&
             creditsBalanceRequest?.isActive == true
@@ -316,6 +435,7 @@ class InventoryScreenModel internal constructor(
         requestGeneration++
         paging = InventoryPagingSnapshot()
         pendingSessionReload = null
+        pendingInventoryRefresh = false
         val token = activeToken
         if (token == null) {
             _state.value = InventoryScreenState.SessionMissing
@@ -457,13 +577,27 @@ class InventoryScreenModel internal constructor(
         job.start()
     }
 
+    private fun requestInventoryRefresh() {
+        if (activeRequest?.isActive == true) {
+            pendingInventoryRefresh = true
+            return
+        }
+        refresh()
+    }
+
     private fun finishRequest(job: Job) {
         if (activeRequest !== job) return
         activeRequest = null
-        val pending = pendingSessionReload ?: return
-        if (activeToken == pending && source.isCurrentSession(pending)) {
+        val pending = pendingSessionReload
+        if (pending != null && activeToken == pending && source.isCurrentSession(pending)) {
             pendingSessionReload = null
+            pendingInventoryRefresh = false
             restartForCurrentContext()
+            return
+        }
+        if (pendingInventoryRefresh) {
+            pendingInventoryRefresh = false
+            refresh()
         }
     }
 

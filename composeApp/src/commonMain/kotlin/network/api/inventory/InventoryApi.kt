@@ -1,5 +1,6 @@
 package io.github.vrcmteam.vrcm.network.api.inventory
 
+import io.github.vrcmteam.vrcm.network.api.inventory.data.InventoryConsumeResultData
 import io.github.vrcmteam.vrcm.network.api.inventory.data.InventoryData
 import io.github.vrcmteam.vrcm.network.api.inventory.data.InventoryItemData
 import io.github.vrcmteam.vrcm.network.api.inventory.data.InventoryTemplateData
@@ -10,6 +11,7 @@ import io.ktor.client.HttpClient
 import io.ktor.client.request.get
 import io.ktor.client.request.parameter
 import io.ktor.client.request.post
+import io.ktor.client.request.put
 import io.ktor.client.request.setBody
 import io.ktor.http.ContentType
 import io.ktor.http.contentType
@@ -73,6 +75,13 @@ class InventoryApi(private val client: HttpClient) {
             contentType(ContentType.Application.Json)
             setBody(RewardRedemptionRequestData(code))
         }.checkSuccess()
+
+    /** Opens an unopened inventory bundle (`PUT /inventory/{id}/consume`) so its contents enter usable inventory. */
+    suspend fun consumeBundle(inventoryItemId: String): InventoryConsumeResultData {
+        require(ID_PATTERN.matches(inventoryItemId)) { "Invalid inventory item ID" }
+
+        return client.put("inventory/$inventoryItemId/consume").checkSuccess()
+    }
 
     private companion object {
         const val DEFAULT_PAGE_SIZE = 60

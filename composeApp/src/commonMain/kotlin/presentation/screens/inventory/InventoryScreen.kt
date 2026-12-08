@@ -22,6 +22,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -32,12 +33,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.vrcmteam.vrcm.core.extensions.toLocalDateTime
+import io.github.vrcmteam.vrcm.core.shared.SharedFlowCentre
 import io.github.vrcmteam.vrcm.getAppPlatform
 import io.github.vrcmteam.vrcm.network.api.inventory.InventoryItemType
 import io.github.vrcmteam.vrcm.network.api.inventory.InventorySortOrder
 import io.github.vrcmteam.vrcm.network.api.inventory.data.InventoryItemData
 import io.github.vrcmteam.vrcm.presentation.compoments.AImage
 import io.github.vrcmteam.vrcm.presentation.compoments.ATooltipBox
+import io.github.vrcmteam.vrcm.presentation.compoments.ToastText
 import io.github.vrcmteam.vrcm.presentation.designsystem.AppActivityIndicator
 import io.github.vrcmteam.vrcm.presentation.designsystem.AppButton
 import io.github.vrcmteam.vrcm.presentation.designsystem.AppButtonSize
@@ -53,6 +56,7 @@ import io.github.vrcmteam.vrcm.presentation.designsystem.AppScaffold
 import io.github.vrcmteam.vrcm.presentation.designsystem.AppShapes
 import io.github.vrcmteam.vrcm.presentation.designsystem.AppText
 import io.github.vrcmteam.vrcm.presentation.designsystem.AppTheme
+import io.github.vrcmteam.vrcm.presentation.designsystem.LocalContentColor
 import io.github.vrcmteam.vrcm.presentation.extensions.currentNavigator
 import io.github.vrcmteam.vrcm.presentation.extensions.getInsetPadding
 import io.github.vrcmteam.vrcm.presentation.extensions.ignoredFormat
@@ -86,10 +90,24 @@ private fun InventoryScreenContent(
     val platform = getAppPlatform()
     val filters by model.filters.collectAsState()
     val state by model.state.collectAsState()
+    val consumingBundleIds by model.consumingBundleIds.collectAsState()
     val creditsBalanceState by model.creditsBalanceState.collectAsState()
     val rewardCodeState by rewardCodeModel.state.collectAsState()
     val content = state as? InventoryScreenState.Content
     var showRewardCodeDialog by remember { mutableStateOf(false) }
+    val locale by rememberUpdatedState(strings)
+
+    LaunchedEffect(model) {
+        model.bundleActionEvents.collect { event ->
+            val toast = when (event) {
+                InventoryBundleActionEvent.Consumed -> ToastText.Success(
+                    locale.inventoryBundleConsumeSuccess.replace("%d", "1"),
+                )
+                InventoryBundleActionEvent.Failed -> ToastText.Error(locale.inventoryBundleConsumeFailed)
+            }
+            SharedFlowCentre.toastText.emit(toast)
+        }
+    }
 
     AppScaffold(
         topBar = {
@@ -154,9 +172,11 @@ private fun InventoryScreenContent(
             }
             InventoryBody(
                 state = state,
+                consumingBundleIds = consumingBundleIds,
                 onRetry = model::retry,
                 onLoadMore = model::loadMore,
                 onRetryLoadMore = model::retryLoadMore,
+                onConsumeBundle = model::consumeBundle,
                 modifier = Modifier.weight(1f),
             )
         }
@@ -336,9 +356,11 @@ private fun <T> InventoryDropdown(
 @Composable
 private fun InventoryBody(
     state: InventoryScreenState,
+    consumingBundleIds: Set<String>,
     onRetry: () -> Unit,
     onLoadMore: () -> Unit,
     onRetryLoadMore: () -> Unit,
+    onConsumeBundle: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     when (state) {
@@ -359,8 +381,10 @@ private fun InventoryBody(
         } else {
             InventoryList(
                 state = state,
+                consumingBundleIds = consumingBundleIds,
                 onLoadMore = onLoadMore,
                 onRetryLoadMore = onRetryLoadMore,
+                onConsumeBundle = onConsumeBundle,
                 modifier = modifier,
             )
         }
@@ -370,8 +394,10 @@ private fun InventoryBody(
 @Composable
 private fun InventoryList(
     state: InventoryScreenState.Content,
+    consumingBundleIds: Set<String>,
     onLoadMore: () -> Unit,
     onRetryLoadMore: () -> Unit,
+    onConsumeBundle: (String) -> Unit,
     modifier: Modifier,
 ) {
     val listState = rememberLazyListState()
@@ -407,7 +433,11 @@ private fun InventoryList(
             items = state.items,
             key = { index, item -> item.id.takeIf(String::isNotBlank) ?: "inventory-item:$index" },
         ) { _, item ->
-            InventoryItemCard(item)
+            InventoryItemCard(
+                item = item,
+                isConsuming = item.id in consumingBundleIds,
+                onConsumeBundle = onConsumeBundle,
+            )
         }
         if (state.isLoadingMore) {
             item(key = "inventory-load-more") {
@@ -430,7 +460,11 @@ private fun InventoryList(
 }
 
 @Composable
-private fun InventoryItemCard(item: InventoryItemData) {
+private fun InventoryItemCard(
+    item: InventoryItemData,
+    isConsuming: Boolean,
+    onConsumeBundle: (String) -> Unit,
+) {
     AppCard(
         modifier = Modifier.fillMaxWidth(),
         shape = AppShapes.m,
@@ -450,52 +484,81 @@ private fun InventoryItemCard(item: InventoryItemData) {
             )
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(3.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                AppText(
-                    text = item.name?.takeIf(String::isNotBlank) ?: strings.inventoryUnknownName,
-                    style = AppTheme.type.subheadlineEmphasized,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                AppText(
-                    text = item.localizedTypeLabel(),
-                    style = AppTheme.type.caption1Emphasized,
-                    color = AppTheme.colors.tint,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                item.description?.takeIf(String::isNotBlank)?.let { description ->
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
                     AppText(
-                        text = description,
-                        style = AppTheme.type.caption1,
-                        color = AppTheme.colors.secondaryLabel,
+                        text = item.name?.takeIf(String::isNotBlank) ?: strings.inventoryUnknownName,
+                        style = AppTheme.type.subheadlineEmphasized,
+                        fontWeight = FontWeight.SemiBold,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
-                }
-                item.expiryDate?.takeIf(String::isNotBlank)?.let { expiry ->
-                    val displayExpiry = expiry.toLocalDateTime()?.ignoredFormat ?: expiry
                     AppText(
-                        text = strings.inventoryExpires.replace("%s", displayExpiry),
-                        style = AppTheme.type.caption2Emphasized,
-                        color = AppTheme.colors.secondaryLabel,
+                        text = item.localizedTypeLabel(),
+                        style = AppTheme.type.caption1Emphasized,
+                        color = AppTheme.colors.tint,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
+                    item.description?.takeIf(String::isNotBlank)?.let { description ->
+                        AppText(
+                            text = description,
+                            style = AppTheme.type.caption1,
+                            color = AppTheme.colors.secondaryLabel,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    item.expiryDate?.takeIf(String::isNotBlank)?.let { expiry ->
+                        val displayExpiry = expiry.toLocalDateTime()?.ignoredFormat ?: expiry
+                        AppText(
+                            text = strings.inventoryExpires.replace("%s", displayExpiry),
+                            style = AppTheme.type.caption2Emphasized,
+                            color = AppTheme.colors.secondaryLabel,
+                        )
+                    }
+                    if (item.quantifiable == true) {
+                        AppText(
+                            text = strings.inventoryQuantifiable,
+                            style = AppTheme.type.caption2Emphasized,
+                            color = AppTheme.colors.secondaryLabel,
+                        )
+                    }
+                    if (item.isArchived == true) {
+                        AppText(
+                            text = strings.inventoryArchivedBadge,
+                            style = AppTheme.type.caption2Emphasized,
+                            color = AppTheme.colors.secondaryTint,
+                        )
+                    }
                 }
-                if (item.quantifiable == true) {
-                    AppText(
-                        text = strings.inventoryQuantifiable,
-                        style = AppTheme.type.caption2Emphasized,
-                        color = AppTheme.colors.secondaryLabel,
-                    )
-                }
-                if (item.isArchived == true) {
-                    AppText(
-                        text = strings.inventoryArchivedBadge,
-                        style = AppTheme.type.caption2Emphasized,
-                        color = AppTheme.colors.secondaryTint,
-                    )
+                if (item.itemType == InventoryItemType.Bundle.value &&
+                    item.isArchived != true &&
+                    item.id.isNotBlank()
+                ) {
+                    AppButton(
+                        onClick = { onConsumeBundle(item.id) },
+                        enabled = !isConsuming,
+                        style = AppButtonStyle.Tinted,
+                        size = AppButtonSize.Small,
+                    ) {
+                        if (isConsuming) {
+                            AppActivityIndicator(
+                                modifier = Modifier.size(14.dp),
+                                color = LocalContentColor.current,
+                            )
+                        }
+                        AppText(
+                            if (isConsuming) {
+                                strings.inventoryBundleDialogConsuming
+                            } else {
+                                strings.inventoryBundleOpenAction
+                            },
+                        )
+                    }
                 }
             }
         }

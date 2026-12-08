@@ -4,13 +4,17 @@ import androidx.lifecycle.ViewModelStore
 import io.github.vrcmteam.vrcm.core.shared.AccountSessionToken
 import io.github.vrcmteam.vrcm.network.api.inventory.InventoryItemType
 import io.github.vrcmteam.vrcm.network.api.inventory.InventorySortOrder
+import io.github.vrcmteam.vrcm.network.api.inventory.data.InventoryConsumeResultData
 import io.github.vrcmteam.vrcm.network.api.inventory.data.InventoryData
 import io.github.vrcmteam.vrcm.network.api.inventory.data.InventoryItemData
 import io.github.vrcmteam.vrcm.testing.MainDispatcherTest
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
@@ -359,6 +363,170 @@ class InventoryScreenModelTest : MainDispatcherTest() {
         )
     }
 
+    @Test
+    fun consumeBundleDeduplicatesInFlightClicksAndRefreshesListOnSuccess() = runTest {
+        val token = AccountSessionToken("usr_a", 1L)
+        val source = FakeInventorySource(token)
+        val consumeStarted = CompletableDeferred<Unit>()
+        val releaseConsume = CompletableDeferred<Unit>()
+        var loadCount = 0
+        source.handler = { requestToken, _ ->
+            loadCount++
+            val items = if (loadCount == 1) {
+                listOf(InventoryItemData(id = "inv_bundle_1", name = "VRC+ Pack", itemType = "bundle"))
+            } else {
+                listOf(InventoryItemData(id = "inv_sticker_1", name = "Sticker", itemType = "sticker"))
+            }
+            pageResponse(requestToken, items, totalCount = 1)
+        }
+        source.consumeHandler = { requestToken, _ ->
+            consumeStarted.complete(Unit)
+            releaseConsume.await()
+            AuthenticatedBundleConsume(Result.success(InventoryConsumeResultData(inventoryItemsCreated = 1)), requestToken)
+        }
+        val model = model(source)
+        val events = mutableListOf<InventoryBundleActionEvent>()
+        val collectJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            model.bundleActionEvents.collect { events += it }
+        }
+        advanceUntilIdle()
+
+        model.consumeBundle("inv_bundle_1")
+        consumeStarted.await()
+        model.consumeBundle("inv_bundle_1")
+
+        assertEquals(listOf("inv_bundle_1"), source.consumedBundleIds)
+        assertTrue("inv_bundle_1" in model.consumingBundleIds.value)
+
+        releaseConsume.complete(Unit)
+        advanceUntilIdle()
+
+        assertTrue(model.consumingBundleIds.value.isEmpty())
+        assertEquals(
+            listOf("inv_sticker_1"),
+            assertIs<InventoryScreenState.Content>(model.state.value).items.map { it.id },
+        )
+        assertEquals(listOf<InventoryBundleActionEvent>(InventoryBundleActionEvent.Consumed), events)
+        collectJob.cancel()
+    }
+
+    @Test
+    fun externalInventoryChangedEventRefreshesOnlyMatchingAccount() = runTest {
+        val token = AccountSessionToken("usr_a", 1L)
+        val source = FakeInventorySource(token)
+        val changedUsers = MutableSharedFlow<String>(extraBufferCapacity = 4)
+        val model = InventoryScreenModel(source, pageSize = 20, inventoryChangedUserIds = changedUsers).also(models::add)
+        advanceUntilIdle()
+        assertEquals(1, source.requests.size)
+
+        changedUsers.emit("usr_other")
+        advanceUntilIdle()
+        assertEquals(1, source.requests.size)
+
+        changedUsers.emit("usr_a")
+        advanceUntilIdle()
+        assertEquals(2, source.requests.size)
+    }
+
+    @Test
+    fun inventoryChangedArrivingDuringInFlightLoadQueuesFollowUpRefresh() = runTest {
+        val token = AccountSessionToken("usr_a", 1L)
+        val source = FakeInventorySource(token)
+        val loadMoreStarted = CompletableDeferred<Unit>()
+        val releaseLoadMore = CompletableDeferred<Unit>()
+        var pageZeroLoads = 0
+        source.handler = { requestToken, request ->
+            if (request.offset == 0) {
+                pageZeroLoads++
+                val items = if (pageZeroLoads == 1) listOf(item("inv_old_1"), item("inv_old_2")) else listOf(item("inv_fresh"))
+                pageResponse(requestToken, items, totalCount = if (pageZeroLoads == 1) 4 else 1)
+            } else {
+                loadMoreStarted.complete(Unit)
+                releaseLoadMore.await()
+                pageResponse(requestToken, listOf(item("inv_old_3")), totalCount = 4)
+            }
+        }
+        val changedUsers = MutableSharedFlow<String>(extraBufferCapacity = 4)
+        val model = InventoryScreenModel(source, pageSize = 2, inventoryChangedUserIds = changedUsers).also(models::add)
+        advanceUntilIdle()
+
+        model.loadMore()
+        loadMoreStarted.await()
+        changedUsers.emit("usr_a")
+        releaseLoadMore.complete(Unit)
+        advanceUntilIdle()
+
+        assertEquals(2, pageZeroLoads)
+        assertEquals(
+            listOf("inv_fresh"),
+            assertIs<InventoryScreenState.Content>(model.state.value).items.map { it.id },
+        )
+    }
+
+    @Test
+    fun accountSwitchDuringBundleConsumedCallbackSuppressesToastRefreshAndNewAccountFlagClear() = runTest {
+        val tokenA = AccountSessionToken("usr_a", 1L)
+        val tokenB = AccountSessionToken("usr_b", 2L)
+        val source = FakeInventorySource(tokenA)
+        val callbackStarted = CompletableDeferred<Unit>()
+        val releaseCallback = CompletableDeferred<Unit>()
+        val userBConsumeStarted = CompletableDeferred<Unit>()
+        val releaseUserBConsume = CompletableDeferred<Unit>()
+
+        source.handler = { requestToken, _ ->
+            val items = listOf(InventoryItemData(id = "inv_shared", name = "Pack", itemType = "bundle"))
+            pageResponse(requestToken, items, totalCount = 1)
+        }
+        source.consumeHandler = { requestToken, _ ->
+            if (requestToken == tokenB) {
+                userBConsumeStarted.complete(Unit)
+                releaseUserBConsume.await()
+            }
+            AuthenticatedBundleConsume(Result.success(InventoryConsumeResultData(inventoryItemsCreated = 1)), requestToken)
+        }
+        val model = InventoryScreenModel(
+            source = source,
+            pageSize = 20,
+            onBundleConsumed = { userId, _ ->
+                if (userId == "usr_a") {
+                    callbackStarted.complete(Unit)
+                    releaseCallback.await()
+                }
+            },
+        ).also(models::add)
+        val events = mutableListOf<InventoryBundleActionEvent>()
+        val collectJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            model.bundleActionEvents.collect { events += it }
+        }
+        advanceUntilIdle()
+
+        model.consumeBundle("inv_shared")
+        callbackStarted.await()
+
+        // Switch to user B and start consuming the same bundle ID while user A's callback is still suspended.
+        source.sessionTokens.value = tokenB
+        advanceUntilIdle()
+        val userBLoadsBeforeRelease = source.requests.count { it.first == tokenB }
+        model.consumeBundle("inv_shared")
+        userBConsumeStarted.await()
+        assertTrue("inv_shared" in model.consumingBundleIds.value)
+
+        // Release user A's suspended callback: must NOT emit Consumed, must NOT trigger extra reload for user B,
+        // and must NOT clear user B's active consuming flag.
+        releaseCallback.complete(Unit)
+        advanceUntilIdle()
+
+        assertTrue(events.isEmpty())
+        assertEquals(userBLoadsBeforeRelease, source.requests.count { it.first == tokenB })
+        assertTrue("inv_shared" in model.consumingBundleIds.value)
+
+        releaseUserBConsume.complete(Unit)
+        advanceUntilIdle()
+        assertTrue(model.consumingBundleIds.value.isEmpty())
+        assertEquals(listOf<InventoryBundleActionEvent>(InventoryBundleActionEvent.Consumed), events)
+        collectJob.cancel()
+    }
+
     private fun model(
         source: InventorySource,
         pageSize: Int = 20,
@@ -390,12 +558,15 @@ private class FakeInventorySource(
     override val sessionTokens = MutableStateFlow(initialToken)
     val requests = mutableListOf<Pair<AccountSessionToken, InventoryPageRequest>>()
     val creditsRequests = mutableListOf<AccountSessionToken>()
+    val consumedBundleIds = mutableListOf<String>()
     var handler: suspend (AccountSessionToken, InventoryPageRequest) -> AuthenticatedInventoryPage? =
         { token, _ ->
             AuthenticatedInventoryPage(Result.success(InventoryData()), token)
         }
     var creditsHandler: suspend (AccountSessionToken) -> AuthenticatedCreditsBalance? =
         { token -> AuthenticatedCreditsBalance(Result.success(0), token) }
+    var consumeHandler: suspend (AccountSessionToken, String) -> AuthenticatedBundleConsume? =
+        { token, _ -> AuthenticatedBundleConsume(Result.success(InventoryConsumeResultData()), token) }
 
     override fun isCurrentSession(token: AccountSessionToken): Boolean =
         sessionTokens.value == token
@@ -413,5 +584,13 @@ private class FakeInventorySource(
     ): AuthenticatedCreditsBalance? {
         creditsRequests += sessionToken
         return creditsHandler(sessionToken)
+    }
+
+    override suspend fun consumeBundle(
+        sessionToken: AccountSessionToken,
+        inventoryItemId: String,
+    ): AuthenticatedBundleConsume? {
+        consumedBundleIds += inventoryItemId
+        return consumeHandler(sessionToken, inventoryItemId)
     }
 }

@@ -25,6 +25,7 @@ import org.koin.core.module.dsl.onClose
 import org.koin.core.module.dsl.singleOf
 import org.koin.dsl.bind
 import org.koin.dsl.module
+import org.koin.dsl.onClose as onDefinitionClose
 import io.github.vrcmteam.vrcm.presentation.screens.scan.DefaultQrImageDecoder
 import io.github.vrcmteam.vrcm.presentation.screens.scan.QrImageDecoder
 
@@ -48,6 +49,15 @@ val serviceModule: Module = module {
     singleOf(::NetworkBoopEmojiCatalogSource) bind BoopEmojiCatalogSource::class
     single { BoopEmojiCatalogService(source = get(), logger = get()) }
     singleOf(::NetworkRewardCodeRedeemer) bind RewardCodeRedeemer::class
+    single {
+        StoreAndBundleClaimService(
+            authService = get(),
+            economyApi = get(),
+            inventoryApi = get(),
+            settingsDao = get(),
+            logger = get(),
+        )
+    } onDefinitionClose { it?.close() }
     singleOf(::NetworkBoopPrivacyRequest) bind BoopPrivacyRequest::class
     single { BoopPrivacyService(get<AuthService>(), get<BoopPrivacyRequest>()) }
     singleOf(::ImageInviteService) bind ImageInviteRemote::class
