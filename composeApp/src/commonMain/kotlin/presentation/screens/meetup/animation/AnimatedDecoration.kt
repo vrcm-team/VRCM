@@ -4,11 +4,15 @@ import androidx.compose.foundation.Image
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -28,6 +32,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.koin.compose.koinInject
@@ -40,31 +45,43 @@ sealed interface DecorationVisual {
 }
 
 /**
- * 官方 Profile Decoration 播放器：Animated 资产逐帧播放，解码失败时
- * 回退同槽位 static base，两者都不可用则不渲染。装饰层不接收指针事件。
- * 只在 Lifecycle RESUMED 时推进帧；离开组合释放全部帧与解码器。
- *
- * 播放状态挂在调用它的那一层：装饰若跟着会重建的子树（例如切换卡片版式时
- * 整棵模板树），每次重建都要在主线程等解码器放锁、再从第 0 帧重放整段动画，
- * 连续切换会直接卡住 UI。因此卡片侧在稳定的层调用它，把画面传下去渲染。
+ * 延迟读取的装饰渲染状态：
+ * - [hasVisual] 只在装饰有无/失败变化时改变，可供父布局决定描边切口或占位；
+ * - 逐帧变化的 [visualState] 仅在叶子组件 [DecorationVisualImage] 内读取，
+ *   避免 WebP 30-60fps 帧刷新触发整页脚手架或抽屉重组。
+ */
+@Stable
+class DecorationVisualState internal constructor(
+    val hasVisual: Boolean,
+    internal val visualState: State<DecorationVisual?>,
+)
+
+/**
+ * 官方 Profile Decoration 播放器（延迟帧读取版）：
+ * - [enabled] 控制是否展示装饰；[playing] 控制是否允许解码与推进帧（用于抽屉收起、共享元素转场或滚出可视区时暂停）；
+ * - Animated 资产的读盘与解码均在 [Dispatchers.IO] 执行，不阻塞主线程；
+ * - 仅在 Lifecycle RESUMED 且 [enabled] && [playing] 时推进帧，离开组合释放全部帧与解码器。
  */
 @Composable
-fun rememberDecorationVisual(
+fun rememberDecorationVisualState(
     decoration: ResolvedDecoration?,
     enabled: Boolean = true,
-): DecorationVisual? {
+    playing: Boolean = true,
+): DecorationVisualState {
     val assetStore: MeetupCardAssetStore = koinInject()
     val decoder: AnimatedWebpDecoder = koinInject()
     val lifecycleOwner = LocalLifecycleOwner.current
-    // 播放器只跟着素材走：开关关掉时暂停而不是销毁，
-    // 否则每次开关都要在主线程等解码器放锁，再从第 0 帧重放整段动画。
+    // 播放器只跟着素材走：暂停或转场时不销毁解码器，恢复时就地续播。
     val animatedAsset = decoration
         ?.takeIf { it.mode == DecorationRenderMode.Animated }
         ?.asset
-    var frameBitmap by remember(animatedAsset) { mutableStateOf<ImageBitmap?>(null) }
+    val frameBitmapState = remember(animatedAsset) { mutableStateOf<ImageBitmap?>(null) }
     var animationFailed by remember(animatedAsset) { mutableStateOf(false) }
     val playback = remember(animatedAsset) { DecorationPlayback() }
-    val playbackEnabled by rememberUpdatedState(enabled)
+    val playbackActive by rememberUpdatedState(enabled && playing)
+    var isResumed by remember(lifecycleOwner) {
+        mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+    }
 
     LaunchedEffect(animatedAsset) {
         val asset = animatedAsset ?: return@LaunchedEffect
@@ -78,9 +95,13 @@ fun rememberDecorationVisual(
                 frame.close()
             }
         }
+        // 抽屉未打开、页面正处于共享元素转场或退到后台时，延后到可见且静止后再读盘解码，避免抢占转场帧率。
+        snapshotFlow { playbackActive && isResumed }.first { it }
         val animation = try {
-            val bytes = withContext(Dispatchers.IO) { assetStore.read(asset) }
-            decoder.decode(bytes)
+            withContext(Dispatchers.IO) {
+                val bytes = assetStore.read(asset)
+                decoder.decode(bytes)
+            }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
@@ -89,21 +110,21 @@ fun rememberDecorationVisual(
         }
         playback.attach(animation)
         animation.start(
-            onFrame = { frame -> playback.push(frame)?.let { frameBitmap = it } },
+            onFrame = { frame -> playback.push(frame)?.let { frameBitmapState.value = it } },
             onError = {
                 // 运行期失败只暂停并切静态回退；帧统一在离开组合时释放。
                 playback.pause()
                 animationFailed = true
             },
         )
-        if (!playbackEnabled || lifecycleOwner.lifecycle.currentState != Lifecycle.State.RESUMED) {
+        if (!playbackActive || !isResumed) {
             animation.pause()
         }
     }
-    // 关掉开关只停帧，不动播放器；重新打开就地续播。
-    LaunchedEffect(animatedAsset, enabled) {
+    // 关掉开关或转场中只停帧，不动播放器；重新可见时就地续播。
+    LaunchedEffect(animatedAsset, enabled, playing, isResumed) {
         if (animatedAsset == null) return@LaunchedEffect
-        if (enabled && lifecycleOwner.lifecycle.currentState == Lifecycle.State.RESUMED) {
+        if (enabled && playing && isResumed) {
             playback.resume()
         } else {
             playback.pause()
@@ -112,9 +133,15 @@ fun rememberDecorationVisual(
     DisposableEffect(animatedAsset, lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                // 应用回前台时，被开关关掉的装饰不该跟着恢复播放。
-                Lifecycle.Event.ON_RESUME -> if (playbackEnabled) playback.resume()
-                Lifecycle.Event.ON_PAUSE -> playback.pause()
+                // 应用回前台时，被开关关掉或处于暂停态的装饰不该跟着恢复播放。
+                Lifecycle.Event.ON_RESUME -> {
+                    isResumed = true
+                    if (playbackActive) playback.resume()
+                }
+                Lifecycle.Event.ON_PAUSE -> {
+                    isResumed = false
+                    playback.pause()
+                }
                 else -> Unit
             }
         }
@@ -126,14 +153,62 @@ fun rememberDecorationVisual(
     }
 
     val asset = decoration?.asset
-    return when {
-        !enabled || decoration == null || asset == null -> null
-        decoration.mode == DecorationRenderMode.Unavailable -> null
-        decoration.mode == DecorationRenderMode.Static -> DecorationVisual.Static(assetStore.model(asset))
-        animationFailed ->
-            decoration.staticFallback?.let { DecorationVisual.Static(assetStore.model(it)) }
-        else -> frameBitmap?.let(DecorationVisual::Frame)
+    val staticModel = remember(decoration, enabled, animationFailed) {
+        when {
+            !enabled || decoration == null || asset == null -> null
+            decoration.mode == DecorationRenderMode.Unavailable -> null
+            decoration.mode == DecorationRenderMode.Static -> assetStore.model(asset)
+            else -> decoration.staticFallback?.let(assetStore::model)
+        }
     }
+    val visualState = remember(decoration, enabled, animationFailed, staticModel, frameBitmapState) {
+        derivedStateOf {
+            when {
+                !enabled || decoration == null || asset == null -> null
+                decoration.mode == DecorationRenderMode.Unavailable -> null
+                decoration.mode == DecorationRenderMode.Static -> staticModel?.let(DecorationVisual::Static)
+                animationFailed -> staticModel?.let(DecorationVisual::Static)
+                else -> frameBitmapState.value?.let(DecorationVisual::Frame)
+                    ?: staticModel?.let(DecorationVisual::Static)
+            }
+        }
+    }
+    val hasVisual = enabled && decoration != null && asset != null &&
+        decoration.mode != DecorationRenderMode.Unavailable &&
+        (!animationFailed || staticModel != null)
+    return remember(hasVisual, visualState) {
+        DecorationVisualState(hasVisual = hasVisual, visualState = visualState)
+    }
+}
+
+/**
+ * 官方 Profile Decoration 播放器（直接返回当前画面的兼容封装）。
+ * 需要避免父布局逐帧重组时，优先使用 [rememberDecorationVisualState]。
+ */
+@Composable
+fun rememberDecorationVisual(
+    decoration: ResolvedDecoration?,
+    enabled: Boolean = true,
+): DecorationVisual? = rememberDecorationVisualState(
+    decoration = decoration,
+    enabled = enabled,
+    playing = true,
+).visualState.value
+
+/** 纯渲染：仅在叶子节点读取 [state] 的当前帧，避免驱动外层容器逐帧重组。 */
+@Composable
+fun DecorationVisualImage(
+    state: DecorationVisualState,
+    modifier: Modifier = Modifier,
+    contentScale: ContentScale = ContentScale.Fit,
+    alignment: Alignment = Alignment.Center,
+) {
+    DecorationVisualImage(
+        visual = state.visualState.value,
+        modifier = modifier,
+        contentScale = contentScale,
+        alignment = alignment,
+    )
 }
 
 /** 纯渲染：画面由 [rememberDecorationVisual] 在上层维护，这里只负责画出来。 */

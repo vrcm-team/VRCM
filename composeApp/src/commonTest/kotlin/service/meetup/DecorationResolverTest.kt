@@ -605,6 +605,53 @@ class DecorationResolverTest {
         }
     }
 
+    @Test
+    fun sessionMemoryCachePopulatesFromRestoreAndMarksOnlyAvailableRefreshes() = resolverTest {
+        val assetRef = assetStore.writeDecoration(
+            "inv_cached",
+            DecorationAssetType.MainAnimation,
+            "animated".encodeToByteArray(),
+        )
+        cacheDao.save(
+            DecorationTemplateCache(
+                templateId = "inv_cached",
+                mainAnimationUrl = "https://cdn/cached.webp",
+                baseUrl = "",
+                mainAnimationAsset = assetRef,
+                baseAsset = null,
+                gradientStart = "",
+                gradientEnd = "",
+            ),
+        )
+        val instance = resolver()
+
+        assertTrue(instance.peekMemoryCached(listOf("inv_cached")).isEmpty())
+        assertEquals(listOf("inv_cached"), instance.needsSessionRefresh(listOf(" inv_cached ", "inv_cached")))
+
+        instance.restoreCached(listOf("inv_cached"))
+        assertEquals(
+            DecorationRenderMode.Animated,
+            instance.peekMemoryCached(listOf(" inv_cached "))["inv_cached"]?.mode,
+        )
+        // restoreCached warms memory without suppressing the initial remote refresh.
+        assertEquals(listOf("inv_cached"), instance.needsSessionRefresh(listOf("inv_cached")))
+
+        source.handler = { templateId ->
+            when (templateId) {
+                "inv_cached" -> template(templateId, asset("mainAnimation", "https://cdn/cached.webp"))
+                "inv_missing" -> template(templateId)
+                else -> error("Unexpected template: $templateId")
+            }
+        }
+        instance.refresh(listOf("inv_cached", "inv_missing"))
+
+        // Available templates are marked refreshed for the session, while unavailable ones remain retryable.
+        assertEquals(
+            listOf("inv_missing"),
+            instance.needsSessionRefresh(listOf("inv_cached", "inv_missing")),
+        )
+    }
+
     private fun resolverTest(block: suspend ResolverFixture.() -> Unit) = runTest {
         val fixture = ResolverFixture()
         try {

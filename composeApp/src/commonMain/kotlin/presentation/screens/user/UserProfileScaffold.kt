@@ -1,5 +1,6 @@
 package io.github.vrcmteam.vrcm.presentation.screens.user
 
+import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
@@ -40,6 +41,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
 import io.github.vrcmteam.vrcm.presentation.compoments.AImage
+import io.github.vrcmteam.vrcm.presentation.compoments.LocalSharedTransitionScreenScope
 import io.github.vrcmteam.vrcm.presentation.compoments.ProfileScrollToTopController
 import io.github.vrcmteam.vrcm.presentation.designsystem.AppCard
 import io.github.vrcmteam.vrcm.presentation.designsystem.AppSurface
@@ -49,9 +51,9 @@ import io.github.vrcmteam.vrcm.presentation.designsystem.LocalPopupBackdrop
 import io.github.vrcmteam.vrcm.presentation.designsystem.glassBackdropSource
 import io.github.vrcmteam.vrcm.presentation.designsystem.rememberGlassBackdrop
 import io.github.vrcmteam.vrcm.presentation.extensions.getInsetPadding
-import io.github.vrcmteam.vrcm.presentation.screens.meetup.animation.DecorationVisual
 import io.github.vrcmteam.vrcm.presentation.screens.meetup.animation.DecorationVisualImage
-import io.github.vrcmteam.vrcm.presentation.screens.meetup.animation.rememberDecorationVisual
+import io.github.vrcmteam.vrcm.presentation.screens.meetup.animation.DecorationVisualState
+import io.github.vrcmteam.vrcm.presentation.screens.meetup.animation.rememberDecorationVisualState
 import io.github.vrcmteam.vrcm.presentation.supports.thresholdNestedScrollConnection
 import io.github.vrcmteam.vrcm.service.meetup.ResolvedDecoration
 import kotlinx.coroutines.launch
@@ -122,6 +124,7 @@ internal fun computeMorphingAvatarGeometry(
  * - 个人头像（含 130% 外扩 Icon Frame）初始叠压在横幅左下沿，上滑时由同一个组件连续缩小平移到顶栏中央；
  * - 顶栏折叠后只保留小头像（含头像框），不显示额外用户名。
  */
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 internal fun UserProfileScaffold(
     modifier: Modifier = Modifier,
@@ -140,9 +143,7 @@ internal fun UserProfileScaffold(
     topBarActions: @Composable RowScope.() -> Unit = {},
     content: @Composable ColumnScope.(Float, Dp) -> Unit,
 ) {
-    // 装饰播放器挂在稳定顶层，滚动或重组不销毁重建 WebP 解码器。
-    val iconFrameVisual = rememberDecorationVisual(decoration = iconFrame)
-    val profileEffectVisual = rememberDecorationVisual(decoration = profileEffect)
+    val isTransitionActive = LocalSharedTransitionScreenScope.current?.isTransitionActive == true
 
     BoxWithConstraints(modifier = modifier) {
         val scrollState = outerScrollState
@@ -158,6 +159,17 @@ internal fun UserProfileScaffold(
         val blurDp = with(LocalDensity.current) {
             ((scrollState.value / headerHeight.value) * 20f).coerceAtLeast(0f).toDp()
         }
+
+        // 装饰播放器使用延迟帧读取：逐帧刷新仅重组叶子 Image，不触发整页脚手架重组；
+        // 共享元素转场中与横幅滚出可视区时暂停推进帧，避免抢占转场主线程与 GPU 预算。
+        val iconFrameState = rememberDecorationVisualState(
+            decoration = iconFrame,
+            playing = !isTransitionActive,
+        )
+        val profileEffectState = rememberDecorationVisualState(
+            decoration = profileEffect,
+            playing = !isTransitionActive && expandRatio > 0.01f,
+        )
 
         val scope = rememberCoroutineScope()
         val glassBackdrop = rememberGlassBackdrop()
@@ -198,7 +210,6 @@ internal fun UserProfileScaffold(
                         easedExpandRatio = easedExpandRatio,
                         blurDp = blurDp,
                         banner = banner,
-                        profileEffectVisual = profileEffectVisual,
                         onBannerClick = if (expandRatio > 0.2f) onBannerClick else null,
                     )
                     UserProfileBottomCard(
@@ -210,6 +221,17 @@ internal fun UserProfileScaffold(
                         nestedScrollConnection = nestedScrollConnection,
                         scrollState = innerScrollState,
                         content = content,
+                    )
+                }
+
+                // 资料特效叠在横幅之上、顶栏与头像之下，且位于 glassBackdropSource 之外，
+                // 避免 60fps WebP 帧刷新反复触发 Haze 全屏离屏采样与高斯模糊。
+                if (profileEffectState.hasVisual && expandRatio > 0.01f) {
+                    ProfileEffectOverlay(
+                        headerHeight = headerHeight,
+                        offsetDp = offsetDp,
+                        easedExpandRatio = easedExpandRatio,
+                        profileEffectState = profileEffectState,
                     )
                 }
 
@@ -231,7 +253,7 @@ internal fun UserProfileScaffold(
                 MorphingProfileAvatar(
                     geometry = avatarGeometry,
                     avatarUrl = avatarUrl,
-                    iconFrameVisual = iconFrameVisual,
+                    iconFrameState = iconFrameState,
                     avatarSharedModifier = avatarSharedModifier,
                     onClick = {
                         if (avatarGeometry.morphProgress >= CollapseScrollToTopThreshold) {
@@ -256,7 +278,6 @@ private fun ProfileHeaderBanner(
     easedExpandRatio: Float,
     blurDp: Dp,
     banner: ProfileBannerVisual,
-    profileEffectVisual: DecorationVisual?,
     onBannerClick: ((String) -> Unit)?,
 ) {
     val bottomCorner = (HeaderContactCornerDp * easedExpandRatio).dp
@@ -280,10 +301,9 @@ private fun ProfileHeaderBanner(
                 is ProfileBannerVisual.Image -> AImage(
                     modifier = Modifier
                         .fillMaxSize()
-                        .blur(blurDp),
+                        .then(if (blurDp > 0.dp) Modifier.blur(blurDp) else Modifier),
                     imageData = banner.displayUrl,
                     contentScale = ContentScale.Crop,
-                    loadOriginalSize = true,
                 )
                 is ProfileBannerVisual.SolidColor -> Box(
                     modifier = Modifier
@@ -296,8 +316,29 @@ private fun ProfileHeaderBanner(
                         .background(AppTheme.colors.tintSoft),
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun ProfileEffectOverlay(
+    headerHeight: Dp,
+    offsetDp: Dp,
+    easedExpandRatio: Float,
+    profileEffectState: DecorationVisualState,
+) {
+    val bottomCorner = (HeaderContactCornerDp * easedExpandRatio).dp
+    val shape = RoundedCornerShape(bottomStart = bottomCorner, bottomEnd = bottomCorner)
+    Box(modifier = Modifier.fillMaxWidth()) {
+        Box(
+            modifier = Modifier
+                .height(headerHeight)
+                .fillMaxWidth()
+                .padding(top = offsetDp)
+                .clip(shape),
+        ) {
             DecorationVisualImage(
-                visual = profileEffectVisual,
+                state = profileEffectState,
                 contentScale = ContentScale.FillWidth,
                 alignment = Alignment.TopCenter,
                 modifier = Modifier
@@ -356,11 +397,11 @@ private fun UserProfileBottomCard(
 private fun MorphingProfileAvatar(
     geometry: MorphingAvatarGeometry,
     avatarUrl: String?,
-    iconFrameVisual: DecorationVisual?,
+    iconFrameState: DecorationVisualState,
     avatarSharedModifier: Modifier,
     onClick: () -> Unit,
 ) {
-    val hasIconFrame = iconFrameVisual != null
+    val hasIconFrame = iconFrameState.hasVisual
     val cutoutColor = AppTheme.colors.groupedBackground
     Box(modifier = Modifier.fillMaxSize()) {
         Box(
@@ -379,8 +420,8 @@ private fun MorphingProfileAvatar(
             }
             AImage(
                 modifier = Modifier
-                    .size(geometry.avatarSize)
                     .then(avatarSharedModifier)
+                    .size(geometry.avatarSize)
                     .clip(CircleShape)
                     .clickable(onClick = onClick),
                 imageData = avatarUrl,
@@ -388,7 +429,7 @@ private fun MorphingProfileAvatar(
                 contentScale = ContentScale.Crop,
             )
             DecorationVisualImage(
-                visual = iconFrameVisual,
+                state = iconFrameState,
                 contentScale = ContentScale.Fit,
                 modifier = Modifier.matchParentSize(),
             )

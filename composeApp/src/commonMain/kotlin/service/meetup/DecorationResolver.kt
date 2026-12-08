@@ -16,6 +16,8 @@ import io.ktor.client.statement.bodyAsChannel
 import io.ktor.http.contentLength
 import io.ktor.utils.io.readRemaining
 import kotlinx.io.readByteArray
+import kotlinx.atomicfu.locks.SynchronizedObject
+import kotlinx.atomicfu.locks.synchronized
 import kotlinx.coroutines.CancellationException
 import okio.IOException
 
@@ -101,6 +103,36 @@ class DecorationResolver(
     private val animatedWebpDecoder: AnimatedWebpDecoder,
     private val cacheDao: DecorationTemplateCacheDao,
 ) {
+    private val memoryLock = SynchronizedObject()
+    private val memoryCache = mutableMapOf<String, ResolvedDecoration>()
+    private val refreshedInSession = mutableSetOf<String>()
+
+    /**
+     * Reads already-resolved decorations from memory without disk or database I/O.
+     * Safe to invoke synchronously during screen initialization to avoid main-thread stalls.
+     */
+    fun peekMemoryCached(templateIds: List<String>): Map<String, ResolvedDecoration> = synchronized(memoryLock) {
+        buildMap {
+            templateIds.asSequence()
+                .map(String::trim)
+                .filter(String::isNotEmpty)
+                .distinct()
+                .forEach { templateId ->
+                    memoryCache[templateId]?.let { put(templateId, it) }
+                }
+        }
+    }
+
+    /** Returns normalized template IDs that have not yet been refreshed successfully in this session. */
+    fun needsSessionRefresh(templateIds: List<String>): List<String> = synchronized(memoryLock) {
+        templateIds.asSequence()
+            .map(String::trim)
+            .filter(String::isNotEmpty)
+            .distinct()
+            .filterNot(refreshedInSession::contains)
+            .toList()
+    }
+
     /** Restores persisted decoration references without network access or byte-level reads. */
     fun restoreCached(templateIds: List<String>): Map<String, ResolvedDecoration> = buildMap {
         templateIds.asSequence()
@@ -128,6 +160,14 @@ class DecorationResolver(
                 }
                 put(templateId, resolved)
             }
+    }.also { restored ->
+        if (restored.isNotEmpty()) {
+            synchronized(memoryLock) {
+                restored.forEach { (id, decoration) ->
+                    memoryCache[id] = decoration
+                }
+            }
+        }
     }
 
     suspend fun refresh(templateIds: List<String>): Map<String, ResolvedDecoration> = buildMap {
@@ -145,6 +185,17 @@ class DecorationResolver(
                     },
                 )
             }
+    }.also { resolved ->
+        if (resolved.isNotEmpty()) {
+            synchronized(memoryLock) {
+                resolved.forEach { (id, decoration) ->
+                    memoryCache[id] = decoration
+                    if (decoration.mode != DecorationRenderMode.Unavailable) {
+                        refreshedInSession.add(id)
+                    }
+                }
+            }
+        }
     }
 
     private suspend fun resolveIndependently(templateId: String): ResolvedDecoration = try {

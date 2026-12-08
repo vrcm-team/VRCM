@@ -829,25 +829,54 @@ class UserProfileScreenModel internal constructor(
             return
         }
 
-        val cached = resolver.restoreCached(templateIds)
+        // 只做纯内存命中，避免导航入场首帧在主线程读取本地数据库或磁盘。
+        val memoryCached = resolver.peekMemoryCached(templateIds)
         _decorations.value = UserProfileDecorations(
-            iconFrame = cached[iconFrameId],
-            profileEffect = cached[profileEffectId],
+            iconFrame = memoryCached[iconFrameId],
+            profileEffect = memoryCached[profileEffectId],
         )
 
+        val missingMemoryIds = templateIds.filterNot(memoryCached::containsKey)
+        val refreshIds = resolver.needsSessionRefresh(templateIds)
+        if (missingMemoryIds.isEmpty() && refreshIds.isEmpty()) {
+            return
+        }
+
         val job = viewModelScope.launch(Dispatchers.IO) {
+            val merged = memoryCached.toMutableMap()
+            if (missingMemoryIds.isNotEmpty()) {
+                val diskCached = try {
+                    resolver.restoreCached(missingMemoryIds)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    emptyMap()
+                }
+                if (diskCached.isNotEmpty()) {
+                    merged.putAll(diskCached)
+                    val stillCurrent = synchronized(decorationSyncLock) { syncedDecorationIds == key }
+                    if (stillCurrent) {
+                        _decorations.value = UserProfileDecorations(
+                            iconFrame = merged[iconFrameId],
+                            profileEffect = merged[profileEffectId],
+                        )
+                    }
+                }
+            }
+            if (refreshIds.isEmpty()) return@launch
             val resolved = try {
-                resolver.refresh(templateIds)
+                resolver.refresh(refreshIds)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
                 return@launch
             }
+            merged.putAll(resolved)
             val stillCurrent = synchronized(decorationSyncLock) { syncedDecorationIds == key }
             if (stillCurrent) {
                 _decorations.value = UserProfileDecorations(
-                    iconFrame = resolved[iconFrameId],
-                    profileEffect = resolved[profileEffectId],
+                    iconFrame = merged[iconFrameId],
+                    profileEffect = merged[profileEffectId],
                 )
             }
         }

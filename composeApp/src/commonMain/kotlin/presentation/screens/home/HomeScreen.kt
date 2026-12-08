@@ -67,8 +67,11 @@ import io.github.vrcmteam.vrcm.presentation.screens.settings.InviteMessageSlotsS
 import io.github.vrcmteam.vrcm.presentation.screens.settings.PlayerModerationListScreen
 import io.github.vrcmteam.vrcm.presentation.screens.settings.SettingsScreen
 import io.github.vrcmteam.vrcm.presentation.screens.user.FriendNetworkScreen
+import io.github.vrcmteam.vrcm.presentation.screens.user.UserProfileDecorations
 import io.github.vrcmteam.vrcm.presentation.screens.user.UserProfileScreen
 import io.github.vrcmteam.vrcm.presentation.screens.user.data.UserProfileVo
+import io.github.vrcmteam.vrcm.presentation.screens.user.resolveProfileAvatarDisplayUrl
+import io.github.vrcmteam.vrcm.presentation.screens.user.resolveProfileBanner
 import io.github.vrcmteam.vrcm.presentation.screens.world.RecentWorldsScreen
 import io.github.vrcmteam.vrcm.presentation.screens.world.WorldProfileScreen
 import io.github.vrcmteam.vrcm.presentation.screens.world.data.WorldProfileVo
@@ -605,6 +608,7 @@ private fun HomePersonalDrawer(
 ) {
     val navigator = currentNavigator
     val currentUser = model.currentUser
+    val profileDecorations by model.profileDecorations.collectAsState()
     var currentDialog by LocationDialogContent.current
     var statusVisible by remember(currentUser?.id) { mutableStateOf(true) }
     val suffix = rememberContainerTransformToken("home-user:${model.userId}") ?: LocalSharedSuffixKey.current
@@ -613,7 +617,7 @@ private fun HomePersonalDrawer(
     PersonalNavigationDrawer(
         drawerState = drawerState,
         gesturesEnabled = gesturesEnabled,
-        user = currentUser?.toPersonalDrawerUser(),
+        user = currentUser?.toPersonalDrawerUser(profileDecorations),
         profileSharedSuffixKey = suffix,
         statusVisible = statusVisible,
         onProfileClick = {
@@ -643,12 +647,14 @@ private fun HomePersonalDrawer(
     )
 }
 
-private fun CurrentUserData.toPersonalDrawerUser() = PersonalDrawerUser(
+private fun CurrentUserData.toPersonalDrawerUser(
+    decorations: UserProfileDecorations,
+) = PersonalDrawerUser(
     id = id,
-    avatarUrl = iconUrl,
-    customBannerUrl = bannerUrl?.takeIf {
-        bannerType == "customImage" && it.isNotBlank()
-    },
+    avatarUrl = resolveProfileAvatarDisplayUrl(this).takeIf(String::isNotBlank),
+    banner = resolveProfileBanner(this),
+    iconFrame = decorations.iconFrame,
+    profileEffect = decorations.profileEffect,
     displayName = displayName,
     pronouns = pronouns,
     isSupporter = isSupporter,

@@ -1,11 +1,12 @@
 package io.github.vrcmteam.vrcm.presentation.screens.user
 
+import io.github.vrcmteam.vrcm.network.api.attributes.IUser
 import io.github.vrcmteam.vrcm.network.api.files.FileApi
 import io.github.vrcmteam.vrcm.network.api.files.resolveOriginalImageUrl
 import io.github.vrcmteam.vrcm.presentation.screens.user.data.UserProfileVo
 
 /** Resolved visual representation for the top banner of a user profile header. */
-internal sealed interface ProfileBannerVisual {
+sealed interface ProfileBannerVisual {
     data class Image(
         val displayUrl: String,
         val previewUrl: String,
@@ -20,24 +21,47 @@ internal sealed interface ProfileBannerVisual {
  * Resolves the profile header banner strictly from VRChat's `bannerType` contract.
  * Color banners never fall back to the legacy avatar cover image.
  */
-internal fun resolveProfileBanner(user: UserProfileVo): ProfileBannerVisual {
-    return when (user.bannerType?.trim()) {
-        "color" -> parseHexRgbColor(user.bannerColor)
+internal fun resolveProfileBanner(user: UserProfileVo): ProfileBannerVisual = resolveProfileBanner(
+    bannerType = user.bannerType,
+    bannerUrl = user.bannerUrl,
+    bannerCustomUrl = user.bannerCustomUrl,
+    bannerColor = user.bannerColor,
+    currentAvatarImageUrl = user.currentAvatarImageUrl,
+)
+
+/** Resolves the profile header banner for any [IUser] (including [CurrentUserData] in the drawer). */
+internal fun resolveProfileBanner(user: IUser): ProfileBannerVisual = resolveProfileBanner(
+    bannerType = user.bannerType,
+    bannerUrl = user.bannerUrl,
+    bannerCustomUrl = user.bannerCustomUrl,
+    bannerColor = user.bannerColor,
+    currentAvatarImageUrl = user.currentAvatarImageUrl,
+)
+
+private fun resolveProfileBanner(
+    bannerType: String?,
+    bannerUrl: String?,
+    bannerCustomUrl: String?,
+    bannerColor: String?,
+    currentAvatarImageUrl: String?,
+): ProfileBannerVisual {
+    return when (bannerType?.trim()) {
+        "color" -> parseHexRgbColor(bannerColor)
             ?.let(ProfileBannerVisual::SolidColor)
             ?: ProfileBannerVisual.Default
         "avatarBanner" -> {
-            val rawUrl = user.bannerUrl.normalizedNonBlank()
-                ?: user.currentAvatarImageUrl.normalizedNonBlank()
+            val rawUrl = bannerUrl.normalizedNonBlank()
+                ?: currentAvatarImageUrl.normalizedNonBlank()
             rawUrl.toBannerImageOrDefault()
         }
         "customImage" -> {
-            val rawUrl = user.bannerUrl.normalizedNonBlank()
-                ?: user.bannerCustomUrl.normalizedNonBlank()
+            val rawUrl = bannerUrl.normalizedNonBlank()
+                ?: bannerCustomUrl.normalizedNonBlank()
             rawUrl.toBannerImageOrDefault()
         }
         else -> {
-            val rawUrl = user.bannerUrl.normalizedNonBlank()
-                ?: user.bannerCustomUrl.normalizedNonBlank()
+            val rawUrl = bannerUrl.normalizedNonBlank()
+                ?: bannerCustomUrl.normalizedNonBlank()
             rawUrl.toBannerImageOrDefault()
         }
     }
@@ -45,12 +69,36 @@ internal fun resolveProfileBanner(user: UserProfileVo): ProfileBannerVisual {
 
 /** Resolves the circular profile icon URL shown in the profile header. */
 internal fun resolveProfileAvatarDisplayUrl(user: UserProfileVo): String =
-    user.iconUrl.normalizedNonBlank()
-        ?: user.userIcon.normalizedNonBlank()
-        ?: user.profilePicOverride.normalizedNonBlank()
-        ?: user.currentAvatarThumbnailImageUrl.normalizedNonBlank()
-        ?: user.currentAvatarImageUrl.normalizedNonBlank()
-        ?: ""
+    resolveProfileAvatarDisplayUrl(
+        iconUrl = user.iconUrl,
+        userIcon = user.userIcon,
+        profilePicOverride = user.profilePicOverride,
+        currentAvatarThumbnailImageUrl = user.currentAvatarThumbnailImageUrl,
+        currentAvatarImageUrl = user.currentAvatarImageUrl,
+    )
+
+/** Resolves the circular profile icon URL for any [IUser] so drawer and profile share identical cache URLs. */
+internal fun resolveProfileAvatarDisplayUrl(user: IUser): String =
+    resolveProfileAvatarDisplayUrl(
+        iconUrl = user.iconUrl,
+        userIcon = user.userIcon,
+        profilePicOverride = user.profilePicOverride,
+        currentAvatarThumbnailImageUrl = user.currentAvatarThumbnailImageUrl,
+        currentAvatarImageUrl = user.currentAvatarImageUrl,
+    )
+
+private fun resolveProfileAvatarDisplayUrl(
+    iconUrl: String?,
+    userIcon: String?,
+    profilePicOverride: String?,
+    currentAvatarThumbnailImageUrl: String?,
+    currentAvatarImageUrl: String?,
+): String = iconUrl.normalizedNonBlank()
+    ?: userIcon.normalizedNonBlank()
+    ?: profilePicOverride.normalizedNonBlank()
+    ?: currentAvatarThumbnailImageUrl.normalizedNonBlank()
+    ?: currentAvatarImageUrl.normalizedNonBlank()
+    ?: ""
 
 /** Resolves the highest-resolution avatar URL available for fullscreen preview. */
 internal fun resolveProfileAvatarPreviewUrl(user: UserProfileVo): String {
