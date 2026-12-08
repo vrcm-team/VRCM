@@ -6,19 +6,23 @@ import kotlin.test.assertFailsWith
 
 class MeetupCardQrCodeTest {
     @Test
-    fun qrPayloadAlwaysUsesPublicVrchatProfile() {
+    fun qrPayloadAlwaysPointsToThePublicProfile() {
         assertEquals(
             "https://vrchat.com/home/user/usr_abc-123",
-            meetupCardProfileUrl("usr_abc-123"),
+            meetupCardProfileUrl("usr_abc-123", useVrcmHost = false),
+        )
+        assertEquals(
+            "https://vrcm-team.github.io/home/user/usr_abc-123",
+            meetupCardProfileUrl("usr_abc-123", useVrcmHost = true),
         )
     }
 
     @Test
     fun qrPayloadRejectsAnythingThatIsNotAUserId() {
-        assertFailsWith<IllegalArgumentException> { meetupCardProfileUrl("https://other") }
-        assertFailsWith<IllegalArgumentException> { meetupCardProfileUrl("") }
+        assertFailsWith<IllegalArgumentException> { meetupCardProfileUrl("https://other", useVrcmHost = true) }
+        assertFailsWith<IllegalArgumentException> { meetupCardProfileUrl("", useVrcmHost = true) }
         assertFailsWith<IllegalArgumentException> {
-            meetupCardProfileUrl("usr_abc?query=https://evil")
+            meetupCardProfileUrl("usr_abc?query=https://evil", useVrcmHost = true)
         }
     }
 

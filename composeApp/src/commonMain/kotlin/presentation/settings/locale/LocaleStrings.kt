@@ -98,6 +98,9 @@ sealed class LocaleStrings {
     open val stettingDarkThemeMode: String = "Dark"
     open val stettingThemeColor: String = "ThemeColor"
     open val stettingClipboardReading: String = "Read clipboard"
+    open val settingVrcmShareLinks: String = "Share links via VRCM"
+    open val settingVrcmShareLinksDescription: String =
+        "Shared links and QR codes open directly in VRCM on devices that have it, and go to the VRChat website otherwise. Turn off to share vrchat.com links."
     open val stettingLogout: String = "Logout"
     open val stettingAbout: String = "About Application"
     open val stettingVersion: String = "Version"

@@ -50,6 +50,7 @@ class SettingsModel(
                 friendPresenceFilter = it.friendPresenceFilter,
                 backgroundFriendMonitoringEnabled = it.backgroundFriendMonitoringEnabled,
                 clipboardReadingEnabled = it.clipboardReadingEnabled,
+                vrcmShareLinksEnabled = it.vrcmShareLinksEnabled,
             )
         }
     }
@@ -74,6 +75,7 @@ class SettingsModel(
                 friendPresenceFilter = settings.friendPresenceFilter,
                 backgroundFriendMonitoringEnabled = settings.backgroundFriendMonitoringEnabled,
                 clipboardReadingEnabled = settings.clipboardReadingEnabled,
+                vrcmShareLinksEnabled = settings.vrcmShareLinksEnabled,
             )
         }
 }

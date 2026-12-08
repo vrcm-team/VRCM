@@ -57,6 +57,7 @@ import io.github.vrcmteam.vrcm.core.shared.SharedFlowCentre
 import io.github.vrcmteam.vrcm.network.api.attributes.FavoriteType
 import io.github.vrcmteam.vrcm.network.api.files.data.PlatformType.*
 import io.github.vrcmteam.vrcm.presentation.compoments.*
+import io.github.vrcmteam.vrcm.service.OfficialLinkType
 import io.github.vrcmteam.vrcm.service.data.ContentReportType
 import io.github.vrcmteam.vrcm.service.data.ReportTarget
 import io.github.vrcmteam.vrcm.presentation.extensions.*
@@ -1625,7 +1626,8 @@ private fun WorldProfileTopBar(
             menuContentDescription = strings.worldProfileMoreActions,
             actions = {
                 OfficialUrlShareButton(
-                    url = "https://vrchat.com/home/world/$worldId",
+                    type = OfficialLinkType.World,
+                    id = worldId,
                     forceSharePresentation = true,
                 )
             },
