@@ -199,6 +199,7 @@ class WorldProfileScreenModelTest : MainDispatcherTest() {
 
     @Test
     fun deletionInvalidatesLateWorldRefreshBeforeItWritesCache() = runTest {
+        val allowCacheRead = CompletableDeferred<Unit>()
         val getStarted = CompletableDeferred<Unit>()
         val releaseGet = CompletableDeferred<Unit>()
         val updatedWorld = testWorld(name = "late response")
@@ -228,6 +229,7 @@ class WorldProfileScreenModelTest : MainDispatcherTest() {
                 world = testWorld(name = "cached", instances = null),
                 cachedAtEpochMilliseconds = 0L,
             ),
+            allowRead = allowCacheRead,
         )
         var model: WorldProfileScreenModel? = null
         try {
@@ -252,6 +254,7 @@ class WorldProfileScreenModelTest : MainDispatcherTest() {
 
             screenModel.loadWorldData(WorldProfileVo(worldId = "wrld_owned", authorID = "usr_owner"))
             assertFalse(screenModel.deletionState.value.isAvailable)
+            allowCacheRead.complete(Unit)
             getStarted.await()
             assertTrue(screenModel.deletionState.value.canDelete)
             assertTrue(screenModel.isLoading.value)
@@ -272,6 +275,7 @@ class WorldProfileScreenModelTest : MainDispatcherTest() {
                     clear()
                 }
             }
+            fixture.service.closeAndJoin()
             fixture.client.close()
         }
     }
@@ -399,12 +403,16 @@ private class EmptyFavoriteEntrySource : FavoriteEntrySource {
 
 private class RecordingWorldProfileCache(
     private val cached: WorldProfileCache?,
+    private val allowRead: CompletableDeferred<Unit>? = null,
 ) : WorldProfileCacheStore {
     val saved = mutableListOf<WorldProfileCache>()
     val deletedWorlds = mutableListOf<String>()
     val deleted = CompletableDeferred<Unit>()
 
-    override suspend fun load(worldId: String): WorldProfileCache? = cached
+    override suspend fun load(worldId: String): WorldProfileCache? {
+        allowRead?.await()
+        return cached
+    }
 
     override suspend fun save(cache: WorldProfileCache) {
         saved += cache

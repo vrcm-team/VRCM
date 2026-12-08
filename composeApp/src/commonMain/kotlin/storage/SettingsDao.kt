@@ -30,6 +30,7 @@ class SettingsDao(
                 friendPresenceFilter = friendPresenceFilter,
                 backgroundFriendMonitoringEnabled = backgroundFriendMonitoringEnabled,
                 clipboardReadingEnabled = clipboardReadingEnabled,
+                vrcmShareLinksEnabled = vrcmShareLinksEnabled,
                 freeStoreItemNotificationsEnabled = freeStoreItemNotificationsEnabled,
                 inventoryBundleNotificationsEnabled = inventoryBundleNotificationsEnabled,
             )
@@ -56,6 +57,7 @@ class SettingsDao(
             friendPresenceFilter = value.friendPresenceFilter
             backgroundFriendMonitoringEnabled = value.backgroundFriendMonitoringEnabled
             clipboardReadingEnabled = value.clipboardReadingEnabled
+            vrcmShareLinksEnabled = value.vrcmShareLinksEnabled
             freeStoreItemNotificationsEnabled = value.freeStoreItemNotificationsEnabled
             inventoryBundleNotificationsEnabled = value.inventoryBundleNotificationsEnabled
         }
@@ -127,6 +129,11 @@ class SettingsDao(
     var clipboardReadingEnabled: Boolean
         get() = settingsSettings.getBoolean(DaoKeys.Settings.CLIPBOARD_READING_ENABLED_KEY, true)
         set(value) = settingsSettings.putBoolean(DaoKeys.Settings.CLIPBOARD_READING_ENABLED_KEY, value)
+
+    /** 分享链接默认用 VRCM 自己的域名：对方装了 VRCM 能直接打开，没装会跳到 vrchat.com。 */
+    var vrcmShareLinksEnabled: Boolean
+        get() = settingsSettings.getBoolean(DaoKeys.Settings.VRCM_SHARE_LINKS_ENABLED_KEY, true)
+        set(value) = settingsSettings.putBoolean(DaoKeys.Settings.VRCM_SHARE_LINKS_ENABLED_KEY, value)
 
     /** 上次真正读取剪贴板时的变化标记；重启 App 后剪贴板没变也不用再读一次。 */
     var lastClipboardChangeToken: Long?

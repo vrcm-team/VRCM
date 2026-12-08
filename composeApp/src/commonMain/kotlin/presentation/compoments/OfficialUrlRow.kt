@@ -14,17 +14,25 @@ import io.github.vrcmteam.vrcm.presentation.designsystem.AppIconButton
 import io.github.vrcmteam.vrcm.presentation.designsystem.AppText
 import io.github.vrcmteam.vrcm.presentation.extensions.shareUrl
 import io.github.vrcmteam.vrcm.presentation.extensions.supportsSystemShare
+import io.github.vrcmteam.vrcm.presentation.settings.LocalSettingsState
 import io.github.vrcmteam.vrcm.presentation.settings.locale.strings
 import io.github.vrcmteam.vrcm.presentation.supports.AppIcons
+import io.github.vrcmteam.vrcm.service.OfficialLinkType
+import io.github.vrcmteam.vrcm.service.contentShareUrl
 import kotlinx.coroutines.launch
 
-/** Shares a public VRChat URL, with a clipboard fallback on unsupported platforms. */
+/**
+ * Shares the link to a piece of content, with a clipboard fallback on unsupported platforms.
+ * The link's host follows the share-link setting, see [contentShareUrl].
+ */
 @Composable
-fun OfficialUrlShareButton(
-    url: String,
+internal fun OfficialUrlShareButton(
+    type: OfficialLinkType,
+    id: String,
     modifier: Modifier = Modifier,
     forceSharePresentation: Boolean = false,
 ) {
+    val url = rememberContentShareUrl(type, id)
     val platform = getAppPlatform()
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
@@ -77,4 +85,11 @@ fun OfficialUrlShareButton(
             )
         }
     }
+}
+
+/** The share link for this content, using the host picked in settings. */
+@Composable
+internal fun rememberContentShareUrl(type: OfficialLinkType, id: String): String {
+    val useVrcmHost = LocalSettingsState.current.value.vrcmShareLinksEnabled
+    return contentShareUrl(type, id, useVrcmHost)
 }

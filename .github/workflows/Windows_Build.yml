@@ -1,0 +1,54 @@
+name: Windows Build CI
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - '.github/workflows/Windows_Build.yml'
+      - '.github/workflows/release.yml'
+      - 'composeApp/build.gradle.kts'
+      - 'composeApp/src/desktopMain/**'
+      - 'gradle/**'
+      - 'gradle.properties'
+      - 'scripts/codex-release.sh'
+      - 'scripts/prepare-windows-startup.ps1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 45
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Test Desktop and verify the Windows startup archive
+        shell: pwsh
+        run: |
+          .\gradlew.bat :composeApp:desktopTest :composeApp:createReleaseDistributable `
+            --continue --no-daemon --console=plain --stacktrace --max-workers=1 `
+            '-Dorg.gradle.jvmargs=-Xmx2048M -Dfile.encoding=UTF-8' '-Pkotlin.daemon.jvmargs=-Xmx4096M'
+          exit $LASTEXITCODE
+      - name: Collect Desktop test reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: desktop-test-reports
+          path: |
+            composeApp/build/reports/tests/desktopTest/
+            composeApp/build/test-results/desktopTest/
+          retention-days: 7

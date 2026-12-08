@@ -25,9 +25,12 @@ import io.github.alexzhirkevich.qrose.rememberQrCodePainter
 import io.github.vrcmteam.vrcm.presentation.designsystem.AppIcon
 import io.github.vrcmteam.vrcm.presentation.designsystem.AppShapes
 import io.github.vrcmteam.vrcm.presentation.designsystem.AppSurface
+import io.github.vrcmteam.vrcm.presentation.settings.LocalSettingsState
 import io.github.vrcmteam.vrcm.presentation.settings.locale.strings
 import io.github.vrcmteam.vrcm.presentation.supports.AppIcons
 import io.github.vrcmteam.vrcm.presentation.supports.WebIcons
+import io.github.vrcmteam.vrcm.service.OfficialLinkType
+import io.github.vrcmteam.vrcm.service.contentShareUrl
 import io.github.vrcmteam.vrcm.storage.meetup.MeetupQrLinkType
 import io.ktor.http.URLBuilder
 
@@ -40,18 +43,19 @@ internal sealed interface MeetupQrTarget {
     data class ProfileLink(val url: String) : MeetupQrTarget
 }
 
-/** 二维码只指向当前用户的公开 VRChat 主页，不接受任何其他内容。 */
+/**
+ * 二维码只指向当前用户的公开主页，不接受任何其他内容。
+ * 域名跟随分享链接设置：[useVrcmHost] 为 true 时用 VRCM 的域名，否则用 vrchat.com，路径相同。
+ * 旧的 [MeetupQrLinkType.VrcmDeepLink] 配置和 [MeetupQrLinkType.VrchatWeb] 生成同一个链接。
+ */
 internal fun meetupCardProfileUrl(
     userId: String,
-    linkType: MeetupQrLinkType = MeetupQrLinkType.VrchatWeb,
+    useVrcmHost: Boolean,
 ): String {
     require(Regex("usr_[A-Za-z0-9-]+").matches(userId)) {
         "Meetup card QR payload only accepts a VRChat user ID"
     }
-    return when (linkType) {
-        MeetupQrLinkType.VrchatWeb -> "https://vrchat.com/home/user/$userId"
-        MeetupQrLinkType.VrcmDeepLink -> "https://vrchat.com/home/user/$userId"
-    }
+    return contentShareUrl(OfficialLinkType.User, userId, useVrcmHost)
 }
 
 /**
@@ -68,8 +72,8 @@ internal fun meetupCardProfileLinkUrl(url: String): String {
 }
 
 /** 二维码实际编码的内容。 */
-private fun MeetupQrTarget.payload(userId: String): String = when (this) {
-    is MeetupQrTarget.Builtin -> meetupCardProfileUrl(userId, type)
+private fun MeetupQrTarget.payload(userId: String, useVrcmHost: Boolean): String = when (this) {
+    is MeetupQrTarget.Builtin -> meetupCardProfileUrl(userId, useVrcmHost)
     is MeetupQrTarget.ProfileLink -> meetupCardProfileLinkUrl(url)
 }
 
@@ -119,13 +123,14 @@ internal fun MeetupCardQrCode(
     target: MeetupQrTarget,
     modifier: Modifier = Modifier,
 ) {
+    val useVrcmHost = LocalSettingsState.current.value.vrcmShareLinksEnabled
     Box(modifier = modifier) {
         AppSurface(
             color = Color.White,
             shape = AppShapes.s,
         ) {
             Image(
-                painter = rememberQrCodePainter(target.payload(userId)),
+                painter = rememberQrCodePainter(target.payload(userId, useVrcmHost)),
                 contentDescription = "${strings.meetupCardQrDescription} · ${target.shortLabel()}",
                 modifier = Modifier.padding(6.dp).fillMaxWidth().aspectRatio(1f),
             )

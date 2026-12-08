@@ -9,6 +9,11 @@ struct iOSApp: App {
     var body: some Scene {
         WindowGroup {
             ContentView()
+                // vrcm:// links from the vrcm-team.github.io landing page; the shared parser rejects anything else.
+                // Universal Links also arrive here once a paid team adds applinks:vrcm-team.github.io to the entitlements.
+                .onOpenURL { url in
+                    MainViewControllerKt.OpenOfficialLink(url: url.absoluteString)
+                }
         }
     }
 }

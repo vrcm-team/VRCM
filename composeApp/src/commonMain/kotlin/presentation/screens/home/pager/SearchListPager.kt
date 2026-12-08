@@ -177,7 +177,7 @@ fun PublicSearchContent(
     Column(modifier.fillMaxSize()) {
         PublicSearchTabRow(
             pagerState = pagerState,
-            tabs = listOf(strings.users, strings.worlds, strings.groups),
+            tabs = listOf(strings.players, strings.worlds, strings.groups),
         )
         SearchTextField(
             modifier = Modifier.fillMaxWidth().padding(start = 16.dp, top = 12.dp, end = 16.dp),

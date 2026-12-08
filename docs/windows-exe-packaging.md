@@ -89,6 +89,10 @@ composeApp/build/compose/binaries/main-release/app/VRCM/runtime/
 
 `installer/VRCM.iss` 的 `SourceDir` 必须指向这个完整的 `VRCM` 目录，不能只复制 `VRCM.exe`。应用运行依赖 `app/` 中的 JAR 和 `runtime/` 中的 Java Runtime。
 
+Windows x64 的 release 任务会在独立的临时配置下打开并关闭主窗口，使用发行目录内的 JVM 和 JAR 生成 `app/startup.jsa`（AppCDS），并验证入口类确实从归档加载。构建环境需要能打开桌面窗口。
+
+Inno Setup 会随程序一并安装归档。复制发行目录时应保留 JAR 的修改时间，供 JVM 校验归档。归档缺失或不兼容时，JVM 会回到常规类加载流程。
+
 ### Desktop ProGuard 约束
 
 当前 Desktop release 必须关闭 ProGuard：
