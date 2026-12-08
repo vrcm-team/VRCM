@@ -564,6 +564,7 @@ private fun PrivacyDataSections(platform: AppPlatform) {
                         isClearingCache = true
                         try {
                             diskCache?.clear()
+                            imageLoader.memoryCache?.clear()
                             accountCacheManager.clearAll(includeStatistics = false)
                             groupProfileCacheStore.clearAll()
                             worldProfileCacheStore.clearAll()

@@ -117,6 +117,15 @@ class HomeScreenModel(
                 .drop(1)
                 .collect { clearOverlays() }
         }
+        decorationResolver?.let { resolver ->
+            viewModelScope.launch {
+                resolver.cacheInvalidationEpoch
+                    .drop(1)
+                    .collect {
+                        syncProfileDecorations(_currentUser.value, force = true)
+                    }
+            }
+        }
     }
 
     private fun refreshCurrentUser() =
@@ -129,13 +138,16 @@ class HomeScreenModel(
                 }
         }
 
-    private fun syncProfileDecorations(user: CurrentUserData?) {
+    private fun syncProfileDecorations(
+        user: CurrentUserData?,
+        force: Boolean = false,
+    ) {
         val resolver = decorationResolver ?: return
         val iconFrameId = user?.iconFrame?.trim().orEmpty()
         val profileEffectId = user?.profileEffect?.trim().orEmpty()
         val key = iconFrameId to profileEffectId
         val previousJob = synchronized(decorationSyncLock) {
-            if (syncedDecorationIds == key) return
+            if (!force && syncedDecorationIds == key) return
             syncedDecorationIds = key
             decorationSyncJob.also { decorationSyncJob = null }
         }

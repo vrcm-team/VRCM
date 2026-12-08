@@ -657,6 +657,66 @@ class DecorationResolverTest {
     }
 
     @Test
+    fun clearingOrPruningDecorationCacheInvalidatesMemoryAndSessionRefreshState() = resolverTest {
+        source.handler = { templateId ->
+            template(templateId, asset("mainAnimation", "https://cdn/$templateId-main.webp"))
+        }
+        loader.handler = { url, _ -> url.encodeToByteArray() }
+        val instance = resolver()
+
+        val initial = instance.refresh(listOf("inv_keep", "inv_drop"))
+        assertEquals(2, instance.peekMemoryCached(listOf("inv_keep", "inv_drop")).size)
+        assertTrue(instance.needsSessionRefresh(listOf("inv_keep", "inv_drop")).isEmpty())
+        val initialEpoch = instance.cacheInvalidationEpoch.value
+
+        // Pruning with all templates retained must not bump the epoch or evict memory.
+        assetStore.pruneDecorations(setOf("inv_keep", "inv_drop"))
+        assertEquals(initialEpoch, instance.cacheInvalidationEpoch.value)
+        assertEquals(2, instance.peekMemoryCached(listOf("inv_keep", "inv_drop")).size)
+
+        // Pruning a template invalidates in-memory refs so deleted files are never served.
+        assetStore.pruneDecorations(setOf("inv_keep"))
+        assertTrue(instance.cacheInvalidationEpoch.value > initialEpoch)
+        assertTrue(instance.peekMemoryCached(listOf("inv_keep", "inv_drop")).isEmpty())
+        assertEquals(listOf("inv_keep", "inv_drop"), instance.needsSessionRefresh(listOf("inv_keep", "inv_drop")))
+
+        // Re-refresh populates cache again, then full cache clear invalidates and allows re-download.
+        instance.refresh(listOf("inv_drop"))
+        val afterPruneRefreshEpoch = instance.cacheInvalidationEpoch.value
+        assertEquals(DecorationRenderMode.Animated, instance.peekMemoryCached(listOf("inv_drop"))["inv_drop"]?.mode)
+
+        cacheDao.clearAll()
+        assetStore.clearDecorationCache()
+        assertTrue(instance.cacheInvalidationEpoch.value > afterPruneRefreshEpoch)
+        assertTrue(instance.peekMemoryCached(listOf("inv_drop")).isEmpty())
+        assertEquals(listOf("inv_drop"), instance.needsSessionRefresh(listOf("inv_drop")))
+
+        val redownloaded = instance.refresh(listOf("inv_drop")).getValue("inv_drop")
+        assertEquals(DecorationRenderMode.Animated, redownloaded.mode)
+        assertTrue(assetStore.exists(assertNotNull(redownloaded.asset)))
+        assertEquals(initial.getValue("inv_drop").asset, redownloaded.asset)
+    }
+
+    @Test
+    fun clearDecorationCacheDuringInFlightRefreshDoesNotPoisonMemoryCache() = resolverTest {
+        val instance = resolver()
+        source.handler = { templateId ->
+            template(templateId, asset("mainAnimation", "https://cdn/$templateId-race.webp"))
+        }
+        loader.handler = { url, _ ->
+            // Simulate user tapping "Clear Cache" while a decoration download is in flight.
+            cacheDao.clearAll()
+            assetStore.clearDecorationCache()
+            url.encodeToByteArray()
+        }
+
+        instance.refresh(listOf("inv_race"))
+
+        assertTrue(instance.peekMemoryCached(listOf("inv_race")).isEmpty())
+        assertEquals(listOf("inv_race"), instance.needsSessionRefresh(listOf("inv_race")))
+    }
+
+    @Test
     fun inventoryDecorationTemplateSourceResolvesPublicCosmeticsIndexBeforeTemplateFallback() = runTest {
         val paths = mutableListOf<String>()
         val client = HttpClient(MockEngine) {

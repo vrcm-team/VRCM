@@ -2,6 +2,10 @@ package io.github.vrcmteam.vrcm.storage.meetup
 
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import okio.ByteString.Companion.toByteString
 import okio.FileSystem
@@ -31,6 +35,11 @@ class MeetupCardAssetStore(
     private val root: Path,
     private val nowMillis: () -> Long = { Clock.System.now().toEpochMilliseconds() },
 ) {
+    private val _decorationCacheEpoch = MutableStateFlow(0L)
+
+    /** 每次清空或回收装饰磁盘缓存时递增，供上层内存缓存零 I/O 感知失效。 */
+    val decorationCacheEpoch: StateFlow<Long> = _decorationCacheEpoch.asStateFlow()
+
     suspend fun writePhoto(
         ownerId: String,
         bytes: ByteArray,
@@ -94,16 +103,22 @@ class MeetupCardAssetStore(
 
     suspend fun clearDecorationCache() = withContext(meetupCardAssetIoDispatcher) {
         fileSystem.deleteRecursively(root / "decorations", mustExist = false)
+        _decorationCacheEpoch.update { it + 1L }
     }
 
     suspend fun pruneDecorations(retainedTemplateIds: Set<String>) = withContext(meetupCardAssetIoDispatcher) {
         retainedTemplateIds.forEach { requireValidId(it, "templateId") }
         val decorations = root / "decorations"
         if (fileSystem.metadataOrNull(decorations)?.isDirectory != true) return@withContext
+        var deletedAny = false
         fileSystem.list(decorations).forEach { templateDirectory ->
             if (templateDirectory.name !in retainedTemplateIds) {
                 fileSystem.deleteRecursively(templateDirectory, mustExist = false)
+                deletedAny = true
             }
+        }
+        if (deletedAny) {
+            _decorationCacheEpoch.update { it + 1L }
         }
     }
 

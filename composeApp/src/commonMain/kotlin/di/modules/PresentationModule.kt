@@ -5,7 +5,6 @@ import coil3.PlatformContext
 import coil3.disk.DiskCache
 import coil3.network.ktor3.KtorNetworkFetcherFactory
 import coil3.request.crossfade
-import coil3.util.DebugLogger
 import io.github.vrcmteam.vrcm.presentation.screens.auth.AuthScreenModel
 import io.github.vrcmteam.vrcm.presentation.screens.activity.FriendActivityTimelineModel
 import io.github.vrcmteam.vrcm.presentation.favorites.AuthenticatedFavoriteEntrySource
@@ -281,8 +280,6 @@ val presentationModule: Module = module {
     configThemeColor()
 }
 
-private const val CoilDiskCacheMaxBytes = 256L * 1024L * 1024L
-
 private val imageLoaderDefinition: Definition<ImageLoader> = {
     val context = get<PlatformContext>()
     ImageLoader.Builder(context)
@@ -291,7 +288,7 @@ private val imageLoaderDefinition: Definition<ImageLoader> = {
         }
         .diskCache {
             DiskCache.Builder()
-                .maxSizeBytes(CoilDiskCacheMaxBytes)
+                .maxSizePercent(0.03)
                 .directory(FileSystem.SYSTEM_TEMPORARY_DIRECTORY / "vrcm_coil_disk_cache")
                 .build()
         }
