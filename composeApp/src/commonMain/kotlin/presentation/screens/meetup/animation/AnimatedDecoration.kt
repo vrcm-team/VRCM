@@ -4,6 +4,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.RememberObserver
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
@@ -12,7 +13,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -25,16 +25,18 @@ import coil3.ImageLoader
 import coil3.compose.AsyncImage
 import io.github.vrcmteam.vrcm.service.meetup.DecorationRenderMode
 import io.github.vrcmteam.vrcm.service.meetup.ResolvedDecoration
+import io.github.vrcmteam.vrcm.storage.meetup.MeetupAssetRef
 import io.github.vrcmteam.vrcm.storage.meetup.MeetupCardAssetStore
 import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import org.koin.compose.koinInject
 
 /** 装饰当前可绘制的画面：动画的某一帧，或静态回退图。 */
@@ -57,10 +59,11 @@ class DecorationVisualState internal constructor(
 )
 
 /**
- * 官方 Profile Decoration 播放器（延迟帧读取版）：
+ * 官方 Profile Decoration 播放器（延迟帧读取 + 跨页面引用计数复用版）：
  * - [enabled] 控制是否展示装饰；[playing] 控制是否允许解码与推进帧（用于抽屉收起、共享元素转场或滚出可视区时暂停）；
+ * - 同一素材在抽屉与资料页间共享同一份解码实例与当前帧，转场放大时首帧即可续画，不重新读盘、不重新解码；
  * - Animated 资产的读盘与解码均在 [Dispatchers.IO] 执行，不阻塞主线程；
- * - 仅在 Lifecycle RESUMED 且 [enabled] && [playing] 时推进帧，离开组合释放全部帧与解码器。
+ * - 仅在 Lifecycle RESUMED 且存在活跃订阅者时推进帧；当最后一个订阅者离开组合时释放全部帧与解码器。
  */
 @Composable
 fun rememberDecorationVisualState(
@@ -71,76 +74,49 @@ fun rememberDecorationVisualState(
     val assetStore: MeetupCardAssetStore = koinInject()
     val decoder: AnimatedWebpDecoder = koinInject()
     val lifecycleOwner = LocalLifecycleOwner.current
-    // 播放器只跟着素材走：暂停或转场时不销毁解码器，恢复时就地续播。
     val animatedAsset = decoration
         ?.takeIf { it.mode == DecorationRenderMode.Animated }
         ?.asset
-    val frameBitmapState = remember(animatedAsset) { mutableStateOf<ImageBitmap?>(null) }
-    var animationFailed by remember(animatedAsset) { mutableStateOf(false) }
-    val playback = remember(animatedAsset) { DecorationPlayback() }
+    val subscriberToken = remember { Any() }
+    val lease = remember(animatedAsset, assetStore, decoder) {
+        animatedAsset?.let { asset ->
+            SharedDecorationLease(
+                pool = DefaultSharedDecorationPool,
+                key = SharedDecorationKey(asset, assetStore, decoder),
+            )
+        }
+    }
+    val sharedEntry = lease?.entry
     val playbackActive by rememberUpdatedState(enabled && playing)
     var isResumed by remember(lifecycleOwner) {
         mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
     }
 
-    LaunchedEffect(animatedAsset) {
-        val asset = animatedAsset ?: return@LaunchedEffect
-        // 被替换的帧不能在解码线程立即关闭：显示列表可能仍引用旧位图
-        //（Android 上表现为 "trying to use a recycled bitmap"）。
-        // 等两个 Choreographer 帧、让重组与重录制完成后再关闭。
-        launch {
-            for (frame in playback.retiredFrames) {
-                withFrameNanos {}
-                withFrameNanos {}
-                frame.close()
-            }
-        }
-        // 抽屉未打开、页面正处于共享元素转场或退到后台时，延后到可见且静止后再读盘解码，避免抢占转场帧率。
-        snapshotFlow { playbackActive && isResumed }.first { it }
-        val animation = try {
-            withContext(Dispatchers.IO) {
-                val bytes = assetStore.read(asset)
-                decoder.decode(bytes)
-            }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            animationFailed = true
-            return@LaunchedEffect
-        }
-        playback.attach(animation)
-        animation.start(
-            onFrame = { frame -> playback.push(frame)?.let { frameBitmapState.value = it } },
-            onError = {
-                // 运行期失败只暂停并切静态回退；帧统一在离开组合时释放。
-                playback.pause()
-                animationFailed = true
-            },
-        )
-        if (!playbackActive || !isResumed) {
-            animation.pause()
+    // 被替换的旧帧由存活的 Compose 订阅者等待两个 Choreographer 帧后再关闭，
+    // 避免 Android 显示列表仍引用旧位图时触发 "trying to use a recycled bitmap"。
+    LaunchedEffect(sharedEntry) {
+        val entry = sharedEntry ?: return@LaunchedEffect
+        for (frame in entry.playback.retiredFrames) {
+            withFrameNanos {}
+            withFrameNanos {}
+            frame.close()
         }
     }
-    // 关掉开关或转场中只停帧，不动播放器；重新可见时就地续播。
-    LaunchedEffect(animatedAsset, enabled, playing, isResumed) {
-        if (animatedAsset == null) return@LaunchedEffect
-        if (enabled && playing && isResumed) {
-            playback.resume()
-        } else {
-            playback.pause()
-        }
+    // 抽屉未打开、转场中或切后台时只暂停本订阅者，不销毁共享播放器；恢复时就地续播。
+    LaunchedEffect(sharedEntry, enabled, playing, isResumed) {
+        val entry = sharedEntry ?: return@LaunchedEffect
+        entry.setSubscriberActive(subscriberToken, enabled && playing && isResumed)
     }
-    DisposableEffect(animatedAsset, lifecycleOwner) {
+    DisposableEffect(sharedEntry, lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                // 应用回前台时，被开关关掉或处于暂停态的装饰不该跟着恢复播放。
                 Lifecycle.Event.ON_RESUME -> {
                     isResumed = true
-                    if (playbackActive) playback.resume()
+                    sharedEntry?.setSubscriberActive(subscriberToken, playbackActive)
                 }
                 Lifecycle.Event.ON_PAUSE -> {
                     isResumed = false
-                    playback.pause()
+                    sharedEntry?.setSubscriberActive(subscriberToken, false)
                 }
                 else -> Unit
             }
@@ -148,11 +124,12 @@ fun rememberDecorationVisualState(
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
-            playback.release()
+            sharedEntry?.setSubscriberActive(subscriberToken, false)
         }
     }
 
     val asset = decoration?.asset
+    val animationFailed = sharedEntry?.animationFailedState?.value == true
     val staticModel = remember(decoration, enabled, animationFailed) {
         when {
             !enabled || decoration == null || asset == null -> null
@@ -161,14 +138,14 @@ fun rememberDecorationVisualState(
             else -> decoration.staticFallback?.let(assetStore::model)
         }
     }
-    val visualState = remember(decoration, enabled, animationFailed, staticModel, frameBitmapState) {
+    val visualState = remember(decoration, enabled, animationFailed, staticModel, sharedEntry) {
         derivedStateOf {
             when {
                 !enabled || decoration == null || asset == null -> null
                 decoration.mode == DecorationRenderMode.Unavailable -> null
                 decoration.mode == DecorationRenderMode.Static -> staticModel?.let(DecorationVisual::Static)
                 animationFailed -> staticModel?.let(DecorationVisual::Static)
-                else -> frameBitmapState.value?.let(DecorationVisual::Frame)
+                else -> sharedEntry?.frameBitmapState?.value?.let(DecorationVisual::Frame)
                     ?: staticModel?.let(DecorationVisual::Static)
             }
         }
@@ -239,11 +216,153 @@ fun DecorationVisualImage(
     }
 }
 
+internal data class SharedDecorationKey(
+    val asset: MeetupAssetRef,
+    val assetStore: MeetupCardAssetStore,
+    val decoder: AnimatedWebpDecoder,
+)
+
+internal class SharedDecorationPool {
+    private val lock = SynchronizedObject()
+    private val entries = mutableMapOf<SharedDecorationKey, SharedDecorationEntry>()
+
+    fun acquire(key: SharedDecorationKey): SharedDecorationEntry = synchronized(lock) {
+        entries.getOrPut(key) { SharedDecorationEntry(key) }.also { it.refCount++ }
+    }
+
+    fun release(entry: SharedDecorationEntry) {
+        val shouldDispose = synchronized(lock) {
+            entry.refCount = (entry.refCount - 1).coerceAtLeast(0)
+            if (entry.refCount == 0 && entries[entry.key] === entry) {
+                entries.remove(entry.key)
+                true
+            } else {
+                false
+            }
+        }
+        if (shouldDispose) {
+            entry.dispose()
+        }
+    }
+
+    internal fun activeEntryCount(): Int = synchronized(lock) { entries.size }
+}
+
+internal class SharedDecorationEntry(
+    val key: SharedDecorationKey,
+) {
+    private val controlLock = SynchronizedObject()
+    private val activeSubscribers = mutableSetOf<Any>()
+    private val decodeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var decodeStarted = false
+    private var disposed = false
+
+    internal var refCount: Int = 0
+    internal val playback = DecorationPlayback()
+    internal val frameBitmapState = mutableStateOf<ImageBitmap?>(null)
+    internal val animationFailedState = mutableStateOf(false)
+
+    fun setSubscriberActive(subscriberToken: Any, active: Boolean) {
+        var shouldStartDecode = false
+        var shouldResume = false
+        var shouldPause = false
+        synchronized(controlLock) {
+            if (disposed) return
+            if (active) {
+                activeSubscribers.add(subscriberToken)
+                if (!decodeStarted) {
+                    decodeStarted = true
+                    shouldStartDecode = true
+                } else {
+                    shouldResume = true
+                }
+            } else {
+                activeSubscribers.remove(subscriberToken)
+                if (activeSubscribers.isEmpty()) {
+                    shouldPause = true
+                }
+            }
+        }
+        when {
+            shouldStartDecode -> startDecode()
+            shouldResume -> playback.resume()
+            shouldPause -> playback.pause()
+        }
+    }
+
+    private fun startDecode() {
+        decodeScope.launch {
+            val animation = try {
+                val bytes = key.assetStore.read(key.asset)
+                key.decoder.decode(bytes)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                animationFailedState.value = true
+                return@launch
+            }
+            playback.attach(animation)
+            animation.start(
+                onFrame = { frame -> playback.push(frame)?.let { frameBitmapState.value = it } },
+                onError = {
+                    playback.pause()
+                    animationFailedState.value = true
+                },
+            )
+            val shouldPauseNow = synchronized(controlLock) {
+                disposed || activeSubscribers.isEmpty()
+            }
+            if (shouldPauseNow) {
+                playback.pause()
+            }
+        }
+    }
+
+    fun dispose() {
+        synchronized(controlLock) {
+            if (disposed) return
+            disposed = true
+            activeSubscribers.clear()
+        }
+        decodeScope.cancel()
+        playback.release()
+    }
+}
+
+private class SharedDecorationLease(
+    private val pool: SharedDecorationPool,
+    key: SharedDecorationKey,
+) : RememberObserver {
+    private val lock = SynchronizedObject()
+    private var released = false
+    val entry: SharedDecorationEntry = pool.acquire(key)
+
+    override fun onRemembered() = Unit
+
+    override fun onForgotten() = releaseOnce()
+
+    override fun onAbandoned() = releaseOnce()
+
+    private fun releaseOnce() {
+        val shouldRelease = synchronized(lock) {
+            if (released) false else {
+                released = true
+                true
+            }
+        }
+        if (shouldRelease) {
+            pool.release(entry)
+        }
+    }
+}
+
+private val DefaultSharedDecorationPool = SharedDecorationPool()
+
 /**
  * 播放器与帧的所有权边界。帧在解码线程到达，被替换的帧进入退休队列，
  * 由 UI 侧协程延迟关闭；[release] 后到达的帧立即关闭。
  */
-private class DecorationPlayback {
+internal class DecorationPlayback {
     private val lock = SynchronizedObject()
     private val retired = Channel<OwnedAnimationFrame>(Channel.UNLIMITED)
     private var current: OwnedAnimationFrame? = null

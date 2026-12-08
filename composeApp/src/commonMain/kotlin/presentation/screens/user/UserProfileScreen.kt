@@ -1,6 +1,7 @@
 package io.github.vrcmteam.vrcm.presentation.screens.user
 
 import androidx.compose.animation.*
+import androidx.compose.animation.SharedTransitionScope.ResizeMode
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -23,6 +24,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import io.github.vrcmteam.vrcm.presentation.animations.NoClip
 import io.github.vrcmteam.vrcm.presentation.designsystem.*
 import io.github.vrcmteam.vrcm.presentation.navigation.AppDetailRoute
 import org.koin.compose.viewmodel.koinViewModel
@@ -72,6 +74,7 @@ import io.github.vrcmteam.vrcm.service.data.ReportTarget
 import io.github.vrcmteam.vrcm.service.InviteMessageAction
 import io.github.vrcmteam.vrcm.service.FriendActivityEvent
 import io.github.vrcmteam.vrcm.service.FriendActivityEventType
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
@@ -124,10 +127,23 @@ data class UserProfileScreen(
         val visibleCreatedAvatars = remember(userProfileScreenModel.createdAvatars, deletedAvatarIds) {
             userProfileScreenModel.createdAvatars.filterNot { it.id in deletedAvatarIds }
         }
+        // 入场共享元素转场落定前仅挂载首屏（横幅/头像/身份/简介），待转场结束再触发远端刷新与屏外重列表，避免转场中途掉帧。
+        val sharedTransitionScope = LocalSharedTransitionScreenScope.current
+        var hasSettledAfterTransition by remember(userProfileVO.id) {
+            mutableStateOf(sharedTransitionScope?.isTransitionActive != true)
+        }
+        LaunchedEffect(userProfileVO.id, sharedTransitionScope) {
+            if (hasSettledAfterTransition) return@LaunchedEffect
+            if (sharedTransitionScope != null) {
+                snapshotFlow { sharedTransitionScope.isTransitionActive }.first { !it }
+            }
+            hasSettledAfterTransition = true
+        }
 
-        LaunchedEffect(userProfileVO.id) {
+        LaunchedEffect(userProfileVO.id, hasSettledAfterTransition) {
             userProfileScreenModel.setPlayerChatboxModerationTarget(userProfileVO.id)
             userProfileScreenModel.setPlayerVoiceModerationTarget(userProfileVO.id)
+            if (!hasSettledAfterTransition) return@LaunchedEffect
             userProfileScreenModel.refreshUser(userProfileVO.id)
             userProfileScreenModel.refreshPlayerBlockStatus(localeStrings.profileBlockStatusLoadFailed)
             userProfileScreenModel.refreshPlayerInteractionStatus(interactionLoadFailedMessage)
@@ -276,11 +292,40 @@ data class UserProfileScreen(
             }
         }
 
+        val bannerCachedPlaceholderKey = (bannerVisual as? ProfileBannerVisual.Image)?.let {
+            profileBannerMemoryCacheKey(currentUser.id, it.displayUrl)
+        }
+        val avatarCachedPlaceholderKey = avatarDisplayUrl.takeIf(String::isNotBlank)?.let {
+            profileAvatarMemoryCacheKey(currentUser.id, it)
+        }
+
         CompositionLocalProvider(LocalSharedSuffixKey provides sharedSuffixKey) {
             UserProfileScaffold(
-                avatarSharedModifier = Modifier.sharedBoundsBy("${userProfileVO.id}UserIcon"),
+                bannerSharedModifier = Modifier.sharedBoundsBy(
+                    key = "${userProfileVO.id}ProfileBanner",
+                    resizeMode = ResizeMode.scaleToBounds(ContentScale.Crop, Alignment.Center),
+                    zIndexInOverlay = 0f,
+                ),
+                bannerEffectSharedModifier = Modifier.sharedBoundsBy(
+                    key = "${userProfileVO.id}ProfileEffect",
+                    resizeMode = ResizeMode.scaleToBounds(ContentScale.FillWidth, Alignment.TopCenter),
+                    zIndexInOverlay = 1f,
+                ),
+                avatarSharedModifier = Modifier.sharedBoundsBy(
+                    key = "${userProfileVO.id}UserIcon",
+                    resizeMode = ResizeMode.scaleToBounds(ContentScale.Crop, Alignment.Center),
+                    zIndexInOverlay = 2f,
+                ),
+                iconFrameSharedModifier = Modifier.sharedBoundsBy(
+                    key = "${userProfileVO.id}UserIconFrame",
+                    resizeMode = ResizeMode.scaleToBounds(ContentScale.Fit, Alignment.Center),
+                    zIndexInOverlay = 3f,
+                    clipInOverlayDuringTransition = NoClip,
+                ),
                 banner = bannerVisual,
+                bannerCachedPlaceholderKey = bannerCachedPlaceholderKey,
                 avatarUrl = avatarDisplayUrl.takeIf(String::isNotBlank),
+                avatarCachedPlaceholderKey = avatarCachedPlaceholderKey,
                 iconFrame = decorations.iconFrame,
                 profileEffect = decorations.profileEffect,
                 onReturn = { currentNavigator.pop() },
@@ -312,6 +357,7 @@ data class UserProfileScreen(
                     friendActivityEvents = userProfileScreenModel.friendActivityEvents,
                     contentMinHeight = contentMinHeight,
                     animateGroupEntrance = animateGroupEntrance,
+                    mountHeavySections = hasSettledAfterTransition,
                     onLoadWorlds = { userProfileScreenModel.loadCreatedWorlds(userProfileVO.id) },
                     onLoadAvatars = { userProfileScreenModel.loadCreatedAvatars() },
                     onLoadFavoritedWorlds = { userProfileScreenModel.loadFavoritedWorlds(userProfileVO.id) },
@@ -1163,6 +1209,7 @@ private fun ColumnScope.ProfileContent(
     friendActivityEvents: List<io.github.vrcmteam.vrcm.service.FriendActivityEvent>,
     contentMinHeight: Dp,
     animateGroupEntrance: Boolean,
+    mountHeavySections: Boolean,
     onLoadWorlds: () -> Unit,
     onLoadAvatars: () -> Unit,
     onLoadFavoritedWorlds: () -> Unit,
@@ -1173,8 +1220,9 @@ private fun ColumnScope.ProfileContent(
     val scope = rememberCoroutineScope()
     val localeStrings = strings
 
-    // 加载创建的世界和模型
-    LaunchedEffect(currentUser.id, currentUser.isSelf) {
+    // 加载创建的世界和模型（延后到入场共享转场落定后触发，避免转场中途并发网络/列表重组）
+    LaunchedEffect(currentUser.id, currentUser.isSelf, mountHeavySections) {
+        if (!mountHeavySections) return@LaunchedEffect
         onLoadWorlds()
         onLoadFavoritedWorlds()
         if (currentUser.isSelf) {
@@ -1242,6 +1290,9 @@ private fun ColumnScope.ProfileContent(
         userProfileVO = currentUser,
         latestBioChange = latestBioChange,
     )
+
+    // 简介以下均为首屏外重列表（群组/世界/模型/收藏），等 300ms 转场结束后再挂载，零视觉跳动且大幅降低转场布局压力。
+    if (!mountHeavySections) return
 
     if (!currentUser.isSelf && friendActivitySummary != null) {
         FriendActivitySection(

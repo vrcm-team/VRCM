@@ -2,6 +2,7 @@ package io.github.vrcmteam.vrcm.presentation.compoments
 
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionScope.ResizeMode
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -19,6 +20,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
@@ -62,6 +64,7 @@ fun UserStateIcon(
     userStatus: UserStatus? = null,
     location: String? = null,
     cachedPlaceholderKey: String? = null,
+    memoryCacheKey: String? = null,
 ) {
     val isHollow = isHollowUserStatus(userStatus, location)
     AImage(
@@ -73,6 +76,7 @@ fun UserStateIcon(
         imageData = iconUrl.orEmpty(),
         contentDescription = "UserStateIcon",
         cachedPlaceholderKey = cachedPlaceholderKey,
+        memoryCacheKey = memoryCacheKey,
     )
 }
 
@@ -398,6 +402,15 @@ fun UserInfoRow(
             }
             if (hasPronouns) {
                 AppText(
+                    modifier = Modifier.enableIf(sharedUserId != null) {
+                        sharedBoundsBy(
+                            key = "${sharedUserId}UserPronouns",
+                            suffixKey = sharedSuffixKey,
+                            resizeMode = SharedTextBoundsResizeMode,
+                            boundsTransform = TextBoundsTransform,
+                            clipInOverlayDuringTransition = NoClip,
+                        )
+                    },
                     text = pronouns.orEmpty(),
                     style = AppTheme.type.caption1,
                     color = AppTheme.colors.secondaryLabel,
@@ -406,7 +419,19 @@ fun UserInfoRow(
                 )
             }
             if (isSupporter) {
-                VrcPlusIcon(modifier = Modifier.size(iconSize * 0.8f))
+                VrcPlusIcon(
+                    modifier = Modifier
+                        .enableIf(sharedUserId != null) {
+                            sharedBoundsBy(
+                                key = "${sharedUserId}UserSupporterIcon",
+                                suffixKey = sharedSuffixKey,
+                                resizeMode = ResizeMode.scaleToBounds(ContentScale.Fit, Alignment.Center),
+                                boundsTransform = TextBoundsTransform,
+                                clipInOverlayDuringTransition = NoClip,
+                            )
+                        }
+                        .size(iconSize * 0.8f),
+                )
             }
         },
     ) { measurables, constraints ->
@@ -537,6 +562,15 @@ fun UserStatusRow(
     ) {
         UserStatusIndicator(
             modifier = Modifier
+                .enableIf(sharedUserId != null) {
+                    sharedBoundsBy(
+                        key = "${sharedUserId}UserStatusDot",
+                        suffixKey = sharedSuffixKey,
+                        resizeMode = ResizeMode.scaleToBounds(ContentScale.Fit, Alignment.Center),
+                        boundsTransform = TextBoundsTransform,
+                        clipInOverlayDuringTransition = NoClip,
+                    )
+                }
                 .size(iconSize)
                 .enableIf(animatedVisibilityScope != null){
                     sharedBoundsBy(

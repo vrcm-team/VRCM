@@ -170,7 +170,8 @@ private val OverlayBackHandler: @Composable (Boolean, () -> Unit) -> Unit = { en
 
 fun AnimatedContentTransitionScope<Scene<AppRoute>>.selectTransition(isPop: Boolean): ContentTransform =
     when {
-        isTransitioningOn<HomeScreen, UserProfileScreen>() -> slideScreenTransition(isPop)
+        // 横幅、主题、头像、头像框、名字、代词、状态均由共享元素承担放大运动，屏幕层只淡入淡出避免双重缩放与整屏重绘。
+        isTransitioningOn<HomeScreen, UserProfileScreen>() -> fadeScreenTransition()
         isTransitioningOn<HomeScreen, WorldProfileScreen>() -> slideScreenTransition(isPop)
         isTransitioningOn<HomeScreen, GroupProfileScreen>() -> slideScreenTransition(isPop)
         isTransitioningOn<HomeScreen, AvatarProfileScreen>() -> slideScreenTransition(isPop)

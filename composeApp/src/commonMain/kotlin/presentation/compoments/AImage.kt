@@ -27,6 +27,7 @@ import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.compose.AsyncImage
 import coil3.compose.AsyncImagePainter
+import coil3.memory.MemoryCache
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import coil3.size.Precision
@@ -39,9 +40,14 @@ internal fun createAImageRequest(
     imageUrl: String,
     loadOriginalSize: Boolean,
     cachedPlaceholderKey: String?,
+    memoryCacheKey: String? = null,
+    crossfadeEnabled: Boolean = true,
 ): ImageRequest = ImageRequest.Builder(platformContext)
     .data(imageUrl)
     .apply {
+        memoryCacheKey
+            ?.takeIf { it.isNotBlank() }
+            ?.let(::memoryCacheKey)
         cachedPlaceholderKey
             ?.takeIf { it.isNotBlank() }
             ?.let(::placeholderMemoryCacheKey)
@@ -49,8 +55,12 @@ internal fun createAImageRequest(
             size(Size.ORIGINAL)
             precision(Precision.EXACT)
         }
+        if (crossfadeEnabled) {
+            crossfade(600)
+        } else {
+            crossfade(false)
+        }
     }
-    .crossfade(600)
     .build()
 
 /**
@@ -110,6 +120,7 @@ fun AImage(
     contentScale: ContentScale = ContentScale.Crop,
     loadOriginalSize: Boolean = false,
     cachedPlaceholderKey: String? = null,
+    memoryCacheKey: String? = null,
     spriteGridSize: Int = 1,
 ) {
     // VRChat 用空串表示"没有图片"：交给 Coil 只会找不到能加载空地址的 fetcher 而报错，直接画兜底图。
@@ -130,17 +141,36 @@ fun AImage(
     }
     val imageLoader: ImageLoader = koinInject()
     val platformContext = koinInject<PlatformContext>()
-    val isLoading = remember(imageData) { mutableStateOf(true) }
+    // 共享转场目标页若已在 Coil 内存缓存中命中源页占位图，则跳过闪烁动画与 600ms 淡入，首帧直接出图无重载感。
+    val hasMemoryPlaceholder = remember(imageData, cachedPlaceholderKey, memoryCacheKey, imageLoader) {
+        val cache = imageLoader.memoryCache ?: return@remember false
+        val placeholderHit = cachedPlaceholderKey
+            ?.takeIf { it.isNotBlank() }
+            ?.let { cache[MemoryCache.Key(it)] != null } == true
+        val directHit = memoryCacheKey
+            ?.takeIf { it.isNotBlank() }
+            ?.let { cache[MemoryCache.Key(it)] != null } == true
+        placeholderHit || directHit
+    }
+    val isLoading = remember(imageData, hasMemoryPlaceholder) { mutableStateOf(!hasMemoryPlaceholder) }
     // 雪碧图必须解码完整分辨率再裁剪首帧，否则 Coil 按缩略图容器降采样会导致首帧模糊。
     val effectiveLoadOriginalSize = loadOriginalSize || spriteGridSize > 1
     val imageRequest: Any? =
         when (imageData) {
-            is String -> remember(imageData, effectiveLoadOriginalSize, cachedPlaceholderKey) {
+            is String -> remember(
+                imageData,
+                effectiveLoadOriginalSize,
+                cachedPlaceholderKey,
+                memoryCacheKey,
+                hasMemoryPlaceholder,
+            ) {
                 createAImageRequest(
                     platformContext = platformContext,
                     imageUrl = imageData,
                     loadOriginalSize = effectiveLoadOriginalSize,
                     cachedPlaceholderKey = cachedPlaceholderKey,
+                    memoryCacheKey = memoryCacheKey,
+                    crossfadeEnabled = !hasMemoryPlaceholder,
                 )
             }
             is ImageRequest -> imageData
@@ -177,7 +207,7 @@ fun AImage(
             transform = spriteTransform,
             onState = { state ->
                 when (state) {
-                    is AsyncImagePainter.State.Loading -> isLoading.value = true
+                    is AsyncImagePainter.State.Loading -> if (!hasMemoryPlaceholder) isLoading.value = true
                     is AsyncImagePainter.State.Success,
                     is AsyncImagePainter.State.Error -> isLoading.value = false
                     AsyncImagePainter.State.Empty -> Unit
@@ -198,7 +228,7 @@ fun AImage(
             placeholder = effectivePlaceholder,
             error = error,
             contentScale = contentScale,
-            onLoading = { isLoading.value = true },
+            onLoading = { if (!hasMemoryPlaceholder) isLoading.value = true },
             onSuccess = { isLoading.value = false },
             onError = { isLoading.value = false },
         )

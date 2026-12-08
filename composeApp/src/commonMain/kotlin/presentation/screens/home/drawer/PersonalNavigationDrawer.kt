@@ -2,6 +2,7 @@ package io.github.vrcmteam.vrcm.presentation.screens.home.drawer
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionScope.ResizeMode
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -38,6 +39,8 @@ import io.github.vrcmteam.vrcm.presentation.extensions.enableIf
 import io.github.vrcmteam.vrcm.presentation.screens.meetup.animation.DecorationVisualImage
 import io.github.vrcmteam.vrcm.presentation.screens.meetup.animation.rememberDecorationVisualState
 import io.github.vrcmteam.vrcm.presentation.screens.user.ProfileBannerVisual
+import io.github.vrcmteam.vrcm.presentation.screens.user.profileAvatarMemoryCacheKey
+import io.github.vrcmteam.vrcm.presentation.screens.user.profileBannerMemoryCacheKey
 import io.github.vrcmteam.vrcm.presentation.settings.locale.strings
 import io.github.vrcmteam.vrcm.presentation.supports.AppIcons
 import io.github.vrcmteam.vrcm.service.meetup.ResolvedDecoration
@@ -193,29 +196,45 @@ private fun ProfileCard(
                         .height(ProfileBannerHeight)
                         .clipToBounds(),
                 ) {
+                    val bannerModifier = Modifier
+                        .enableIf(loaded && sharedElementsEnabled) {
+                            sharedBoundsBy(
+                                key = "${userId}ProfileBanner",
+                                suffixKey = sharedSuffixKey,
+                                resizeMode = ResizeMode.scaleToBounds(ContentScale.Crop, Alignment.Center),
+                                zIndexInOverlay = 0f,
+                            )
+                        }
+                        .fillMaxSize()
                     when (val banner = user?.banner ?: ProfileBannerVisual.Default) {
                         is ProfileBannerVisual.Image -> AImage(
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = bannerModifier,
                             imageData = banner.displayUrl,
                             contentDescription = null,
                             contentScale = ContentScale.Crop,
+                            memoryCacheKey = userId?.let { profileBannerMemoryCacheKey(it, banner.displayUrl) },
                         )
                         is ProfileBannerVisual.SolidColor -> Box(
-                            Modifier
-                                .fillMaxSize()
-                                .background(Color(banner.argb)),
+                            bannerModifier.background(Color(banner.argb)),
                         )
                         ProfileBannerVisual.Default -> Box(
-                            Modifier
-                                .fillMaxSize()
-                                .background(AppTheme.colors.tintSoft),
+                            bannerModifier.background(AppTheme.colors.tintSoft),
                         )
                     }
                     DecorationVisualImage(
                         state = profileEffectState,
                         contentScale = ContentScale.FillWidth,
                         alignment = Alignment.TopCenter,
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier
+                            .enableIf(loaded && sharedElementsEnabled && profileEffectState.hasVisual) {
+                                sharedBoundsBy(
+                                    key = "${userId}ProfileEffect",
+                                    suffixKey = sharedSuffixKey,
+                                    resizeMode = ResizeMode.scaleToBounds(ContentScale.FillWidth, Alignment.TopCenter),
+                                    zIndexInOverlay = 1f,
+                                )
+                            }
+                            .fillMaxSize(),
                     )
                 }
                 Box(
@@ -241,15 +260,32 @@ private fun ProfileCard(
                                 sharedBoundsBy(
                                     key = "${userId}UserIcon",
                                     suffixKey = sharedSuffixKey,
+                                    resizeMode = ResizeMode.scaleToBounds(ContentScale.Crop, Alignment.Center),
+                                    zIndexInOverlay = 2f,
                                 )
                             }
                             .size(ProfileAvatarSize),
                         iconUrl = user?.avatarUrl,
+                        memoryCacheKey = if (userId != null && !user?.avatarUrl.isNullOrBlank()) {
+                            profileAvatarMemoryCacheKey(userId, user.avatarUrl)
+                        } else {
+                            null
+                        },
                     )
                     DecorationVisualImage(
                         state = iconFrameState,
                         contentScale = ContentScale.Fit,
-                        modifier = Modifier.matchParentSize(),
+                        modifier = Modifier
+                            .enableIf(loaded && sharedElementsEnabled && iconFrameState.hasVisual) {
+                                sharedBoundsBy(
+                                    key = "${userId}UserIconFrame",
+                                    suffixKey = sharedSuffixKey,
+                                    resizeMode = ResizeMode.scaleToBounds(ContentScale.Fit, Alignment.Center),
+                                    zIndexInOverlay = 3f,
+                                    clipInOverlayDuringTransition = NoClip,
+                                )
+                            }
+                            .matchParentSize(),
                     )
                 }
             }
@@ -282,12 +318,33 @@ private fun ProfileCard(
                         overflow = TextOverflow.Ellipsis,
                     )
                     if (user?.isSupporter == true) {
-                        VrcPlusIcon(Modifier.size(16.dp))
+                        VrcPlusIcon(
+                            modifier = Modifier
+                                .enableIf(loaded && sharedElementsEnabled) {
+                                    sharedBoundsBy(
+                                        key = "${userId}UserSupporterIcon",
+                                        suffixKey = sharedSuffixKey,
+                                        resizeMode = ResizeMode.scaleToBounds(ContentScale.Fit, Alignment.Center),
+                                        boundsTransform = TextBoundsTransform,
+                                        clipInOverlayDuringTransition = NoClip,
+                                    )
+                                }
+                                .size(16.dp),
+                        )
                     }
                 }
                 user?.pronouns?.takeIf { it.isNotBlank() }?.let { pronouns ->
                     AppText(
-                        pronouns,
+                        text = pronouns,
+                        modifier = Modifier.enableIf(loaded && sharedElementsEnabled) {
+                            sharedBoundsBy(
+                                key = "${userId}UserPronouns",
+                                suffixKey = sharedSuffixKey,
+                                resizeMode = SharedTextBoundsResizeMode,
+                                boundsTransform = TextBoundsTransform,
+                                clipInOverlayDuringTransition = NoClip,
+                            )
+                        },
                         style = AppTheme.type.subheadline,
                         color = AppTheme.colors.secondaryLabel,
                         maxLines = 2,
@@ -312,6 +369,15 @@ private fun ProfileCard(
                 ) {
                     UserStatusIndicator(
                         modifier = Modifier
+                            .enableIf(loaded && sharedElementsEnabled) {
+                                sharedBoundsBy(
+                                    key = "${userId}UserStatusDot",
+                                    suffixKey = sharedSuffixKey,
+                                    resizeMode = ResizeMode.scaleToBounds(ContentScale.Fit, Alignment.Center),
+                                    boundsTransform = TextBoundsTransform,
+                                    clipInOverlayDuringTransition = NoClip,
+                                )
+                            }
                             .size(10.dp)
                             .enableIf(loaded && sharedElementsEnabled) {
                                 sharedBoundsBy(

@@ -128,9 +128,14 @@ internal fun computeMorphingAvatarGeometry(
 @Composable
 internal fun UserProfileScaffold(
     modifier: Modifier = Modifier,
+    bannerSharedModifier: Modifier = Modifier,
+    bannerEffectSharedModifier: Modifier = Modifier,
     avatarSharedModifier: Modifier = Modifier,
+    iconFrameSharedModifier: Modifier = Modifier,
     banner: ProfileBannerVisual,
+    bannerCachedPlaceholderKey: String? = null,
     avatarUrl: String?,
+    avatarCachedPlaceholderKey: String? = null,
     iconFrame: ResolvedDecoration?,
     profileEffect: ResolvedDecoration?,
     onReturn: () -> Unit,
@@ -160,8 +165,8 @@ internal fun UserProfileScaffold(
             ((scrollState.value / headerHeight.value) * 20f).coerceAtLeast(0f).toDp()
         }
 
-        // 装饰播放器使用延迟帧读取：逐帧刷新仅重组叶子 Image，不触发整页脚手架重组；
-        // 共享元素转场中与横幅滚出可视区时暂停推进帧，避免抢占转场主线程与 GPU 预算。
+        // 装饰播放器使用延迟帧读取 + 跨页面共享池：逐帧刷新仅重组叶子 Image；
+        // 共享元素转场期间暂停推进帧，直接复用抽屉当前帧无缝放大，转场落定后立刻续播。
         val iconFrameState = rememberDecorationVisualState(
             decoration = iconFrame,
             playing = !isTransitionActive,
@@ -197,11 +202,12 @@ internal fun UserProfileScaffold(
                     .fillMaxWidth(),
                 color = AppTheme.colors.groupedBackground,
             ) {
-                // 头图与信息卡片是内容层：顶栏玻璃按钮采样它做模糊。
+                // 头图与信息卡片是内容层：顶栏玻璃按钮采样它做模糊；
+                // 转场期间暂不挂 Haze 采样源，避免 300ms 内每帧全屏离屏拷贝与 26dp 高斯模糊。
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .glassBackdropSource(glassBackdrop),
+                        .then(if (!isTransitionActive) Modifier.glassBackdropSource(glassBackdrop) else Modifier),
                     propagateMinConstraints = true,
                 ) {
                     ProfileHeaderBanner(
@@ -210,6 +216,8 @@ internal fun UserProfileScaffold(
                         easedExpandRatio = easedExpandRatio,
                         blurDp = blurDp,
                         banner = banner,
+                        bannerSharedModifier = bannerSharedModifier,
+                        bannerCachedPlaceholderKey = bannerCachedPlaceholderKey,
                         onBannerClick = if (expandRatio > 0.2f) onBannerClick else null,
                     )
                     UserProfileBottomCard(
@@ -232,11 +240,12 @@ internal fun UserProfileScaffold(
                         offsetDp = offsetDp,
                         easedExpandRatio = easedExpandRatio,
                         profileEffectState = profileEffectState,
+                        bannerEffectSharedModifier = bannerEffectSharedModifier,
                     )
                 }
 
-                // 顶部玻璃导航栏
-                CompositionLocalProvider(LocalGlassBackdrop provides glassBackdrop) {
+                // 顶部玻璃导航栏：转场期间走设计系统高填充回退，落定瞬间切回实时 Liquid Glass。
+                CompositionLocalProvider(LocalGlassBackdrop provides glassBackdrop.takeUnless { isTransitionActive }) {
                     TopMenuBar(
                         topBarHeight = TopBarHeight,
                         sysTopPadding = sysTopPadding,
@@ -253,8 +262,10 @@ internal fun UserProfileScaffold(
                 MorphingProfileAvatar(
                     geometry = avatarGeometry,
                     avatarUrl = avatarUrl,
+                    avatarCachedPlaceholderKey = avatarCachedPlaceholderKey,
                     iconFrameState = iconFrameState,
                     avatarSharedModifier = avatarSharedModifier,
+                    iconFrameSharedModifier = iconFrameSharedModifier,
                     onClick = {
                         if (avatarGeometry.morphProgress >= CollapseScrollToTopThreshold) {
                             scrollToTopController.scrollToTop(
@@ -278,6 +289,8 @@ private fun ProfileHeaderBanner(
     easedExpandRatio: Float,
     blurDp: Dp,
     banner: ProfileBannerVisual,
+    bannerSharedModifier: Modifier,
+    bannerCachedPlaceholderKey: String?,
     onBannerClick: ((String) -> Unit)?,
 ) {
     val bottomCorner = (HeaderContactCornerDp * easedExpandRatio).dp
@@ -297,23 +310,22 @@ private fun ProfileHeaderBanner(
                     }
                 ),
         ) {
+            val contentModifier = Modifier
+                .then(bannerSharedModifier)
+                .fillMaxSize()
             when (banner) {
                 is ProfileBannerVisual.Image -> AImage(
-                    modifier = Modifier
-                        .fillMaxSize()
+                    modifier = contentModifier
                         .then(if (blurDp > 0.dp) Modifier.blur(blurDp) else Modifier),
                     imageData = banner.displayUrl,
                     contentScale = ContentScale.Crop,
+                    cachedPlaceholderKey = bannerCachedPlaceholderKey,
                 )
                 is ProfileBannerVisual.SolidColor -> Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color(banner.argb)),
+                    modifier = contentModifier.background(Color(banner.argb)),
                 )
                 ProfileBannerVisual.Default -> Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(AppTheme.colors.tintSoft),
+                    modifier = contentModifier.background(AppTheme.colors.tintSoft),
                 )
             }
         }
@@ -326,6 +338,7 @@ private fun ProfileEffectOverlay(
     offsetDp: Dp,
     easedExpandRatio: Float,
     profileEffectState: DecorationVisualState,
+    bannerEffectSharedModifier: Modifier,
 ) {
     val bottomCorner = (HeaderContactCornerDp * easedExpandRatio).dp
     val shape = RoundedCornerShape(bottomStart = bottomCorner, bottomEnd = bottomCorner)
@@ -342,6 +355,7 @@ private fun ProfileEffectOverlay(
                 contentScale = ContentScale.FillWidth,
                 alignment = Alignment.TopCenter,
                 modifier = Modifier
+                    .then(bannerEffectSharedModifier)
                     .fillMaxSize()
                     .alpha(easedExpandRatio),
             )
@@ -397,8 +411,10 @@ private fun UserProfileBottomCard(
 private fun MorphingProfileAvatar(
     geometry: MorphingAvatarGeometry,
     avatarUrl: String?,
+    avatarCachedPlaceholderKey: String?,
     iconFrameState: DecorationVisualState,
     avatarSharedModifier: Modifier,
+    iconFrameSharedModifier: Modifier,
     onClick: () -> Unit,
 ) {
     val hasIconFrame = iconFrameState.hasVisual
@@ -427,11 +443,14 @@ private fun MorphingProfileAvatar(
                 imageData = avatarUrl,
                 contentDescription = "UserIcon",
                 contentScale = ContentScale.Crop,
+                cachedPlaceholderKey = avatarCachedPlaceholderKey,
             )
             DecorationVisualImage(
                 state = iconFrameState,
                 contentScale = ContentScale.Fit,
-                modifier = Modifier.matchParentSize(),
+                modifier = Modifier
+                    .then(if (hasIconFrame) iconFrameSharedModifier else Modifier)
+                    .matchParentSize(),
             )
         }
     }

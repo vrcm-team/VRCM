@@ -611,9 +611,11 @@ private fun HomePersonalDrawer(
     val profileDecorations by model.profileDecorations.collectAsState()
     var currentDialog by LocationDialogContent.current
     var statusVisible by remember(currentUser?.id) { mutableStateOf(true) }
-    val suffix = rememberContainerTransformToken("home-user:${model.userId}") ?: LocalSharedSuffixKey.current
+    // 使用独立于首页顶栏头像的共享后缀，避免抽屉展开时首页背后同 key 元素与抽屉争抢共享边界。
+    val suffix = rememberContainerTransformToken("home-drawer-user:${model.userId}")
+        ?: "${LocalSharedSuffixKey.current}:drawer"
     // 从抽屉跳转时不收起抽屉：返回首页时它还展开在原处；
-    // 进出个人资料时，头像、名字、状态也就能在抽屉和详情页之间来回共享过渡
+    // 进出个人资料时，横幅、主题、头像、头像框、名字、代词与状态即可在抽屉和详情页间无缝共享过渡
     PersonalNavigationDrawer(
         drawerState = drawerState,
         gesturesEnabled = gesturesEnabled,
