@@ -1,6 +1,7 @@
 package io.github.vrcmteam.vrcm.presentation.compoments
 
 import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionScope.ResizeMode
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,6 +16,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.vrcmteam.vrcm.core.extensions.toLocalDateTime
@@ -117,6 +119,8 @@ fun LazyItemScope.renderUserItem(
                 modifier = Modifier.sharedBoundsBy(
                     key = "${user.id}UserIcon",
                     suffixKey = sharedSuffixKey,
+                    resizeMode = ResizeMode.scaleToBounds(ContentScale.Crop, Alignment.Center),
+                    zIndexInOverlay = 2f,
                 ).size(SearchResultLeadingSize),
                 iconUrl = user.iconUrl,
             )
@@ -147,13 +151,19 @@ fun LazyItemScope.renderUserItem(
                 )
                 return@SearchResultItem
             }
-            // 离线用户显示最后活动时间
-            val lastSeenAt = user.lastSeenAt()
-            if (user.status != UserStatus.Offline || lastSeenAt == null) return@SearchResultItem
+            // 离线用户显示最后活动时间（记住格式化结果避免列表滑动重组反复解析 ISO 时间）
+            val lastSeenText = remember(user.status, user.lastLogin, user.lastActivity) {
+                if (user.status != UserStatus.Offline) {
+                    null
+                } else {
+                    user.lastSeenAt()?.toLocalDateTime()?.ignoredFormat?.takeIf(String::isNotBlank)
+                }
+            }
+            if (lastSeenText == null) return@SearchResultItem
             AppText(
-                text = lastSeenAt.toLocalDateTime()?.ignoredFormat.orEmpty(),
+                text = lastSeenText,
                 style = AppTheme.type.caption2Emphasized,
-                maxLines = 1
+                maxLines = 1,
             )
         }
     )

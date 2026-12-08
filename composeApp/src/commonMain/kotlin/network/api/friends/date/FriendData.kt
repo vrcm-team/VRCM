@@ -37,6 +37,10 @@ data class FriendData(
     override val pronouns: String? = null,
     override val bannerType: String? = null,
     override val bannerUrl: String? = null,
+    override val bannerCustomUrl: String? = null,
+    override val bannerColor: String? = null,
+    override val iconFrame: String? = null,
+    override val profileEffect: String? = null,
 ) : IUser {
     /**
      * Friend-list responses can omit the legacy `userIcon` field while still

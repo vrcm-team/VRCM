@@ -1,6 +1,7 @@
 package io.github.vrcmteam.vrcm.service.meetup
 
 import com.russhwolf.settings.MapSettings
+import io.github.vrcmteam.vrcm.network.api.inventory.InventoryApi
 import io.github.vrcmteam.vrcm.network.api.inventory.data.InventoryTemplateAsset
 import io.github.vrcmteam.vrcm.network.api.inventory.data.InventoryTemplateData
 import io.github.vrcmteam.vrcm.network.api.inventory.data.InventoryTemplateMetadata
@@ -17,12 +18,15 @@ import io.github.vrcmteam.vrcm.storage.meetup.MeetupCardAssetStore
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
+import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.plugins.defaultRequest
 import io.ktor.http.Headers
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
+import io.ktor.serialization.kotlinx.json.json
 import io.ktor.utils.io.ByteReadChannel
+import kotlinx.serialization.json.Json
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 import okio.IOException
@@ -650,6 +654,94 @@ class DecorationResolverTest {
             listOf("inv_missing"),
             instance.needsSessionRefresh(listOf("inv_cached", "inv_missing")),
         )
+    }
+
+    @Test
+    fun inventoryDecorationTemplateSourceResolvesPublicCosmeticsIndexBeforeTemplateFallback() = runTest {
+        val paths = mutableListOf<String>()
+        val client = HttpClient(MockEngine) {
+            install(ContentNegotiation) {
+                json(Json { ignoreUnknownKeys = true })
+            }
+            engine {
+                addHandler { request ->
+                    paths += request.url.encodedPath
+                    when (request.url.encodedPath) {
+                        "/api/1/cosmetics/index/iconFrame" -> respond(
+                            content = ByteReadChannel(
+                                """[{"id":"invt_other_frame","metadata":{"assets":[{"type":"mainAnimation","url":"https://cdn/frame.webp"}]}}]"""
+                                    .encodeToByteArray(),
+                            ),
+                            status = HttpStatusCode.OK,
+                            headers = headersOf(HttpHeaders.ContentType, "application/json"),
+                        )
+                        "/api/1/cosmetics/index/profileEffect" -> respond(
+                            content = ByteReadChannel(
+                                """[{"id":"invt_other_effect","metadata":{"assets":[{"type":"mainAnimation","url":"https://cdn/effect.webp"}]}}]"""
+                                    .encodeToByteArray(),
+                            ),
+                            status = HttpStatusCode.OK,
+                            headers = headersOf(HttpHeaders.ContentType, "application/json"),
+                        )
+                        "/api/1/cosmetics/index/nameplateEffect" -> respond(
+                            content = ByteReadChannel("[]".encodeToByteArray()),
+                            status = HttpStatusCode.OK,
+                            headers = headersOf(HttpHeaders.ContentType, "application/json"),
+                        )
+                        "/api/1/inventory/template/invt_private_only" -> respond(
+                            content = ByteReadChannel(
+                                """{"id":"invt_private_only","metadata":{"assets":[{"type":"base","url":"https://cdn/private.png"}]}}"""
+                                    .encodeToByteArray(),
+                            ),
+                            status = HttpStatusCode.OK,
+                            headers = headersOf(HttpHeaders.ContentType, "application/json"),
+                        )
+                        else -> respond(
+                            content = ByteReadChannel("""{"error":{"message":"Not Found"}}""".encodeToByteArray()),
+                            status = HttpStatusCode.NotFound,
+                            headers = headersOf(HttpHeaders.ContentType, "application/json"),
+                        )
+                    }
+                }
+            }
+            defaultRequest { url("https://api.vrchat.cloud/api/1/") }
+        }
+
+        try {
+            val source = InventoryDecorationTemplateSource(InventoryApi(client))
+
+            // Resolves unowned other-player frame & effect from public cosmetics index without hitting /inventory/template.
+            val frame = source.getTemplate("invt_other_frame")
+            assertEquals("invt_other_frame", frame.id)
+            assertEquals("https://cdn/frame.webp", frame.metadata.assets.single().url)
+
+            val effect = source.getTemplate("invt_other_effect")
+            assertEquals("invt_other_effect", effect.id)
+            assertEquals("https://cdn/effect.webp", effect.metadata.assets.single().url)
+
+            // Repeated lookup hits the in-memory index with zero extra network calls.
+            val frameAgain = source.getTemplate("invt_other_frame")
+            assertEquals("invt_other_frame", frameAgain.id)
+            assertEquals(
+                listOf("/api/1/cosmetics/index/iconFrame", "/api/1/cosmetics/index/profileEffect"),
+                paths,
+            )
+
+            // Unknown template falls back to /inventory/template/{id}.
+            val privateTemplate = source.getTemplate("invt_private_only")
+            assertEquals("invt_private_only", privateTemplate.id)
+            assertEquals(
+                listOf(
+                    "/api/1/cosmetics/index/iconFrame",
+                    "/api/1/cosmetics/index/profileEffect",
+                    "/api/1/cosmetics/index/nameplateEffect",
+                    "/api/1/inventory/template/invt_private_only",
+                ),
+                paths,
+            )
+        } finally {
+            client.close()
+        }
     }
 
     private fun resolverTest(block: suspend ResolverFixture.() -> Unit) = runTest {

@@ -204,6 +204,7 @@ internal fun UserProfileScaffold(
             ) {
                 // 头图与信息卡片是内容层：顶栏玻璃按钮采样它做模糊；
                 // 转场期间暂不挂 Haze 采样源，避免 300ms 内每帧全屏离屏拷贝与 26dp 高斯模糊。
+                val bannerTargetPx = with(LocalDensity.current) { maxWidth.roundToPx() }
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -216,6 +217,7 @@ internal fun UserProfileScaffold(
                         easedExpandRatio = easedExpandRatio,
                         blurDp = blurDp,
                         banner = banner,
+                        bannerTargetPx = bannerTargetPx,
                         bannerSharedModifier = bannerSharedModifier,
                         bannerCachedPlaceholderKey = bannerCachedPlaceholderKey,
                         onBannerClick = if (expandRatio > 0.2f) onBannerClick else null,
@@ -289,6 +291,7 @@ private fun ProfileHeaderBanner(
     easedExpandRatio: Float,
     blurDp: Dp,
     banner: ProfileBannerVisual,
+    bannerTargetPx: Int,
     bannerSharedModifier: Modifier,
     bannerCachedPlaceholderKey: String?,
     onBannerClick: ((String) -> Unit)?,
@@ -314,13 +317,19 @@ private fun ProfileHeaderBanner(
                 .then(bannerSharedModifier)
                 .fillMaxSize()
             when (banner) {
-                is ProfileBannerVisual.Image -> AImage(
-                    modifier = contentModifier
-                        .then(if (blurDp > 0.dp) Modifier.blur(blurDp) else Modifier),
-                    imageData = banner.displayUrl,
-                    contentScale = ContentScale.Crop,
-                    cachedPlaceholderKey = bannerCachedPlaceholderKey,
-                )
+                is ProfileBannerVisual.Image -> {
+                    val resolvedBannerUrl = remember(banner.displayUrl, bannerTargetPx) {
+                        io.github.vrcmteam.vrcm.network.api.files.FileApi
+                            .normalizeImageUrlForTargetPx(banner.displayUrl, bannerTargetPx)
+                    }
+                    AImage(
+                        modifier = contentModifier
+                            .then(if (blurDp > 0.dp) Modifier.blur(blurDp) else Modifier),
+                        imageData = resolvedBannerUrl,
+                        contentScale = ContentScale.Crop,
+                        cachedPlaceholderKey = bannerCachedPlaceholderKey,
+                    )
+                }
                 is ProfileBannerVisual.SolidColor -> Box(
                     modifier = contentModifier.background(Color(banner.argb)),
                 )
@@ -444,6 +453,7 @@ private fun MorphingProfileAvatar(
                 contentDescription = "UserIcon",
                 contentScale = ContentScale.Crop,
                 cachedPlaceholderKey = avatarCachedPlaceholderKey,
+                memoryCacheKey = avatarCachedPlaceholderKey,
             )
             DecorationVisualImage(
                 state = iconFrameState,

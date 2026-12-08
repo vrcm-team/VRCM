@@ -295,9 +295,7 @@ data class UserProfileScreen(
         val bannerCachedPlaceholderKey = (bannerVisual as? ProfileBannerVisual.Image)?.let {
             profileBannerMemoryCacheKey(currentUser.id, it.displayUrl)
         }
-        val avatarCachedPlaceholderKey = avatarDisplayUrl.takeIf(String::isNotBlank)?.let {
-            profileAvatarMemoryCacheKey(currentUser.id, it)
-        }
+        val normalizedAvatarUrl = rememberVrcAvatarImageUrl(avatarDisplayUrl).takeIf(String::isNotBlank)
 
         CompositionLocalProvider(LocalSharedSuffixKey provides sharedSuffixKey) {
             UserProfileScaffold(
@@ -324,8 +322,8 @@ data class UserProfileScreen(
                 ),
                 banner = bannerVisual,
                 bannerCachedPlaceholderKey = bannerCachedPlaceholderKey,
-                avatarUrl = avatarDisplayUrl.takeIf(String::isNotBlank),
-                avatarCachedPlaceholderKey = avatarCachedPlaceholderKey,
+                avatarUrl = normalizedAvatarUrl,
+                avatarCachedPlaceholderKey = normalizedAvatarUrl,
                 iconFrame = decorations.iconFrame,
                 profileEffect = decorations.profileEffect,
                 onReturn = { currentNavigator.pop() },
@@ -2172,11 +2170,13 @@ private fun UserProfileIdentity(
             sharedUserId = sharedUserId,
             pronouns = userProfileVO.pronouns,
             leadingCompensation = 0.dp,
+            enableDetailSharedElements = true,
         )
         UserStatusRow(
             canCopy = true,
             user = userProfileVO,
             sharedUserId = sharedUserId,
+            enableDetailSharedElements = true,
         )
         ProfileDetailsRow(userProfileVO)
     }

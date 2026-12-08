@@ -85,4 +85,34 @@ class ProfileAppearanceResolverTest {
         assertEquals(iconThumb, resolveProfileAvatarDisplayUrl(user))
         assertEquals(iconOriginal, resolveProfileAvatarPreviewUrl(user))
     }
+
+    @Test
+    fun normalizeImageUrlForTargetPxSelectsAppropriateBucketAndPreservesNonVrcUrls() {
+        val originalFile = "https://api.vrchat.cloud/api/1/file/file_071a3f63-6140-4ad4-a6dc-e6b25405df30/3/file"
+        val largeImage = "https://api.vrchat.cloud/api/1/image/file_071a3f63-6140-4ad4-a6dc-e6b25405df30/3/1024"
+
+        assertEquals(
+            "https://api.vrchat.cloud/api/1/image/file_071a3f63-6140-4ad4-a6dc-e6b25405df30/3/128",
+            io.github.vrcmteam.vrcm.network.api.files.FileApi.normalizeImageUrlForTargetPx(originalFile, 96),
+        )
+        assertEquals(
+            "https://api.vrchat.cloud/api/1/image/file_071a3f63-6140-4ad4-a6dc-e6b25405df30/3/256",
+            io.github.vrcmteam.vrcm.network.api.files.FileApi.normalizeImageUrlForTargetPx(largeImage, 220),
+        )
+        assertEquals(
+            "https://api.vrchat.cloud/api/1/image/file_071a3f63-6140-4ad4-a6dc-e6b25405df30/3/512",
+            io.github.vrcmteam.vrcm.network.api.files.FileApi.normalizeImageUrlForTargetPx(originalFile, 480),
+        )
+        assertEquals(
+            "https://api.vrchat.cloud/api/1/image/file_071a3f63-6140-4ad4-a6dc-e6b25405df30/3/1024",
+            io.github.vrcmteam.vrcm.network.api.files.FileApi.normalizeImageUrlForTargetPx(originalFile, 1080),
+        )
+        assertEquals(
+            "https://assets.vrchat.com/badges/supporter.png",
+            io.github.vrcmteam.vrcm.network.api.files.FileApi.normalizeImageUrlForTargetPx(
+                "https://assets.vrchat.com/badges/supporter.png",
+                220,
+            ),
+        )
+    }
 }

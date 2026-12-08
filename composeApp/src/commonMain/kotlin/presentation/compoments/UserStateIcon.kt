@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -33,6 +34,7 @@ import io.github.vrcmteam.vrcm.core.shared.SharedFlowCentre
 import io.github.vrcmteam.vrcm.network.api.attributes.IUser
 import io.github.vrcmteam.vrcm.network.api.attributes.LocationType
 import io.github.vrcmteam.vrcm.network.api.attributes.UserStatus
+import io.github.vrcmteam.vrcm.network.api.files.FileApi
 import io.github.vrcmteam.vrcm.network.api.friends.date.FriendData
 import io.github.vrcmteam.vrcm.network.api.invite.InviteApi
 import io.github.vrcmteam.vrcm.presentation.animations.NoClip
@@ -50,12 +52,29 @@ import io.github.vrcmteam.vrcm.presentation.supports.AppIcons
 import io.github.vrcmteam.vrcm.presentation.theme.GameColor
 import io.github.vrcmteam.vrcm.service.AuthService
 import kotlin.math.ceil
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
 
 private val FriendIconItemWidth = 60.dp
+
+/** 应用内普通头像的最大展示逻辑尺寸（资料页头部展开态 84.dp），统一按屏幕密度映射到同一 VRChat CDN 分辨率档位。 */
+private const val MaxProfileAvatarDisplayDp = 84f
+
+/**
+ * 按当前屏幕密度把玩家头像 URL 归一到 VRChat CDN 合适分辨率档位（如普通手机 256px、1x 桌面 128px），
+ * 使好友列表、房间卡片、侧边抽屉与资料页共享同一张轻量化磁盘/内存缓存图，避免列表滑动下载 1024px 或原图。
+ */
+@Composable
+fun rememberVrcAvatarImageUrl(rawUrl: String?): String {
+    val density = LocalDensity.current.density
+    return remember(rawUrl, density) {
+        val targetPx = (MaxProfileAvatarDisplayDp * density).roundToInt()
+        FileApi.normalizeImageUrlForTargetPx(rawUrl, targetPx)
+    }
+}
 
 @Composable
 fun UserStateIcon(
@@ -67,16 +86,19 @@ fun UserStateIcon(
     memoryCacheKey: String? = null,
 ) {
     val isHollow = isHollowUserStatus(userStatus, location)
+    val resolvedIconUrl = rememberVrcAvatarImageUrl(iconUrl)
+    val effectiveMemoryCacheKey = memoryCacheKey?.takeIf(String::isNotBlank)
+        ?: resolvedIconUrl.takeIf(String::isNotBlank)
     AImage(
         modifier = Modifier
             .then(modifier)
             .enableIf(userStatus != null) { drawSateCircle(GameColor.Status.fromValue(userStatus), hollow = isHollow) }
             .aspectRatio(1f)
             .clip(CircleShape),
-        imageData = iconUrl.orEmpty(),
+        imageData = resolvedIconUrl,
         contentDescription = "UserStateIcon",
-        cachedPlaceholderKey = cachedPlaceholderKey,
-        memoryCacheKey = memoryCacheKey,
+        cachedPlaceholderKey = cachedPlaceholderKey ?: effectiveMemoryCacheKey,
+        memoryCacheKey = effectiveMemoryCacheKey,
     )
 }
 
@@ -363,6 +385,7 @@ fun UserInfoRow(
     sharedSuffixKey: String? = null,
     pronouns: String? = null,
     leadingCompensation: Dp = (-4).dp,
+    enableDetailSharedElements: Boolean = false,
 ) {
     val userNameText = @Composable {
         AppText(
@@ -402,7 +425,7 @@ fun UserInfoRow(
             }
             if (hasPronouns) {
                 AppText(
-                    modifier = Modifier.enableIf(sharedUserId != null) {
+                    modifier = Modifier.enableIf(enableDetailSharedElements && sharedUserId != null) {
                         sharedBoundsBy(
                             key = "${sharedUserId}UserPronouns",
                             suffixKey = sharedSuffixKey,
@@ -421,7 +444,7 @@ fun UserInfoRow(
             if (isSupporter) {
                 VrcPlusIcon(
                     modifier = Modifier
-                        .enableIf(sharedUserId != null) {
+                        .enableIf(enableDetailSharedElements && sharedUserId != null) {
                             sharedBoundsBy(
                                 key = "${sharedUserId}UserSupporterIcon",
                                 suffixKey = sharedSuffixKey,
@@ -529,6 +552,7 @@ fun UserStatusRow(
     animatedVisibilityScope: AnimatedVisibilityScope? =  null,
     sharedUserId: String? = user?.id,
     sharedSuffixKey: String? = null,
+    enableDetailSharedElements: Boolean = false,
 ) {
     val statusText = @Composable {
         AppText(
@@ -562,7 +586,7 @@ fun UserStatusRow(
     ) {
         UserStatusIndicator(
             modifier = Modifier
-                .enableIf(sharedUserId != null) {
+                .enableIf(enableDetailSharedElements && sharedUserId != null) {
                     sharedBoundsBy(
                         key = "${sharedUserId}UserStatusDot",
                         suffixKey = sharedSuffixKey,

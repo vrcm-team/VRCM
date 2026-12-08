@@ -141,8 +141,4 @@ private fun String?.toBannerImageOrDefault(): ProfileBannerVisual {
 internal fun profileBannerMemoryCacheKey(userId: String, displayUrl: String): String =
     "profile-banner:$userId:$displayUrl"
 
-/** Shared Coil memory cache key for handoff of a user's circular avatar across shared transitions. */
-internal fun profileAvatarMemoryCacheKey(userId: String, displayUrl: String): String =
-    "profile-avatar:$userId:$displayUrl"
-
 private fun String?.normalizedNonBlank(): String? = this?.trim()?.takeIf(String::isNotEmpty)

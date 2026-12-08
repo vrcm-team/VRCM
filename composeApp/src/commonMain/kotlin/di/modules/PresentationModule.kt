@@ -281,6 +281,8 @@ val presentationModule: Module = module {
     configThemeColor()
 }
 
+private const val CoilDiskCacheMaxBytes = 256L * 1024L * 1024L
+
 private val imageLoaderDefinition: Definition<ImageLoader> = {
     val context = get<PlatformContext>()
     ImageLoader.Builder(context)
@@ -289,12 +291,11 @@ private val imageLoaderDefinition: Definition<ImageLoader> = {
         }
         .diskCache {
             DiskCache.Builder()
-                .maxSizePercent(0.03)
+                .maxSizeBytes(CoilDiskCacheMaxBytes)
                 .directory(FileSystem.SYSTEM_TEMPORARY_DIRECTORY / "vrcm_coil_disk_cache")
                 .build()
         }
         .crossfade(500)
-        .logger(DebugLogger())
         .build()
 }
 

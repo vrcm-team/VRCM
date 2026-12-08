@@ -39,7 +39,6 @@ import io.github.vrcmteam.vrcm.presentation.extensions.enableIf
 import io.github.vrcmteam.vrcm.presentation.screens.meetup.animation.DecorationVisualImage
 import io.github.vrcmteam.vrcm.presentation.screens.meetup.animation.rememberDecorationVisualState
 import io.github.vrcmteam.vrcm.presentation.screens.user.ProfileBannerVisual
-import io.github.vrcmteam.vrcm.presentation.screens.user.profileAvatarMemoryCacheKey
 import io.github.vrcmteam.vrcm.presentation.screens.user.profileBannerMemoryCacheKey
 import io.github.vrcmteam.vrcm.presentation.settings.locale.strings
 import io.github.vrcmteam.vrcm.presentation.supports.AppIcons
@@ -266,11 +265,6 @@ private fun ProfileCard(
                             }
                             .size(ProfileAvatarSize),
                         iconUrl = user?.avatarUrl,
-                        memoryCacheKey = if (userId != null && !user?.avatarUrl.isNullOrBlank()) {
-                            profileAvatarMemoryCacheKey(userId, user.avatarUrl)
-                        } else {
-                            null
-                        },
                     )
                     DecorationVisualImage(
                         state = iconFrameState,

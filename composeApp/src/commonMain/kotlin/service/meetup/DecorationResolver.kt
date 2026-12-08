@@ -19,6 +19,8 @@ import kotlinx.io.readByteArray
 import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import okio.IOException
 
 /** Rendering strategy selected for a resolved profile decoration. */
@@ -44,12 +46,55 @@ interface DecorationTemplateSource {
     suspend fun getTemplate(templateId: String): InventoryTemplateData
 }
 
-/** Adapts the VRChat inventory API to the decoration template source boundary. */
+/**
+ * Adapts VRChat's public cosmetics index and inventory template API to [DecorationTemplateSource].
+ *
+ * `GET inventory/template/{id}` can fail for cosmetics not owned by the signed-in account,
+ * so other players' `iconFrame` / `profileEffect` templates are resolved from the public
+ * `GET cosmetics/index/{type}` catalog first (cached in memory for the session), with
+ * `inventory/template/{id}` retained as fallback.
+ */
 class InventoryDecorationTemplateSource(
     private val inventoryApi: InventoryApi,
 ) : DecorationTemplateSource {
-    override suspend fun getTemplate(templateId: String): InventoryTemplateData =
-        inventoryApi.getTemplate(templateId)
+    private val indexMutex = Mutex()
+    private val indexedTemplates = mutableMapOf<String, InventoryTemplateData>()
+    private val loadedCategories = mutableSetOf<String>()
+
+    override suspend fun getTemplate(templateId: String): InventoryTemplateData {
+        val normalizedId = templateId.trim()
+        val indexed = lookupOrLoadCosmeticsIndex(normalizedId)
+        if (indexed != null) return indexed
+        return inventoryApi.getTemplate(normalizedId)
+    }
+
+    private suspend fun lookupOrLoadCosmeticsIndex(templateId: String): InventoryTemplateData? =
+        indexMutex.withLock {
+            indexedTemplates[templateId]?.let { return it }
+            for (category in COSMETIC_INDEX_CATEGORIES) {
+                if (category in loadedCategories) continue
+                val entries = try {
+                    inventoryApi.getCosmeticsIndex(category)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    continue
+                }
+                entries.forEach { entry ->
+                    val id = entry.id.trim()
+                    if (id.isNotEmpty()) {
+                        indexedTemplates[id] = entry
+                    }
+                }
+                loadedCategories.add(category)
+                indexedTemplates[templateId]?.let { return it }
+            }
+            indexedTemplates[templateId]
+        }
+
+    private companion object {
+        val COSMETIC_INDEX_CATEGORIES = listOf("iconFrame", "profileEffect", "nameplateEffect")
+    }
 }
 
 /** Loads remote meetup assets while enforcing a caller-provided byte limit. */

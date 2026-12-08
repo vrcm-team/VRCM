@@ -60,6 +60,17 @@ class InventoryApi(private val client: HttpClient) {
         return client.get("inventory/template/$templateId").checkSuccess()
     }
 
+    /**
+     * Fetches the public VRChat cosmetics catalog for [cosmeticType]
+     * (`iconFrame`, `profileEffect`, `nameplateEffect`), allowing resolution of
+     * decorations equipped by other players that the current account does not own.
+     */
+    suspend fun getCosmeticsIndex(cosmeticType: String): List<InventoryTemplateData> {
+        require(ID_PATTERN.matches(cosmeticType)) { "Invalid cosmetic index type" }
+
+        return client.get("cosmetics/index/$cosmeticType").checkSuccess()
+    }
+
     /** Returns an inventory item held by [userId], used to resolve incoming inventory Boop emojis. */
     suspend fun getUserInventoryItem(userId: String, inventoryItemId: String): InventoryItemData {
         require(ID_PATTERN.matches(userId)) { "Invalid user ID" }
