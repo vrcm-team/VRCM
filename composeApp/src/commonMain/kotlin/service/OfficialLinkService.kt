@@ -53,16 +53,41 @@ private val officialLinkHosts = setOf(VRCHAT_LINK_HOST, "www.vrchat.com", VRCM_L
  */
 internal const val VRCM_LINK_SCHEME = "vrcm"
 
+/** Query parameter that records where a VRCM share link was created; the landing page keeps it. */
+internal const val SHARE_SOURCE_PARAM = "src"
+
+/** Where a share link was created. [param] is written into VRCM-host links for attribution. */
+internal enum class ShareLinkSource(internal val param: String) {
+    /** Share or copy button on a profile page. */
+    ShareButton("share"),
+
+    /** The "My QR code" screen. */
+    MyQrCode("qr"),
+
+    /** The QR code printed on a meetup card. */
+    MeetupCard("card"),
+}
+
 /**
  * Builds the share link for a piece of content.
  *
  * [useVrcmHost] follows the user's setting: VRCM's own host lets another phone with VRCM open the
  * content directly, and still falls back to vrchat.com without it; the vrchat.com host is the
  * plain official page. Both paths are identical, so [parseOfficialLink] reads either one.
+ * Only VRCM-host links carry the [source] parameter; vrchat.com links stay the plain official URL.
  */
-internal fun contentShareUrl(type: OfficialLinkType, id: String, useVrcmHost: Boolean): String {
-    val host = if (useVrcmHost) VRCM_LINK_HOST else VRCHAT_LINK_HOST
-    return "https://$host/home/${type.pathSegment}/$id"
+internal fun contentShareUrl(
+    type: OfficialLinkType,
+    id: String,
+    useVrcmHost: Boolean,
+    source: ShareLinkSource,
+): String {
+    val path = "/home/${type.pathSegment}/$id"
+    return if (useVrcmHost) {
+        "https://$VRCM_LINK_HOST$path?$SHARE_SOURCE_PARAM=${source.param}"
+    } else {
+        "https://$VRCHAT_LINK_HOST$path"
+    }
 }
 
 private const val CLIPBOARD_CONTENT_ID_PATTERN = "(?:avtr|wrld)_[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}"

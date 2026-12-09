@@ -57,7 +57,7 @@ On Android and iOS, VRCM takes part in a User Experience Improvement Program. It
 
 The program gathers anonymous information of the following kinds:
 
-- **App usage:** which parts of VRCM are opened and how long the app is used. Only the type of screen is recorded, never the user, world, group, or other content shown on it.
+- **App usage:** which parts of VRCM are opened, how long the app is used, and how content was opened, such as from a shared link, a QR code, the clipboard, or a notification, including which VRCM feature created a shared link. Only the type of screen or content is recorded, never the user, world, group, or other content itself.
 - **Stability:** when the app crashes or meets an unexpected error, technical details of the problem and the part of the app that was open at the time.
 - **Device and app information:** such as device model, operating-system version, app version, language, and an approximate region derived from the network connection.
 - **Random identifiers:** created by the app or the operating system, used only to count devices and sessions. They are reset when the app is reinstalled or its data is cleared.

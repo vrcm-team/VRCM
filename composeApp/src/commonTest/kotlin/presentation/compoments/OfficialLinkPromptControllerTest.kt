@@ -1,5 +1,6 @@
 package io.github.vrcmteam.vrcm.presentation.compoments
 
+import io.github.vrcmteam.vrcm.service.OfficialLinkEntry
 import io.github.vrcmteam.vrcm.service.OfficialLinkRequest
 import io.github.vrcmteam.vrcm.service.OfficialLinkType
 import kotlinx.coroutines.CompletableDeferred
@@ -639,5 +640,34 @@ class OfficialLinkPromptControllerTest {
             controller.state.value,
         )
         assertEquals(OfficialLinkType.Group, nextConfirmation.operation.target.type)
+    }
+
+    @Test
+    fun attributionIsReportedOnceWhenALinkIsActuallyOpened() = runTest {
+        val opened = mutableListOf<Pair<OfficialLinkEntry, String?>>()
+        val controller = OfficialLinkPromptController<String>(
+            scope = this,
+            resolve = { Result.success("resolved") },
+            onResolved = {},
+            onExternalConsumed = {},
+            onOpened = { _, entry, url -> opened += entry to url },
+        )
+        controller.updateAuthentication(true)
+
+        val link = "https://vrchat.com/home/user/usr_link"
+        controller.openExternal(OfficialLinkRequest(1, link))
+        val scanned = "https://vrcm-team.github.io/home/world/wrld_scan?src=qr"
+        controller.openExternal(OfficialLinkRequest(2, scanned, OfficialLinkEntry.Scan))
+        runCurrent()
+
+        // A link noticed in the clipboard is only a suggestion until the user confirms it.
+        controller.inspectClipboard("https://vrchat.com/home/group/grp_clip")
+        runCurrent()
+        assertEquals(listOf<Pair<OfficialLinkEntry, String?>>(OfficialLinkEntry.Link to link, OfficialLinkEntry.Scan to scanned), opened)
+
+        controller.confirmClipboard()
+        runCurrent()
+        assertEquals(OfficialLinkEntry.Clipboard to null, opened.last())
+        assertEquals(3, opened.size)
     }
 }

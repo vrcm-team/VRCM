@@ -18,6 +18,7 @@ import io.github.vrcmteam.vrcm.presentation.settings.LocalSettingsState
 import io.github.vrcmteam.vrcm.presentation.settings.locale.strings
 import io.github.vrcmteam.vrcm.presentation.supports.AppIcons
 import io.github.vrcmteam.vrcm.service.OfficialLinkType
+import io.github.vrcmteam.vrcm.service.ShareLinkSource
 import io.github.vrcmteam.vrcm.service.contentShareUrl
 import kotlinx.coroutines.launch
 
@@ -32,7 +33,7 @@ internal fun OfficialUrlShareButton(
     modifier: Modifier = Modifier,
     forceSharePresentation: Boolean = false,
 ) {
-    val url = currentContentShareUrl(type, id)
+    val url = currentContentShareUrl(type, id, ShareLinkSource.ShareButton)
     val platform = getAppPlatform()
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
@@ -89,7 +90,7 @@ internal fun OfficialUrlShareButton(
 
 /** The share link for this content, using the host picked in settings. */
 @Composable
-internal fun currentContentShareUrl(type: OfficialLinkType, id: String): String {
+internal fun currentContentShareUrl(type: OfficialLinkType, id: String, source: ShareLinkSource): String {
     val useVrcmHost = LocalSettingsState.current.value.vrcmShareLinksEnabled
-    return contentShareUrl(type, id, useVrcmHost)
+    return contentShareUrl(type, id, useVrcmHost, source)
 }
