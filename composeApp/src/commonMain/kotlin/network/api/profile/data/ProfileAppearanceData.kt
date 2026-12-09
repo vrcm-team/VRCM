@@ -17,6 +17,9 @@ data class ProfileAppearanceData(
     val displayName: String? = null,
     val iconUrl: String? = null,
     val pronouns: String? = null,
+    val bannerType: String? = null,
     val bannerUrl: String? = null,
+    val bannerCustomUrl: String? = null,
+    val bannerColor: String? = null,
     val badges: List<UserBadge>? = null,
 )

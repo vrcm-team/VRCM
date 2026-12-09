@@ -55,6 +55,7 @@ import io.github.vrcmteam.vrcm.presentation.screens.home.dialog.UserStatusDialog
 import io.github.vrcmteam.vrcm.presentation.screens.home.drawer.PersonalDrawerUser
 import io.github.vrcmteam.vrcm.presentation.screens.home.drawer.PersonalNavigationDrawer
 import io.github.vrcmteam.vrcm.presentation.screens.home.drawer.drawerStatusSharedUserId
+import io.github.vrcmteam.vrcm.presentation.screens.home.drawer.resolvePersonalDrawerBanner
 import io.github.vrcmteam.vrcm.presentation.screens.home.pager.FriendListPagerModel
 import io.github.vrcmteam.vrcm.presentation.screens.home.pager.FriendLocationPager
 import io.github.vrcmteam.vrcm.presentation.screens.home.pager.GroupInstancePager
@@ -605,6 +606,7 @@ private fun HomePersonalDrawer(
 ) {
     val navigator = currentNavigator
     val currentUser = model.currentUser
+    val drawerDecorations by model.drawerDecorations.collectAsState()
     var currentDialog by LocationDialogContent.current
     var statusVisible by remember(currentUser?.id) { mutableStateOf(true) }
     val suffix = rememberContainerTransformToken("home-user:${model.userId}") ?: LocalSharedSuffixKey.current
@@ -613,7 +615,7 @@ private fun HomePersonalDrawer(
     PersonalNavigationDrawer(
         drawerState = drawerState,
         gesturesEnabled = gesturesEnabled,
-        user = currentUser?.toPersonalDrawerUser(),
+        user = currentUser?.toPersonalDrawerUser(drawerDecorations),
         profileSharedSuffixKey = suffix,
         statusVisible = statusVisible,
         onProfileClick = {
@@ -643,12 +645,14 @@ private fun HomePersonalDrawer(
     )
 }
 
-private fun CurrentUserData.toPersonalDrawerUser() = PersonalDrawerUser(
+private fun CurrentUserData.toPersonalDrawerUser(
+    decorations: PersonalDrawerDecorations,
+) = PersonalDrawerUser(
     id = id,
     avatarUrl = iconUrl,
-    customBannerUrl = bannerUrl?.takeIf {
-        bannerType == "customImage" && it.isNotBlank()
-    },
+    banner = resolvePersonalDrawerBanner(this),
+    iconFrame = decorations.iconFrame,
+    profileEffect = decorations.profileEffect,
     displayName = displayName,
     pronouns = pronouns,
     isSupporter = isSupporter,
