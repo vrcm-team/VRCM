@@ -51,6 +51,8 @@ class SettingsModel(
                 backgroundFriendMonitoringEnabled = it.backgroundFriendMonitoringEnabled,
                 clipboardReadingEnabled = it.clipboardReadingEnabled,
                 vrcmShareLinksEnabled = it.vrcmShareLinksEnabled,
+                freeStoreItemNotificationsEnabled = it.freeStoreItemNotificationsEnabled,
+                inventoryBundleNotificationsEnabled = it.inventoryBundleNotificationsEnabled,
             )
         }
     }
@@ -76,6 +78,8 @@ class SettingsModel(
                 backgroundFriendMonitoringEnabled = settings.backgroundFriendMonitoringEnabled,
                 clipboardReadingEnabled = settings.clipboardReadingEnabled,
                 vrcmShareLinksEnabled = settings.vrcmShareLinksEnabled,
+                freeStoreItemNotificationsEnabled = settings.freeStoreItemNotificationsEnabled,
+                inventoryBundleNotificationsEnabled = settings.inventoryBundleNotificationsEnabled,
             )
         }
 }

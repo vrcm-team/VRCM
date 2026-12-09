@@ -79,6 +79,10 @@ object DaoKeys{
         const val CLIPBOARD_READING_ENABLED_KEY = "${PREFIX}.clipboardReadingEnabled"
         const val VRCM_SHARE_LINKS_ENABLED_KEY = "${PREFIX}.vrcmShareLinksEnabled"
         const val LAST_CLIPBOARD_CHANGE_TOKEN_KEY = "${PREFIX}.lastClipboardChangeToken"
+        const val FREE_STORE_ITEM_NOTIFICATIONS_ENABLED_KEY = "${PREFIX}.freeStoreItemNotificationsEnabled"
+        const val INVENTORY_BUNDLE_NOTIFICATIONS_ENABLED_KEY = "${PREFIX}.inventoryBundleNotificationsEnabled"
+        const val FAILED_FREE_LISTING_IDS_PREFIX = "${PREFIX}.failedFreeListingIds"
+        const val FAILED_BUNDLE_IDS_PREFIX = "${PREFIX}.failedBundleIds"
 
     }
 

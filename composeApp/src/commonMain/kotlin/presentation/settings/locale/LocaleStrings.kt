@@ -1264,6 +1264,44 @@ sealed class LocaleStrings {
         "Cleared %removed% targets; %failed% could not be cleared."
     open val playerModerationCleanupFailure: String =
         "Could not confirm that all selected records were cleared. Refresh to check the current state."
+
+    // Free store items & VRC+ inventory bundles
+    open val settingsStoreBundles: String = "Free Items & Bundles"
+    open val settingsStoreBundlesSummary: String = "Free store drops and VRC+ inventory bundles"
+    open val settingsFreeStoreAlerts: String = "Free store item alerts"
+    open val settingsFreeStoreAlertsDescription: String =
+        "Prompt when free VRChat store items or VRC+ freebies are available to claim"
+    open val settingsInventoryBundleAlerts: String = "Inventory bundle alerts"
+    open val settingsInventoryBundleAlertsDescription: String =
+        "Prompt when unopened VRC+ content drops or packs are waiting in your inventory"
+    open val settingsStoreBundlesCheckNow: String = "Check for free items & bundles"
+    open val settingsStoreBundlesChecking: String = "Checking..."
+    open val settingsStoreBundlesUpToDate: String = "No unclaimed free items or unopened bundles found"
+    open val settingsStoreBundlesCheckFailed: String = "Could not check free items and bundles. Try again."
+    open val settingsStoreBundlesSignInRequired: String = "Sign in to check free items and bundles"
+    open val freeStoreDialogTitle: String = "Free Store Items"
+    open val freeStoreDialogDescription: String = "These free items are available in the VRChat store."
+    open val freeStoreDialogVrcPlusBadge: String = "VRC+ Free"
+    open val freeStoreDialogDontShowAgain: String = "Don't show this again"
+    open val freeStoreDialogSelectedCount: String = "%selected% / %total% selected"
+    open val freeStoreDialogSelectAll: String = "Select all"
+    open val freeStoreDialogDeselectAll: String = "Deselect all"
+    open val freeStoreDialogClaimAll: String = "Claim All"
+    open val freeStoreDialogClaimSelected: String = "Claim Selected (%d)"
+    open val freeStoreDialogClaiming: String = "Claiming..."
+    open val freeStoreClaimSuccess: String = "Claimed %d free item(s)"
+    open val freeStoreClaimPartialFailure: String = "Claimed %claimed% free item(s); %failed% failed"
+    open val freeStoreClaimFailed: String = "Could not claim free store items. Try again."
+    open val inventoryBundleDialogTitle: String = "New Inventory Bundles"
+    open val inventoryBundleDialogDescription: String =
+        "You have unopened VRC+ or promotional bundles in your inventory."
+    open val inventoryBundleDialogConsumeAll: String = "Open All"
+    open val inventoryBundleDialogConsumeSelected: String = "Open Selected (%d)"
+    open val inventoryBundleDialogConsuming: String = "Opening..."
+    open val inventoryBundleOpenAction: String = "Open bundle"
+    open val inventoryBundleConsumeSuccess: String = "Opened %d bundle(s)"
+    open val inventoryBundleConsumePartialFailure: String = "Opened %consumed% bundle(s); %failed% failed"
+    open val inventoryBundleConsumeFailed: String = "Could not open bundle. Try again."
 }
 
 val strings: LocaleStrings

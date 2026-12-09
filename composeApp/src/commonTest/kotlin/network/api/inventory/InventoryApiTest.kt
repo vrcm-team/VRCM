@@ -371,6 +371,39 @@ class InventoryApiTest {
         }
     }
 
+    @Test
+    fun consumeBundleUsesOfficialPutEndpointAndRejectsInvalidIds() = runBlocking {
+        var method: HttpMethod? = null
+        var path: String? = null
+        var requestCount = 0
+        val client = testClient { request ->
+            requestCount++
+            method = request.method
+            path = request.url.encodedPath
+            """{
+                "errors":[],
+                "inventoryItems":[{"id":"inv_prop_1","name":"VRC+ Sticker","itemType":"sticker"}],
+                "inventoryItemsCreated":1
+            }"""
+        }
+
+        try {
+            val result = InventoryApi(client).consumeBundle("inv_bundle_1")
+
+            assertEquals(HttpMethod.Put, method)
+            assertEquals("/api/1/inventory/inv_bundle_1/consume", path)
+            assertEquals(1, result.inventoryItemsCreated)
+            assertEquals("inv_prop_1", result.inventoryItems.single().id)
+
+            assertFailsWith<IllegalArgumentException> {
+                InventoryApi(client).consumeBundle("inv_bundle/evil")
+            }
+            assertEquals(1, requestCount)
+        } finally {
+            client.close()
+        }
+    }
+
     private fun testClient(
         status: HttpStatusCode = HttpStatusCode.OK,
         responseBody: (io.ktor.client.request.HttpRequestData) -> String,

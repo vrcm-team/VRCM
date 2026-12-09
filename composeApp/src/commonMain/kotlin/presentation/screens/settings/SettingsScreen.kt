@@ -102,9 +102,11 @@ import io.github.vrcmteam.vrcm.service.AuthService
 import io.github.vrcmteam.vrcm.service.FavoriteService
 import io.github.vrcmteam.vrcm.service.FriendService
 import io.github.vrcmteam.vrcm.service.PresenceFilterMode
+import io.github.vrcmteam.vrcm.service.StoreAndBundleClaimService
 import io.github.vrcmteam.vrcm.service.VersionService
 import io.github.vrcmteam.vrcm.storage.AccountCacheManager
 import io.github.vrcmteam.vrcm.storage.GroupProfileCacheStore
+import io.github.vrcmteam.vrcm.storage.SettingsDao
 import io.github.vrcmteam.vrcm.storage.WorldProfileCacheStore
 import io.github.vrcmteam.vrcm.storage.meetup.DecorationTemplateCacheDao
 import io.github.vrcmteam.vrcm.storage.meetup.MeetupCardAssetStore
@@ -137,6 +139,10 @@ object SettingsScreen : AppDetailRoute {
                 SettingsCategoryRow(strings.settingsAppearance, strings.settingsAppearanceSummary, AppIcons.Settings) {
                     navigator push SettingsCategoryScreen(SettingsCategory.Appearance)
                 }
+                SettingsRowDivider()
+                SettingsCategoryRow(strings.settingsStoreBundles, strings.settingsStoreBundlesSummary, AppIcons.Redeem) {
+                    navigator push SettingsCategoryScreen(SettingsCategory.StoreBundles)
+                }
                 if (platform.supportsFriendActivityNotifications) {
                     SettingsRowDivider()
                     SettingsCategoryRow(strings.settingsNotifications, strings.settingsNotificationsSummary, AppIcons.Notifications) {
@@ -160,11 +166,12 @@ object SettingsScreen : AppDetailRoute {
 /** 可恢复的设置分类，提醒名单与通知开关使用同一份设置状态。 */
 @Serializable
 enum class SettingsCategory {
-    AccountSecurity, Appearance, Notifications, PrivacyData, About, FriendFilter;
+    AccountSecurity, Appearance, StoreBundles, Notifications, PrivacyData, About, FriendFilter;
 
     fun title(strings: LocaleStrings): String = when (this) {
         AccountSecurity -> strings.settingsAccountSecurity
         Appearance -> strings.settingsAppearance
+        StoreBundles -> strings.settingsStoreBundles
         Notifications -> strings.settingsNotifications
         PrivacyData -> strings.settingsPrivacyData
         About -> strings.settingsAbout
@@ -181,6 +188,7 @@ data class SettingsCategoryScreen(val category: SettingsCategory) : AppDetailRou
             when (category) {
                 SettingsCategory.AccountSecurity -> AccountSecurityContent()
                 SettingsCategory.Appearance -> AppearanceSections()
+                SettingsCategory.StoreBundles -> StoreBundlesSections()
                 SettingsCategory.Notifications -> if (platform.supportsFriendActivityNotifications) NotificationSections(platform)
                 SettingsCategory.PrivacyData -> PrivacyDataSections(platform)
                 SettingsCategory.About -> AboutSection(platform)
@@ -409,6 +417,60 @@ private fun NotificationSections(platform: AppPlatform) {
     }
 }
 
+/** 商店免费道具与 VRC+/库存礼包提醒开关及手动检查入口，全平台可用。 */
+@Composable
+private fun StoreBundlesSections() {
+    var currentSettings by LocalSettingsState.current
+    val claimService = koinInject<StoreAndBundleClaimService>()
+    val promptState by claimService.state.collectAsState()
+    val session by SharedFlowCentre.currentSession.collectAsState()
+    val scope = rememberCoroutineScope()
+    val signInRequiredMessage = strings.settingsStoreBundlesSignInRequired
+
+    SettingsGroup {
+        SettingsSwitchRow(
+            title = strings.settingsFreeStoreAlerts,
+            description = strings.settingsFreeStoreAlertsDescription,
+            checked = currentSettings.freeStoreItemNotificationsEnabled,
+        ) { enabled ->
+            currentSettings = currentSettings.copy(freeStoreItemNotificationsEnabled = enabled)
+        }
+        SettingsRowDivider()
+        SettingsSwitchRow(
+            title = strings.settingsInventoryBundleAlerts,
+            description = strings.settingsInventoryBundleAlertsDescription,
+            checked = currentSettings.inventoryBundleNotificationsEnabled,
+        ) { enabled ->
+            currentSettings = currentSettings.copy(inventoryBundleNotificationsEnabled = enabled)
+        }
+    }
+
+    SettingsGroup {
+        AppRow(
+            title = if (promptState.isManualChecking) {
+                strings.settingsStoreBundlesChecking
+            } else {
+                strings.settingsStoreBundlesCheckNow
+            },
+            leading = { AppIcon(AppIcons.Redeem, contentDescription = null, tint = AppTheme.colors.tint) },
+            trailing = {
+                AnimatedVisibility(promptState.isManualChecking) {
+                    AppActivityIndicator(modifier = Modifier.size(20.dp))
+                }
+            },
+            enabled = !promptState.isManualChecking,
+            onClick = {
+                val activeSession = session
+                if (activeSession == null) {
+                    scope.launch { SharedFlowCentre.toastText.emit(ToastText.Info(signInRequiredMessage)) }
+                } else {
+                    claimService.requestManualCheck(activeSession)
+                }
+            },
+        )
+    }
+}
+
 /** 收藏分组与单个好友共用的提醒规则，只在独立详情页展开。 */
 @Composable
 private fun FriendFilterSections() {
@@ -555,6 +617,7 @@ private fun PrivacyDataSections(platform: AppPlatform) {
     val worldProfileCacheStore = koinInject<WorldProfileCacheStore>()
     val decorationTemplateCacheDao = koinInject<DecorationTemplateCacheDao>()
     val meetupCardAssetStore = koinInject<MeetupCardAssetStore>()
+    val settingsDao = koinInject<SettingsDao>()
     val scope = rememberCoroutineScope()
     Column {
         SettingsGroup {
@@ -576,6 +639,7 @@ private fun PrivacyDataSections(platform: AppPlatform) {
                             // 普通清缓存只删远端装饰副本；身份牌配置与相册照片保留。
                             decorationTemplateCacheDao.clearAll()
                             meetupCardAssetStore.clearDecorationCache()
+                            settingsDao.clearAllFailedClaimIds()
                             size = 0
                         } finally {
                             isClearingCache = false

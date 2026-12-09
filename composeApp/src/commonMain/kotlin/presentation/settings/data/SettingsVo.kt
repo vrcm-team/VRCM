@@ -20,4 +20,6 @@ data class SettingsVo(
     val clipboardReadingEnabled: Boolean = true,
     /** 分享链接用 VRCM 自己的域名（true）还是 vrchat.com（false）。 */
     val vrcmShareLinksEnabled: Boolean = true,
+    val freeStoreItemNotificationsEnabled: Boolean = true,
+    val inventoryBundleNotificationsEnabled: Boolean = true,
 )

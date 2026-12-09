@@ -255,6 +255,29 @@ class LocaleActionMessagesTest {
             assertEquals(1, locale.groupSelectionLeaveFailed.countPlaceholderCount())
         }
     }
+
+    @Test
+    fun freeStoreAndBundleMessagesKeepRequiredPlaceholdersInEveryLocale() {
+        val locales = listOf(
+            LocaleStringsEn,
+            LocaleStringsJa,
+            LocaleStringsZhHans,
+            LocaleStringsZhHant,
+        )
+
+        locales.forEach { locale ->
+            assertTrue(locale.freeStoreDialogSelectedCount.contains("%selected%"))
+            assertTrue(locale.freeStoreDialogSelectedCount.contains("%total%"))
+            assertEquals(1, locale.freeStoreDialogClaimSelected.countPlaceholderCount())
+            assertEquals(1, locale.inventoryBundleDialogConsumeSelected.countPlaceholderCount())
+            assertEquals(1, locale.freeStoreClaimSuccess.countPlaceholderCount())
+            assertTrue(locale.freeStoreClaimPartialFailure.contains("%claimed%"))
+            assertTrue(locale.freeStoreClaimPartialFailure.contains("%failed%"))
+            assertEquals(1, locale.inventoryBundleConsumeSuccess.countPlaceholderCount())
+            assertTrue(locale.inventoryBundleConsumePartialFailure.contains("%consumed%"))
+            assertTrue(locale.inventoryBundleConsumePartialFailure.contains("%failed%"))
+        }
+    }
 }
 
 private fun String.countPlaceholderCount(): Int = windowed(size = 2).count { it == "%d" }

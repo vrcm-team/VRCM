@@ -123,6 +123,7 @@ val presentationModule: Module = module {
             authService = get<AuthService>(),
             inventoryApi = get<InventoryApi>(),
             economyApi = get(),
+            storeAndBundleClaimService = get(),
         )
     }
     singleOf(::NotificationCenterModel) {

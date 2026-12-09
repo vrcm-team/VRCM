@@ -31,6 +31,7 @@ import io.github.vrcmteam.vrcm.presentation.animations.SlideOrientation
 import io.github.vrcmteam.vrcm.presentation.compoments.SharedTransitionDialog
 import io.github.vrcmteam.vrcm.presentation.compoments.SharedTransitionScreen
 import io.github.vrcmteam.vrcm.presentation.compoments.SnackBarToastBox
+import io.github.vrcmteam.vrcm.presentation.compoments.FreeStoreAndBundlePrompt
 import io.github.vrcmteam.vrcm.presentation.compoments.OfficialLinkPrompt
 import io.github.vrcmteam.vrcm.presentation.compoments.NotificationLaunchHandler
 import io.github.vrcmteam.vrcm.presentation.designsystem.AppOverlayHost
@@ -143,6 +144,7 @@ fun App(
                                     ScanLaunchHandler(activeScanLaunchInbox, activeOfficialLinkInbox) { scanning ->
                                         OfficialLinkPrompt(navigator, activeOfficialLinkInbox, suppressClipboardInspection = scanning) {
                                             NotificationLaunchHandler(navigator, activeNotificationLaunchInbox)
+                                            FreeStoreAndBundlePrompt(navigator, suppressPrompt = scanning)
                                             SharedTransitionScreen(
                                                 navigator = navigator,
                                                 transitionSpec = { selectTransition(isPop = false) },
