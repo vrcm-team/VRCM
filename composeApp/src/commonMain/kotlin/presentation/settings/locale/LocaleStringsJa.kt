@@ -103,6 +103,7 @@ internal object LocaleStringsJa : LocaleStrings() {
     override val settingVrcmShareLinks = "VRCM の共有リンクを使う"
     override val settingVrcmShareLinksDescription =
         "共有したリンクと QR コードは、VRCM が入っている端末では VRCM で直接開き、入っていない場合は VRChat のウェブサイトに移動します。オフにすると vrchat.com のリンクを共有します。"
+    override val settingsMoreInfo = "詳細情報"
     override val settingUsageAnalytics = "ユーザー体験向上プログラムに参加"
     override val settingUsageAnalyticsDescription =
         "どの機能をどのくらい使ったかなど、VRCM の匿名の利用状況を Google Firebase を通じて共有し、アプリの改善に役立てます。オフにしてもクラッシュレポートは送信されます。"
