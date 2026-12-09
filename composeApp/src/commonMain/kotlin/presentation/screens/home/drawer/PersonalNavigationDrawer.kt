@@ -2,6 +2,7 @@ package io.github.vrcmteam.vrcm.presentation.screens.home.drawer
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionScope.ResizeMode
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -233,6 +234,14 @@ private fun ProfileCard(
                             start = (AppSpacing.row - frameOverhang).coerceAtLeast(0.dp),
                             top = ProfileBannerHeight - frameSize / 2,
                         )
+                        // 共享边界包含头像和整个外框，按正方形整体缩放，避免头像移动时外框先落位。
+                        .enableIf(loaded && sharedElementsEnabled) {
+                            sharedBoundsBy(
+                                key = "${userId}UserIcon",
+                                suffixKey = sharedSuffixKey,
+                                resizeMode = ResizeMode.scaleToBounds(ContentScale.Fit, Alignment.Center),
+                            )
+                        }
                         .size(frameSize),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -246,14 +255,7 @@ private fun ProfileCard(
                         )
                     }
                     UserStateIcon(
-                        modifier = Modifier
-                            .enableIf(loaded && sharedElementsEnabled) {
-                                sharedBoundsBy(
-                                    key = "${userId}UserIcon",
-                                    suffixKey = sharedSuffixKey,
-                                )
-                            }
-                            .size(ProfileAvatarSize),
+                        modifier = Modifier.size(ProfileAvatarSize),
                         iconUrl = user?.avatarUrl,
                     )
                     DecorationVisualImage(
