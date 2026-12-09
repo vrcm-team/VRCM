@@ -606,7 +606,6 @@ private fun HomePersonalDrawer(
 ) {
     val navigator = currentNavigator
     val currentUser = model.currentUser
-    val drawerDecorations by model.drawerDecorations.collectAsState()
     var currentDialog by LocationDialogContent.current
     var statusVisible by remember(currentUser?.id) { mutableStateOf(true) }
     val suffix = rememberContainerTransformToken("home-user:${model.userId}") ?: LocalSharedSuffixKey.current
@@ -615,7 +614,7 @@ private fun HomePersonalDrawer(
     PersonalNavigationDrawer(
         drawerState = drawerState,
         gesturesEnabled = gesturesEnabled,
-        user = currentUser?.toPersonalDrawerUser(drawerDecorations),
+        user = currentUser?.toPersonalDrawerUser(),
         profileSharedSuffixKey = suffix,
         statusVisible = statusVisible,
         onProfileClick = {
@@ -645,14 +644,10 @@ private fun HomePersonalDrawer(
     )
 }
 
-private fun CurrentUserData.toPersonalDrawerUser(
-    decorations: PersonalDrawerDecorations,
-) = PersonalDrawerUser(
+private fun CurrentUserData.toPersonalDrawerUser() = PersonalDrawerUser(
     id = id,
     avatarUrl = iconUrl,
     banner = resolvePersonalDrawerBanner(this),
-    iconFrame = decorations.iconFrame,
-    profileEffect = decorations.profileEffect,
     displayName = displayName,
     pronouns = pronouns,
     isSupporter = isSupporter,

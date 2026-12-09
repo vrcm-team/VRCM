@@ -18,35 +18,20 @@ import io.github.vrcmteam.vrcm.presentation.navigation.AppRoute
 import io.github.vrcmteam.vrcm.presentation.screens.favorites.FavoritesTab
 import io.github.vrcmteam.vrcm.presentation.screens.meetup.startRoute
 import io.github.vrcmteam.vrcm.service.AuthService
-import io.github.vrcmteam.vrcm.service.meetup.DecorationResolver
 import io.github.vrcmteam.vrcm.service.meetup.MeetupCardRepository
-import io.github.vrcmteam.vrcm.service.meetup.ResolvedDecoration
-import kotlinx.atomicfu.locks.SynchronizedObject
-import kotlinx.atomicfu.locks.synchronized
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import org.koin.core.logger.Logger
 
-internal data class PersonalDrawerDecorations(
-    val iconFrame: ResolvedDecoration? = null,
-    val profileEffect: ResolvedDecoration? = null,
-)
-
 class HomeScreenModel(
     private val authService: AuthService,
     private val usersApi: UsersApi,
     private val logger: Logger,
     private val meetupCardRepository: MeetupCardRepository,
-    private val decorationResolver: DecorationResolver? = null,
 ) : ViewModel() {
     private val shellState = HomeShellState()
 
@@ -66,11 +51,6 @@ class HomeScreenModel(
     fun meetupCardStartRoute(): AppRoute = meetupCardRepository.startRoute(userId)
 
     private val _currentUser = mutableStateOf<CurrentUserData?>(null)
-    private val _drawerDecorations = MutableStateFlow(PersonalDrawerDecorations())
-    internal val drawerDecorations: StateFlow<PersonalDrawerDecorations> = _drawerDecorations.asStateFlow()
-    private val decorationSyncLock = SynchronizedObject()
-    private var syncedDecorationIds: Pair<String, String>? = null
-    private var decorationSyncJob: Job? = null
 
     val userId: String
         get() = authService.accountDto().userId
@@ -107,10 +87,7 @@ class HomeScreenModel(
     init {
         refreshCurrentUser()
         viewModelScope.launch {
-            authService.currentUserState.collect { user ->
-                _currentUser.value = user
-                syncDrawerDecorations(user)
-            }
+            authService.currentUserState.collect { _currentUser.value = it }
         }
         viewModelScope.launch {
             // 换了账号（含登出）才收起个人抽屉等覆盖层，同账号重新认证不算。
@@ -127,67 +104,7 @@ class HomeScreenModel(
         viewModelScope.launch(Dispatchers.IO) {
             authService.reTryAuthCatching { authService.currentUser(isRefresh = true) }
                 .onHomeFailure()
-                .onSuccess {
-                    _currentUser.value = it
-                    syncDrawerDecorations(it)
-                }
         }
-
-    private fun syncDrawerDecorations(user: CurrentUserData?) {
-        val resolver = decorationResolver ?: return
-        val iconFrameId = user?.iconFrame?.trim().orEmpty()
-        val profileEffectId = user?.profileEffect?.trim().orEmpty()
-        val key = iconFrameId to profileEffectId
-        val previousJob = synchronized(decorationSyncLock) {
-            if (syncedDecorationIds == key) return
-            syncedDecorationIds = key
-            decorationSyncJob.also { decorationSyncJob = null }
-        }
-        previousJob?.cancel()
-
-        val templateIds = listOf(iconFrameId, profileEffectId).filter(String::isNotEmpty)
-        if (templateIds.isEmpty()) {
-            _drawerDecorations.value = PersonalDrawerDecorations()
-            return
-        }
-
-        val job = viewModelScope.launch(Dispatchers.IO) {
-            val cached = try {
-                resolver.restoreCached(templateIds)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                emptyMap()
-            }
-            if (cached.isNotEmpty() && synchronized(decorationSyncLock) { syncedDecorationIds == key }) {
-                _drawerDecorations.value = PersonalDrawerDecorations(
-                    iconFrame = cached[iconFrameId],
-                    profileEffect = cached[profileEffectId],
-                )
-            }
-            val resolved = try {
-                resolver.refresh(templateIds)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                return@launch
-            }
-            if (synchronized(decorationSyncLock) { syncedDecorationIds == key }) {
-                _drawerDecorations.value = PersonalDrawerDecorations(
-                    iconFrame = resolved[iconFrameId],
-                    profileEffect = resolved[profileEffectId],
-                )
-            }
-        }
-        synchronized(decorationSyncLock) {
-            if (syncedDecorationIds == key) {
-                decorationSyncJob = job
-            } else {
-                job.cancel()
-            }
-        }
-    }
-
 
     private inline fun <T> Result<T>.onHomeFailure() =
         onApiFailure("Home") {

@@ -250,7 +250,6 @@ private fun SettingsPage(title: String, content: @Composable ColumnScope.() -> U
     }
 }
 
-/** 外观：语言、主题模式、主题色，改动立即全 App 生效。 */
 @Composable
 private fun AppearanceSections() {
     var currentSettings by LocalSettingsState.current
@@ -284,6 +283,21 @@ private fun AppearanceSections() {
             current = currentSettings.themeColor,
             isDarkTheme = isDarkTheme,
             onSelect = { currentSettings = currentSettings.copy(themeColor = it) },
+        )
+    }
+    SettingsGroup(title = strings.settingsDrawerDecorations) {
+        SettingsSwitchRow(
+            title = strings.settingsDrawerProfileEffect,
+            description = null,
+            checked = currentSettings.drawerProfileEffectEnabled,
+            onCheckedChange = { currentSettings = currentSettings.copy(drawerProfileEffectEnabled = it) },
+        )
+        SettingsRowDivider()
+        SettingsSwitchRow(
+            title = strings.settingsDrawerIconFrame,
+            description = null,
+            checked = currentSettings.drawerIconFrameEnabled,
+            onCheckedChange = { currentSettings = currentSettings.copy(drawerIconFrameEnabled = it) },
         )
     }
 }

@@ -77,6 +77,8 @@ object DaoKeys{
         const val PRESENCE_FILTER_KEY = "${PREFIX}.friendPresenceFilter"
         const val BACKGROUND_FRIEND_MONITORING_ENABLED_KEY = "${PREFIX}.backgroundFriendMonitoringEnabled"
         const val CLIPBOARD_READING_ENABLED_KEY = "${PREFIX}.clipboardReadingEnabled"
+        const val DRAWER_PROFILE_EFFECT_ENABLED_KEY = "${PREFIX}.drawerProfileEffectEnabled"
+        const val DRAWER_ICON_FRAME_ENABLED_KEY = "${PREFIX}.drawerIconFrameEnabled"
         const val VRCM_SHARE_LINKS_ENABLED_KEY = "${PREFIX}.vrcmShareLinksEnabled"
         const val LAST_CLIPBOARD_CHANGE_TOKEN_KEY = "${PREFIX}.lastClipboardChangeToken"
         const val FREE_STORE_ITEM_NOTIFICATIONS_ENABLED_KEY = "${PREFIX}.freeStoreItemNotificationsEnabled"
