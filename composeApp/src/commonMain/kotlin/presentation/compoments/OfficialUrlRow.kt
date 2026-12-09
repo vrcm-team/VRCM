@@ -32,7 +32,7 @@ internal fun OfficialUrlShareButton(
     modifier: Modifier = Modifier,
     forceSharePresentation: Boolean = false,
 ) {
-    val url = rememberContentShareUrl(type, id)
+    val url = currentContentShareUrl(type, id)
     val platform = getAppPlatform()
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
@@ -89,7 +89,7 @@ internal fun OfficialUrlShareButton(
 
 /** The share link for this content, using the host picked in settings. */
 @Composable
-internal fun rememberContentShareUrl(type: OfficialLinkType, id: String): String {
+internal fun currentContentShareUrl(type: OfficialLinkType, id: String): String {
     val useVrcmHost = LocalSettingsState.current.value.vrcmShareLinksEnabled
     return contentShareUrl(type, id, useVrcmHost)
 }
