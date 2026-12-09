@@ -40,6 +40,7 @@ import io.github.vrcmteam.vrcm.presentation.designsystem.AppTheme
 import io.github.vrcmteam.vrcm.presentation.designsystem.LocalContentColor
 import io.github.vrcmteam.vrcm.presentation.designsystem.rememberAppSheetState
 import io.github.vrcmteam.vrcm.presentation.screens.gallery.galleryImagePickerType
+import io.github.vrcmteam.vrcm.presentation.screens.gallery.readSelectedImage
 import io.github.vrcmteam.vrcm.presentation.screens.gallery.editor.PreparedImage
 import io.github.vrcmteam.vrcm.presentation.screens.gallery.editor.PrintImageFailure
 import io.github.vrcmteam.vrcm.presentation.screens.gallery.editor.PrintImageProcessor
@@ -79,33 +80,26 @@ internal fun WorldImageEditSheet(
                 isPreparing = true
                 errorText = null
                 try {
-                    val bytes = file.readBoundedBytes(WorldImageLimits.MAX_FILE_BYTES)
-                    when (val validation = validateWorldImage(file.name, bytes)) {
-                        WorldImageValidation.FileTooLarge -> {
-                            errorText = locale.worldImageEditFileTooLarge
+                    val source = readSelectedImage(file.name) {
+                        file.readBoundedBytes(WorldImageLimits.MAX_FILE_BYTES)
+                    }.getOrElse { failure ->
+                        errorText = if (failure is PrintImageFailure.FileTooLarge) {
+                            locale.worldImageEditFileTooLarge
+                        } else {
+                            locale.worldImageEditReadFailed
                         }
-                        WorldImageValidation.UnsupportedFormat -> {
-                            errorText = locale.worldImageEditUnsupportedFormat
-                        }
-                        is WorldImageValidation.Valid -> {
-                            val source = SelectedImage(
-                                fileName = validation.image.fileName,
-                                bytes = validation.image.bytes,
-                            )
-                            val prepared = imageProcessor.prepare(source).getOrElse { failure ->
-                                if (failure is CancellationException) throw failure
-                                errorText = (failure as? PrintImageFailure)
-                                    ?.localizedMessage(locale)
-                                    ?: locale.worldImageEditReadFailed
-                                return@launch
-                            }
-                            onEditImage(source, prepared)
-                        }
+                        return@launch
                     }
+                    val prepared = imageProcessor.prepare(source).getOrElse { failure ->
+                        if (failure is CancellationException) throw failure
+                        errorText = (failure as? PrintImageFailure)
+                            ?.localizedMessage(locale)
+                            ?: locale.worldImageEditReadFailed
+                        return@launch
+                    }
+                    onEditImage(source, prepared)
                 } catch (error: CancellationException) {
                     throw error
-                } catch (_: PrintImageFailure.FileTooLarge) {
-                    errorText = locale.worldImageEditFileTooLarge
                 } catch (_: Exception) {
                     errorText = locale.worldImageEditReadFailed
                 } finally {

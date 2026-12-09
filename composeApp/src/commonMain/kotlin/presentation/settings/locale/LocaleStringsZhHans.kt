@@ -588,7 +588,7 @@ internal object LocaleStringsZhHans : LocaleStrings() {
     override val worldImageEditPreview = "预览图"
     override val worldImageEditThumbnail = "封面缩略图"
     override val worldImageEditHint =
-        "请选择不超过 10 MiB 的 JPEG、PNG 或 WebP 图片。编辑器将输出 1920 x 1080 图片，封面缩略图由 VRChat 生成。"
+        "请选择不超过 10 MiB 的 JPEG、PNG 或 HEIC/HEIF 图片。编辑器将输出 1920 x 1080 图片，封面缩略图由 VRChat 生成。"
     override val worldImageEditChoose = "选择图片"
     override val worldImageEditUpload = "更新世界图片"
     override val worldImageEditUploading = "正在上传世界图片..."
@@ -599,8 +599,6 @@ internal object LocaleStringsZhHans : LocaleStrings() {
     override val worldImageEditRefreshFailed =
         "图片已更新，但无法获取最新世界详情，请刷新世界以确认结果。"
     override val worldImageEditSessionChanged = "账号会话已改变，请重新打开图片管理后再试。"
-    override val worldImageEditUnsupportedFormat =
-        "图片格式不受支持或扩展名与内容不符，请选择有效的 JPEG、PNG 或 WebP 文件。"
     override val worldImageEditFileTooLarge = "所选图片超过 10 MiB"
     override val worldImageEditReadFailed = "无法读取所选世界图片"
     override val unknown = "未知"
@@ -1033,7 +1031,7 @@ internal object LocaleStringsZhHans : LocaleStrings() {
     override val avatarEditAuthorTags = "作者标签"
     override val avatarEditAuthorTagsHint = "使用逗号或换行分隔，author_tag_ 前缀会自动添加"
     override val avatarEditCover = "封面图片"
-    override val avatarEditCoverHint = "支持 JPEG、PNG 或 WebP，最大 10 MiB，编辑后输出 1920×1080"
+    override val avatarEditCoverHint = "支持 JPEG、PNG 或 HEIC/HEIF，最大 10 MiB，编辑后输出 1920×1080"
     override val avatarEditChooseCover = "选择封面图片"
     override val avatarEditSaveMetadata = "保存模型资料"
     override val avatarEditUploadCover = "更新封面"
@@ -1062,7 +1060,6 @@ internal object LocaleStringsZhHans : LocaleStrings() {
     override val avatarEditPublicationFailed = "发布状态更新失败，请稍后重试"
     override val avatarEditCoverUploadFailed = "封面图片上传失败"
     override val avatarEditCoverAssignmentFailed = "图片已上传，但 VRChat 未能将其设为模型封面，请重试更新封面"
-    override val avatarEditUnsupportedFormat = "图片格式不受支持或扩展名与内容不符，请选择有效的 JPEG、PNG 或 WebP 文件"
     override val avatarEditFileTooLarge = "所选封面超过 10 MiB"
     override val avatarEditReadFailed = "无法读取所选封面图片"
     override val avatarGalleryHint = "向此模型的 Gallery 上传图片，支持 JPEG、PNG、WebP 或 HEIC，最大 50 MiB"

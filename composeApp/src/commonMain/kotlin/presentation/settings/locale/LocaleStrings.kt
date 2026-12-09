@@ -623,7 +623,7 @@ sealed class LocaleStrings {
     open val worldImageEditPreview: String = "Preview image"
     open val worldImageEditThumbnail: String = "Cover thumbnail"
     open val worldImageEditHint: String =
-        "Choose a JPEG, PNG, or WebP up to 10 MiB. The editor exports a 1920 x 1080 image; VRChat generates the cover thumbnail."
+        "Choose a JPEG, PNG, or HEIC/HEIF image up to 10 MiB. The editor exports a 1920 x 1080 image; VRChat generates the cover thumbnail."
     open val worldImageEditChoose: String = "Choose image"
     open val worldImageEditUpload: String = "Update world image"
     open val worldImageEditUploading: String = "Uploading world image..."
@@ -635,8 +635,6 @@ sealed class LocaleStrings {
         "The image was updated, but the latest world details could not be loaded. Refresh the world to verify it."
     open val worldImageEditSessionChanged: String =
         "Your account session changed. Reopen image management and try again."
-    open val worldImageEditUnsupportedFormat: String =
-        "The image format is unsupported or does not match its extension. Choose a valid JPEG, PNG, or WebP file."
     open val worldImageEditFileTooLarge: String = "The selected image is larger than 10 MiB"
     open val worldImageEditReadFailed: String = "The selected world image could not be read"
     open val unknown: String = "Unknown"
@@ -1084,7 +1082,7 @@ sealed class LocaleStrings {
         "Separate tags with commas or new lines. The author_tag_ prefix is added automatically."
     open val avatarEditCover: String = "Cover image"
     open val avatarEditCoverHint: String =
-        "JPEG, PNG, or WebP, up to 10 MiB; exported at 1920 x 1080"
+        "JPEG, PNG, or HEIC/HEIF, up to 10 MiB; exported at 1920 x 1080"
     open val avatarEditChooseCover: String = "Choose cover image"
     open val avatarEditSaveMetadata: String = "Save avatar details"
     open val avatarEditUploadCover: String = "Update cover"
@@ -1121,8 +1119,6 @@ sealed class LocaleStrings {
     open val avatarEditCoverUploadFailed: String = "Failed to upload the cover image."
     open val avatarEditCoverAssignmentFailed: String =
         "The image was uploaded, but VRChat did not apply it to the avatar. Retry the cover update."
-    open val avatarEditUnsupportedFormat: String =
-        "Unsupported or mismatched image format. Choose a valid JPEG, PNG, or WebP file."
     open val avatarEditFileTooLarge: String = "The selected cover exceeds 10 MiB."
     open val avatarEditReadFailed: String = "Failed to read the selected cover image."
     open val avatarGalleryHint: String =

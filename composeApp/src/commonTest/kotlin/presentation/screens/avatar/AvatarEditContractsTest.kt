@@ -5,7 +5,6 @@ import io.github.vrcmteam.vrcm.network.api.avatars.data.AvatarStyle
 import io.github.vrcmteam.vrcm.presentation.screens.avatar.data.AvatarProfileVo
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertIs
 
 class AvatarEditContractsTest {
     @Test
@@ -114,49 +113,6 @@ class AvatarEditContractsTest {
         )
 
         assertEquals(AvatarMetadataChange.InvalidContentTags, change)
-    }
-
-    @Test
-    fun fileExtensionCannotDisguiseAnotherImageFormat() {
-        val jpegBytes = byteArrayOf(
-            0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte(),
-        )
-
-        assertEquals(
-            AvatarCoverValidation.UnsupportedFormat,
-            validateAvatarCover("cover.png", jpegBytes),
-        )
-    }
-
-    @Test
-    fun webPUsesMimeTypeDetectedFromItsSignature() {
-        val webPBytes = "RIFF1234WEBPVP8 ".encodeToByteArray()
-
-        val valid = assertIs<AvatarCoverValidation.Valid>(
-            validateAvatarCover("cover.webp", webPBytes)
-        )
-
-        assertEquals("image/webp", valid.cover.mimeType)
-        assertEquals("cover.webp", valid.cover.fileName)
-    }
-
-    @Test
-    fun extensionlessPhotoPickerNameUsesDetectedSignatureAndRejectsUnsupportedBytes() {
-        val pngBytes = byteArrayOf(
-            0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
-        )
-        val gifBytes = "GIF89a".encodeToByteArray()
-
-        val valid = assertIs<AvatarCoverValidation.Valid>(
-            validateAvatarCover("1000001234", pngBytes),
-        )
-
-        assertEquals("image/png", valid.cover.mimeType)
-        assertEquals("1000001234.png", valid.cover.fileName)
-        assertEquals(
-            AvatarCoverValidation.UnsupportedFormat,
-            validateAvatarCover("1000001234", gifBytes),
-        )
     }
 
     private fun avatar() = AvatarProfileVo(
