@@ -57,17 +57,22 @@ jobs:
             -Pkotlin.daemon.jvmargs=-Xmx4096M
 
       - name: List APK files (for debugging) # 列出所有生成的 APK 文件（用于调试）
-        run: find . -name "*.apk"
+        run: find composeApp/build/outputs/apk -type f -name "*.apk"
 
-      # 将生成的 APK 文件复制到单独目录，并可选地重命名为 app-debug.apk
-      - name: Move Debug APK # 移动 Debug APK 文件到指定目录
+      - name: Collect Debug APKs # 按渠道重命名收集各 flavor 的 Debug APK，避免同名互相覆盖
         run: |
+          set -euo pipefail
+          shopt -s nullglob
+          rm -rf artifact
           mkdir -p artifact
-          # 如果只会生成一个 .apk，可直接执行重命名：
-          # find . -name "*.apk" -exec mv {} artifact/app-debug.apk \;
-          #
-          # 如果可能生成多个 .apk，这里示例是复制到 artifact 目录下：
-          find . -name "*.apk" -exec cp {} artifact/ \;
+          apks=(composeApp/build/outputs/apk/*/debug/*.apk)
+          [[ "${#apks[@]}" -gt 0 ]] || { echo 'No debug APKs found.'; exit 1; }
+          for apk in "${apks[@]}"; do
+            flavor="$(basename "$(dirname "$(dirname "$apk")")")"
+            base="$(basename "$apk" .apk)"
+            cp "$apk" "artifact/${base}-${flavor}-debug.apk"
+          done
+          ls -la artifact
 
       - name: Upload Debug Artifact # 上传构建好的 Debug APK 作为工作流产物
         uses: actions/upload-artifact@v4
