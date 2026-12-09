@@ -15,6 +15,9 @@
 		69F0D94E2886B7FCC481AFEE /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = B47CEEA79F9515185D9ADF9F /* PrivacyInfo.xcprivacy */; };
 		A6C367C9C107A9414C151CDB /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = CB6149C3392D3EA914A7809B /* InfoPlist.strings */; };
 		A73F6EBE86244AB8853327A9 /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = A6A61AC44958F03786C7D047 /* AppIcon.icon */; };
+		1665FA8D61C0F36AFD53A374 /* FirebaseTelemetryBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = CADA700DC88EB88372701160 /* FirebaseTelemetryBridge.swift */; };
+		42789FE3026778F28ED0B8DA /* FirebaseAnalytics in Frameworks */ = {isa = PBXBuildFile; productRef = 8B749CBED93B918C92400952 /* FirebaseAnalytics */; };
+		EF4986E3FD3CF8BA294EE22C /* FirebaseCrashlytics in Frameworks */ = {isa = PBXBuildFile; productRef = 680262ED0DCD398A533B4AFA /* FirebaseCrashlytics */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -33,6 +36,7 @@
 		B5BB81D285317E0F567B1830 /* zh-Hans */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hans"; path = "zh-Hans.lproj/InfoPlist.strings"; sourceTree = "<group>"; };
 		B5C5308BACE188E0271FEACD /* zh-Hant */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hant"; path = "zh-Hant.lproj/InfoPlist.strings"; sourceTree = "<group>"; };
 		A6A61AC44958F03786C7D047 /* AppIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = folder.iconcomposer.icon; path = AppIcon.icon; sourceTree = "<group>"; };
+		CADA700DC88EB88372701160 /* FirebaseTelemetryBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FirebaseTelemetryBridge.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -40,6 +44,8 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				42789FE3026778F28ED0B8DA /* FirebaseAnalytics in Frameworks */,
+				EF4986E3FD3CF8BA294EE22C /* FirebaseCrashlytics in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -86,6 +92,7 @@
 				A6A61AC44958F03786C7D047 /* AppIcon.icon */,
 				058557BA273AAA24004C7B11 /* Assets.xcassets */,
 				7555FF82242A565900829871 /* ContentView.swift */,
+				CADA700DC88EB88372701160 /* FirebaseTelemetryBridge.swift */,
 				7555FF8C242A565B00829871 /* Info.plist */,
 				2152FB032600AC8F00CF470E /* iOSApp.swift */,
 				CB6149C3392D3EA914A7809B /* InfoPlist.strings */,
@@ -115,6 +122,8 @@
 				7555FF77242A565900829871 /* Sources */,
 				B92378962B6B1156000C7307 /* Frameworks */,
 				7555FF79242A565900829871 /* Resources */,
+				F182E22C0394B15B1AAB87DA /* Copy Firebase Config */,
+				0F78595A85AD96C9A63A4C3C /* Upload Crashlytics Symbols */,
 			);
 			buildRules = (
 			);
@@ -122,6 +131,8 @@
 			);
 			name = iosApp;
 			packageProductDependencies = (
+				8B749CBED93B918C92400952 /* FirebaseAnalytics */,
+				680262ED0DCD398A533B4AFA /* FirebaseCrashlytics */,
 			);
 			productName = iosApp;
 			productReference = 7555FF7B242A565900829871 /* VRCM.app */;
@@ -156,6 +167,7 @@
 			);
 			mainGroup = 7555FF72242A565900829871;
 			packageReferences = (
+				722950C69E1FBBF817061402 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */,
 			);
 			productRefGroup = 7555FF7C242A565900829871 /* Products */;
 			projectDirPath = "";
@@ -201,6 +213,48 @@
 			shellPath = /bin/sh;
 			shellScript = "if [ \"YES\" = \"$OVERRIDE_KOTLIN_BUILD_IDE_SUPPORTED\" ]; then\n  echo \"Skipping Gradle build task invocation due to OVERRIDE_KOTLIN_BUILD_IDE_SUPPORTED environment variable set to \\\"YES\\\"\"\n  exit 0\nfi\ncd \"$SRCROOT/..\"\n./gradlew :composeApp:embedAndSignAppleFrameworkForXcode\n";
 		};
+		F182E22C0394B15B1AAB87DA /* Copy Firebase Config */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Copy Firebase Config";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "# GoogleService-Info.plist 不进仓库，正式发版由 CI 写到 iosApp/iosApp/ 下。\n# 文件存在就拷进 app 包，不存在就删掉上次构建残留的副本，Firebase 不初始化。\nSOURCE=\"$SRCROOT/iosApp/GoogleService-Info.plist\"\nDEST=\"$BUILT_PRODUCTS_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/GoogleService-Info.plist\"\nif [ -f \"$SOURCE\" ]; then\n  cp \"$SOURCE\" \"$DEST\"\nelse\n  rm -f \"$DEST\"\n  echo \"note: GoogleService-Info.plist not found, Firebase telemetry is disabled for this build\"\nfi\n";
+		};
+		0F78595A85AD96C9A63A4C3C /* Upload Crashlytics Symbols */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+				"${DWARF_DSYM_FOLDER_PATH}/${DWARF_DSYM_FILE_NAME}",
+				"${DWARF_DSYM_FOLDER_PATH}/${DWARF_DSYM_FILE_NAME}/Contents/Resources/DWARF/${PRODUCT_NAME}",
+				"${DWARF_DSYM_FOLDER_PATH}/${DWARF_DSYM_FILE_NAME}/Contents/Info.plist",
+				"$(TARGET_BUILD_DIR)/$(EXECUTABLE_PATH)",
+			);
+			name = "Upload Crashlytics Symbols";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "# 只在 Release 且有 Firebase 配置时上传 dSYM，Crashlytics 靠它把崩溃地址还原成函数名和行号。\nif [ \"$CONFIGURATION\" != \"Release\" ] || [ ! -f \"$SRCROOT/iosApp/GoogleService-Info.plist\" ]; then\n  exit 0\nfi\n\"${BUILD_DIR%/Build/*}/SourcePackages/checkouts/firebase-ios-sdk/Crashlytics/run\"\n";
+		};
 /* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
@@ -209,6 +263,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				2152FB042600AC8F00CF470E /* iOSApp.swift in Sources */,
+				1665FA8D61C0F36AFD53A374 /* FirebaseTelemetryBridge.swift in Sources */,
 				7555FF83242A565900829871 /* ContentView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -434,6 +489,30 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		722950C69E1FBBF817061402 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/firebase/firebase-ios-sdk";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 13.2.0;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		680262ED0DCD398A533B4AFA /* FirebaseCrashlytics */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 722950C69E1FBBF817061402 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseCrashlytics;
+		};
+		8B749CBED93B918C92400952 /* FirebaseAnalytics */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 722950C69E1FBBF817061402 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseAnalytics;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = 7555FF73242A565900829871 /* Project object */;
 }

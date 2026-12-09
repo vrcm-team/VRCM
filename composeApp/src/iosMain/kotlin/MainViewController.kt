@@ -5,7 +5,12 @@ import androidx.compose.ui.window.ComposeUIViewController
 import io.github.vrcmteam.vrcm.di.commonModules
 import io.github.vrcmteam.vrcm.di.modules.platformModule
 import io.github.vrcmteam.vrcm.presentation.screens.meetup.display.MeetupPresentationRootViewController
+import io.github.vrcmteam.vrcm.core.telemetry.IosTelemetry
+import io.github.vrcmteam.vrcm.core.telemetry.IosTelemetryBridge
+import io.github.vrcmteam.vrcm.core.telemetry.NoOpTelemetry
+import io.github.vrcmteam.vrcm.core.telemetry.Telemetry
 import org.koin.core.context.startKoin
+import org.koin.dsl.module
 import platform.UIKit.UIViewController
 import io.github.vrcmteam.vrcm.service.OfficialLinkInbox
 import io.github.vrcmteam.vrcm.service.ScanLaunchInbox
@@ -28,7 +33,14 @@ fun MainViewController(): UIViewController =
         ComposeUIViewController { App(officialLinkInbox = officialLinkInbox, scanLaunchInbox = scanLaunchInbox) }
     )
 
-fun StartKoin() = startKoin {
-    printLogger()
-    modules(commonModules + platformModule)
+/**
+ * @param telemetryBridge Swift 侧的 Firebase 实现；构建时没有 GoogleService-Info.plist 时为 null，遥测改用空实现。
+ */
+fun StartKoin(telemetryBridge: IosTelemetryBridge?) {
+    val telemetry = telemetryBridge?.let(::IosTelemetry)
+    telemetry?.installUnhandledExceptionHook()
+    startKoin {
+        printLogger()
+        modules(commonModules + platformModule + module { single<Telemetry> { telemetry ?: NoOpTelemetry } })
+    }
 }

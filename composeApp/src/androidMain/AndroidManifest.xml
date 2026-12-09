@@ -9,6 +9,10 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Firebase Analytics 依赖会自动合并广告 ID 相关权限；应用不做广告，不读取广告 ID -->
+    <uses-permission android:name="com.google.android.gms.permission.AD_ID" tools:node="remove" />
+    <uses-permission android:name="android.permission.ACCESS_ADSERVICES_AD_ID" tools:node="remove" />
+    <uses-permission android:name="android.permission.ACCESS_ADSERVICES_ATTRIBUTION" tools:node="remove" />
     <application
         android:name=".VRCMApplication"
         android:enableOnBackInvokedCallback="true"
@@ -21,6 +25,10 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.VRCM"
         tools:targetApi="tiramisu">
+        <!-- 关闭 Analytics 的广告 ID 采集 -->
+        <meta-data android:name="google_analytics_adid_collection_enabled" android:value="false" />
+        <!-- 关闭按 Activity 自动上报页面：应用只有一个 Compose Activity，页面访问由 App.kt 按导航路由上报 -->
+        <meta-data android:name="google_analytics_automatic_screen_reporting_enabled" android:value="false" />
         <activity
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|mnc|colorMode|density|fontScale|fontWeightAdjustment|keyboard|layoutDirection|locale|mcc|navigation|smallestScreenSize|touchscreen|uiMode"

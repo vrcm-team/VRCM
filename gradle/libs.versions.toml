@@ -15,6 +15,7 @@ androidx-activityCompose = "1.10.1"
 androidx-lifecycle = "2.10.0"
 androidx-exifinterface = "1.4.2"
 androidx-core = "1.16.0"
+androidx-browser = "1.8.0"
 multiplatform-settings = "1.1.1"
 compose-plugin = "1.10.3"
 navigation3 = "1.1.0-alpha02"
@@ -35,6 +36,10 @@ room = "2.8.4"
 sqlite = "2.6.2"
 ksp = "2.2.20-2.0.4"
 play-app-update = "2.1.0"
+# 35.x 起 Firebase 库用 Kotlin 2.4 编译，项目 Kotlin 2.2 读不了它的元数据；升 Kotlin 前停在 34.x
+firebase-bom = "34.19.0"
+google-services = "4.6.0"
+firebase-crashlytics-plugin = "3.0.8"
 
 [libraries]
 # kotlinx
@@ -49,6 +54,7 @@ androidx-lifecycle-viewmodel-navigation3 = { group = "org.jetbrains.androidx.lif
 androidx-lifecycle-runtime-compose = { group = "org.jetbrains.androidx.lifecycle", name = "lifecycle-runtime-compose", version.ref = "androidx-lifecycle" }
 androidx-exifinterface = { module = "androidx.exifinterface:exifinterface", version.ref = "androidx-exifinterface" }
 androidx-core = { module = "androidx.core:core", version.ref = "androidx-core" }
+androidx-browser = { module = "androidx.browser:browser", version.ref = "androidx-browser" }
 navigation3-ui = { module = "org.jetbrains.androidx.navigation3:navigation3-ui", version.ref = "navigation3" }
 navigationevent-compose = { module = "org.jetbrains.androidx.navigationevent:navigationevent-compose", version.ref = "navigationevent" }
 material3-adaptive-navigation3 = { module = "org.jetbrains.compose.material3.adaptive:adaptive-navigation3", version.ref = "material3-adaptive" }
@@ -62,6 +68,7 @@ koin-compose-viewmodel = { module = "io.insert-koin:koin-compose-viewmodel", ver
 # ktor
 ktor-client-content-negotiation = { module = "io.ktor:ktor-client-content-negotiation", version.ref = "ktor-client" }
 ktor-client-core = { module = "io.ktor:ktor-client-core", version.ref = "ktor-client" }
+ktor-network = { module = "io.ktor:ktor-network", version.ref = "ktor-client" }
 ktor-client-websockets = { module = "io.ktor:ktor-client-websockets", version.ref = "ktor-client" }
 ktor-client-logging = { module = "io.ktor:ktor-client-logging", version.ref = "ktor-client" }
 ktor-client-mock = { module = "io.ktor:ktor-client-mock", version.ref = "ktor-client" }
@@ -94,6 +101,11 @@ chrisbanes-haze = { module = "dev.chrisbanes.haze:haze", version.ref = "chrisban
 # Google Play 应用内更新（只给 play 渠道查询商店上的新版本）
 play-app-update-ktx = { module = "com.google.android.play:app-update-ktx", version.ref = "play-app-update" }
 
+# Firebase 遥测（Android；iOS 端在 Xcode 工程里用 Swift Package 引入）
+firebase-bom = { module = "com.google.firebase:firebase-bom", version.ref = "firebase-bom" }
+firebase-analytics = { module = "com.google.firebase:firebase-analytics" }
+firebase-crashlytics = { module = "com.google.firebase:firebase-crashlytics" }
+
 [plugins]
 androidApplication = { id = "com.android.application", version.ref = "agp" }
 androidLibrary = { id = "com.android.library", version.ref = "agp" }
@@ -103,3 +115,5 @@ kotlinMultiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref =
 kotlinxSerialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
 ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }
 androidxRoom = { id = "androidx.room", version.ref = "room" }
+googleServices = { id = "com.google.gms.google-services", version.ref = "google-services" }
+firebaseCrashlytics = { id = "com.google.firebase.crashlytics", version.ref = "firebase-crashlytics-plugin" }

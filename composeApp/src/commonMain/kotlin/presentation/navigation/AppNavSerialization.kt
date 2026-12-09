@@ -34,9 +34,25 @@ import io.github.vrcmteam.vrcm.presentation.screens.user.MutualFriendsScreen
 import io.github.vrcmteam.vrcm.presentation.screens.user.UserProfileScreen
 import io.github.vrcmteam.vrcm.presentation.screens.world.RecentWorldsScreen
 import io.github.vrcmteam.vrcm.presentation.screens.world.WorldProfileScreen
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.modules.SerializersModule
 import kotlinx.serialization.modules.polymorphic
 import kotlinx.serialization.modules.subclass
+
+/**
+ * 上报页面访问时用的页面名，例如 `UserProfileScreen`。
+ *
+ * 取序列化注册名而不是 `this::class.simpleName`：Android release 构建会被 R8 改掉类名，
+ * 而序列化注册名是编译期写进代码的字符串，不受混淆影响。
+ */
+@OptIn(ExperimentalSerializationApi::class)
+internal val AppRoute.telemetryScreenName: String
+    get() = appSavedStateConfiguration.serializersModule
+        .getPolymorphic(NavKey::class, this)
+        ?.descriptor
+        ?.serialName
+        ?.substringAfterLast('.')
+        ?: "UnregisteredRoute"
 
 internal val appSavedStateConfiguration = SavedStateConfiguration {
     serializersModule = SerializersModule {
