@@ -124,6 +124,7 @@ val presentationModule: Module = module {
             inventoryApi = get<InventoryApi>(),
             economyApi = get(),
             storeAndBundleClaimService = get(),
+            accountCacheManager = get(),
         )
     }
     singleOf(::NotificationCenterModel) {

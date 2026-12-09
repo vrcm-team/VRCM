@@ -7,6 +7,7 @@ import io.github.vrcmteam.vrcm.DesktopAppPlatform
 import io.github.vrcmteam.vrcm.storage.AccountCacheManager
 import io.github.vrcmteam.vrcm.storage.FriendActivityCacheStore
 import org.koin.core.logger.EmptyLogger
+import org.koin.core.logger.Logger
 import org.koin.dsl.koinApplication
 import org.koin.dsl.module
 import kotlin.test.Test
@@ -22,6 +23,7 @@ class StorageModuleTest {
                 module {
                     single<Settings.Factory> { InMemorySettingsFactory }
                     single<AppPlatform> { DesktopAppPlatform() }
+                    single<Logger> { EmptyLogger() }
                     single<FriendActivityCacheStore> { NoOpFriendActivityCacheStore }
                 },
             )

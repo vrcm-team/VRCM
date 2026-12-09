@@ -110,6 +110,7 @@ internal class JsonBlobCache<T>(
 }
 
 internal object CacheScopes {
+    const val INVENTORY_FIRST_PAGE = "inventory_first_page"
     const val USER_PROFILE = "user_profile"
     const val FAVORITE_LIST = "favorite_list"
     const val FRIEND_LIST = "friend_list"

@@ -3,6 +3,7 @@ package io.github.vrcmteam.vrcm.storage
 import io.github.vrcmteam.vrcm.storage.data.FriendListCache
 import io.github.vrcmteam.vrcm.storage.data.FavoritedWorldGroup
 import io.github.vrcmteam.vrcm.network.api.avatars.data.AvatarData
+import io.github.vrcmteam.vrcm.network.api.inventory.data.InventoryData
 import io.github.vrcmteam.vrcm.storage.meetup.MeetupAssetRef
 import io.github.vrcmteam.vrcm.storage.meetup.MeetupCardAssetStore
 import io.github.vrcmteam.vrcm.storage.meetup.MeetupCardConfigDao
@@ -39,6 +40,7 @@ class AccountCacheManager(
     private val meetupCardConfigDao: MeetupCardConfigDao,
     private val meetupCardAssetStore: MeetupCardAssetStore,
     private val favoriteListCacheStore: FavoriteListCacheStore = NoOpFavoriteListCacheStore,
+    private val inventoryPageCacheStore: InventoryPageCacheStore? = null,
 ) {
     private val lock = SynchronizedObject()
     private var globalGeneration = 0L
@@ -191,6 +193,19 @@ class AccountCacheManager(
         favoriteListCacheStore.saveAvatars(token.userId, avatars)
     }
 
+    internal suspend fun loadInventoryPage(token: AccountCacheWriteToken, queryKey: String): InventoryData? =
+        inventoryPageCacheStore?.load(token.userId, queryKey)?.takeIf { isCurrent(token) }
+
+    internal suspend fun saveInventoryPageIfCurrent(
+        token: AccountCacheWriteToken,
+        queryKey: String,
+        page: InventoryData,
+    ) {
+        mutateIfCurrent(token) {
+            inventoryPageCacheStore?.save(token.userId, queryKey, page)
+        }
+    }
+
     suspend fun clearAccount(userId: String) {
         var invalidation: AccountCacheInvalidation? = null
         accountMutationMutex.lock()
@@ -204,6 +219,7 @@ class AccountCacheManager(
             // Room 的清理是挂起调用，只能放在 synchronized 之外。
             friendListCacheStore.clear(userId)
             favoriteListCacheStore.clear(userId)
+            inventoryPageCacheStore?.clear(userId)
             userProfileCacheStore.clearOwner(userId)
             meetupCardAssetStore.deleteAccount(userId)
             friendActivityStore.clearAccount(userId)
@@ -226,6 +242,7 @@ class AccountCacheManager(
             }
             friendListCacheStore.clearAll()
             favoriteListCacheStore.clearAll()
+            inventoryPageCacheStore?.clearAll()
             userProfileCacheStore.clearAll()
             if (includeStatistics) friendActivityStore.clearAll()
         } finally {
