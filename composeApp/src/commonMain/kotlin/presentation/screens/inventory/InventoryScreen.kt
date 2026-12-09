@@ -405,10 +405,11 @@ private fun InventoryList(
         listState,
         state.items.size,
         state.hasMore,
+        state.isRefreshing,
         state.isLoadingMore,
         state.loadMoreError,
     ) {
-        if (!state.hasMore || state.isLoadingMore || state.loadMoreError) return@LaunchedEffect
+        if (!state.hasMore || state.isRefreshing || state.isLoadingMore || state.loadMoreError) return@LaunchedEffect
         snapshotFlow {
             val layout = listState.layoutInfo
             val lastVisible = layout.visibleItemsInfo.lastOrNull()?.index ?: -1

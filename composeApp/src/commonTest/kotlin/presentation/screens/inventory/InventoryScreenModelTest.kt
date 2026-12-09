@@ -1,12 +1,20 @@
 package io.github.vrcmteam.vrcm.presentation.screens.inventory
 
 import androidx.lifecycle.ViewModelStore
+import com.russhwolf.settings.MapSettings
 import io.github.vrcmteam.vrcm.core.shared.AccountSessionToken
 import io.github.vrcmteam.vrcm.network.api.inventory.InventoryItemType
 import io.github.vrcmteam.vrcm.network.api.inventory.InventorySortOrder
 import io.github.vrcmteam.vrcm.network.api.inventory.data.InventoryConsumeResultData
 import io.github.vrcmteam.vrcm.network.api.inventory.data.InventoryData
 import io.github.vrcmteam.vrcm.network.api.inventory.data.InventoryItemData
+import io.github.vrcmteam.vrcm.storage.AccountCacheManager
+import io.github.vrcmteam.vrcm.storage.InMemoryFriendListCacheStore
+import io.github.vrcmteam.vrcm.storage.InMemoryUserProfileCacheStore
+import io.github.vrcmteam.vrcm.storage.InventoryPageCacheStore
+import io.github.vrcmteam.vrcm.storage.NoOpFriendActivityCacheStore
+import io.github.vrcmteam.vrcm.storage.meetup.MeetupCardAssetStore
+import io.github.vrcmteam.vrcm.storage.meetup.MeetupCardConfigDao
 import io.github.vrcmteam.vrcm.testing.MainDispatcherTest
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -18,6 +26,8 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
+import okio.Path.Companion.toPath
+import okio.fakefilesystem.FakeFileSystem
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -31,12 +41,7 @@ class InventoryScreenModelTest : MainDispatcherTest() {
 
     @AfterTest
     fun disposeModels() {
-        models.forEach { model ->
-            ViewModelStore().apply {
-                put("inventory", model)
-                clear()
-            }
-        }
+        models.toList().forEach(::closeModel)
     }
 
     @Test
@@ -128,6 +133,94 @@ class InventoryScreenModelTest : MainDispatcherTest() {
         val content = assertIs<InventoryScreenState.Content>(model.state.value)
         assertEquals(listOf("inv_1", "inv_2", "inv_3"), content.items.map { it.id })
         assertFalse(content.loadMoreError)
+    }
+
+    @Test
+    fun reopeningShowsTheCachedPageWhileRefreshIsPendingAndKeepsItOnFailure() = runTest {
+        val token = AccountSessionToken("usr_a", 1L)
+        val cacheManager = accountCacheManager()
+        val source = FakeInventorySource(token)
+        source.handler = { requestToken, _ ->
+            pageResponse(requestToken, listOf(item("inv_old")), totalCount = 2)
+        }
+        val opened = model(source, pageSize = 1, cacheManager = cacheManager)
+        advanceUntilIdle()
+        closeModel(opened)
+
+        val offlineRefresh = CompletableDeferred<Unit>()
+        source.handler = { requestToken, _ ->
+            offlineRefresh.await()
+            AuthenticatedInventoryPage(Result.failure(IllegalStateException("offline")), requestToken)
+        }
+        val reopened = model(source, pageSize = 1, cacheManager = cacheManager)
+        advanceUntilIdle()
+        val cached = assertIs<InventoryScreenState.Content>(reopened.state.value)
+        assertEquals(listOf(item("inv_old")), cached.items)
+        assertTrue(cached.isRefreshing)
+
+        offlineRefresh.complete(Unit)
+        advanceUntilIdle()
+        val offline = assertIs<InventoryScreenState.Content>(reopened.state.value)
+        assertEquals(cached.items, offline.items)
+        assertTrue(offline.refreshError)
+        assertFalse(offline.isRefreshing)
+
+        source.handler = { requestToken, _ ->
+            pageResponse(requestToken, emptyList(), totalCount = 0)
+        }
+        reopened.retry()
+        advanceUntilIdle()
+        assertTrue(assertIs<InventoryScreenState.Content>(reopened.state.value).items.isEmpty())
+        closeModel(reopened)
+
+        val nextRefresh = CompletableDeferred<Unit>()
+        source.handler = { requestToken, _ ->
+            nextRefresh.await()
+            pageResponse(requestToken, listOf(item("inv_new")), totalCount = 1)
+        }
+        val reopenedAgain = model(source, pageSize = 1, cacheManager = cacheManager)
+        advanceUntilIdle()
+        assertTrue(assertIs<InventoryScreenState.Content>(reopenedAgain.state.value).items.isEmpty())
+        nextRefresh.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(listOf(item("inv_new")), assertIs<InventoryScreenState.Content>(reopenedAgain.state.value).items)
+    }
+
+    @Test
+    fun cachedInventoryOnlyRestoresForTheMatchingAccountAndFilters() = runTest {
+        val tokenA = AccountSessionToken("usr_a", 1L)
+        val tokenB = AccountSessionToken("usr_b", 2L)
+        val cacheManager = accountCacheManager()
+        val source = FakeInventorySource(tokenA)
+        source.handler = { requestToken, _ ->
+            pageResponse(requestToken, listOf(item("inv_a")), totalCount = 1)
+        }
+        val opened = model(source, cacheManager = cacheManager)
+        advanceUntilIdle()
+        closeModel(opened)
+
+        val pending = CompletableDeferred<Unit>()
+        source.handler = { requestToken, _ ->
+            pending.await()
+            pageResponse(requestToken, listOf(item("inv_b")), totalCount = 1)
+        }
+        val reopened = model(source, cacheManager = cacheManager)
+        advanceUntilIdle()
+        assertEquals(listOf(item("inv_a")), assertIs<InventoryScreenState.Content>(reopened.state.value).items)
+
+        reopened.selectArchived(InventoryArchivedFilter.Archived)
+        advanceUntilIdle()
+        assertIs<InventoryScreenState.Loading>(reopened.state.value)
+        reopened.selectArchived(InventoryArchivedFilter.Active)
+        advanceUntilIdle()
+        assertEquals(listOf(item("inv_a")), assertIs<InventoryScreenState.Content>(reopened.state.value).items)
+
+        source.sessionTokens.value = tokenB
+        advanceUntilIdle()
+        assertIs<InventoryScreenState.Loading>(reopened.state.value)
+        pending.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(listOf(item("inv_b")), assertIs<InventoryScreenState.Content>(reopened.state.value).items)
     }
 
     @Test
@@ -530,7 +623,25 @@ class InventoryScreenModelTest : MainDispatcherTest() {
     private fun model(
         source: InventorySource,
         pageSize: Int = 20,
-    ) = InventoryScreenModel(source, pageSize).also(models::add)
+        cacheManager: AccountCacheManager? = null,
+    ) = InventoryScreenModel(source, pageSize, accountCacheManager = cacheManager).also(models::add)
+
+    private fun closeModel(model: InventoryScreenModel) {
+        ViewModelStore().apply {
+            put("inventory", model)
+            clear()
+        }
+        models.remove(model)
+    }
+
+    private fun accountCacheManager() = AccountCacheManager(
+        friendListCacheStore = InMemoryFriendListCacheStore(),
+        userProfileCacheStore = InMemoryUserProfileCacheStore(),
+        friendActivityStore = NoOpFriendActivityCacheStore,
+        meetupCardConfigDao = MeetupCardConfigDao(MapSettings()),
+        meetupCardAssetStore = MeetupCardAssetStore(FakeFileSystem(), "/meetup-assets".toPath()),
+        inventoryPageCacheStore = InMemoryInventoryPageCacheStore(),
+    )
 
     private fun item(id: String) = InventoryItemData(id = id, name = id)
 
@@ -550,6 +661,22 @@ class InventoryScreenModelTest : MainDispatcherTest() {
         result = Result.success(balance),
         sessionToken = token,
     )
+}
+
+private class InMemoryInventoryPageCacheStore : InventoryPageCacheStore {
+    private val pages = mutableMapOf<Pair<String, String>, InventoryData>()
+
+    override suspend fun load(userId: String, queryKey: String): InventoryData? = pages[userId to queryKey]
+
+    override suspend fun save(userId: String, queryKey: String, page: InventoryData) {
+        pages[userId to queryKey] = page
+    }
+
+    override suspend fun clear(userId: String) {
+        pages.keys.removeAll { it.first == userId }
+    }
+
+    override suspend fun clearAll() = pages.clear()
 }
 
 private class FakeInventorySource(
