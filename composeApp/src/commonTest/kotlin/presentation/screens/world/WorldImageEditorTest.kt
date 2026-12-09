@@ -120,6 +120,22 @@ class WorldImageEditorTest {
             validateWorldImage("world.png", jpeg),
         )
     }
+
+    @Test
+    fun extensionlessPhotoPickerNameUsesDetectedSignatureAndRejectsUnsupportedBytes() {
+        val jpeg = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte())
+        val gif = "GIF89a".encodeToByteArray()
+
+        val valid = assertIs<WorldImageValidation.Valid>(
+            validateWorldImage("1000001234", jpeg),
+        )
+        assertEquals("image/jpeg", valid.image.mimeType)
+        assertEquals("1000001234.jpg", valid.image.fileName)
+        assertEquals(
+            WorldImageValidation.UnsupportedFormat,
+            validateWorldImage("1000001234", gif),
+        )
+    }
 }
 
 private class RecordingWorldImageEditor(

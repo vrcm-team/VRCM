@@ -28,11 +28,12 @@ internal sealed interface WorldImageValidation {
 
 private enum class WorldImageFormat(
     val extensions: Set<String>,
+    val defaultExtension: String,
     val mimeType: String,
 ) {
-    Jpeg(setOf("jpg", "jpeg"), "image/jpeg"),
-    Png(setOf("png"), "image/png"),
-    WebP(setOf("webp"), "image/webp"),
+    Jpeg(setOf("jpg", "jpeg"), "jpg", "image/jpeg"),
+    Png(setOf("png"), "png", "image/png"),
+    WebP(setOf("webp"), "webp", "image/webp"),
 }
 
 internal fun validateWorldImage(
@@ -43,22 +44,30 @@ internal fun validateWorldImage(
         return WorldImageValidation.FileTooLarge
     }
 
-    val extension = fileName.substringAfterLast('.', missingDelimiterValue = "").lowercase()
-    val declaredFormat = WorldImageFormat.entries.firstOrNull { extension in it.extensions }
-        ?: return WorldImageValidation.UnsupportedFormat
     val detectedFormat = when {
         bytes.hasPrefix(0xFF, 0xD8, 0xFF) -> WorldImageFormat.Jpeg
         bytes.hasPrefix(0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A) ->
             WorldImageFormat.Png
         bytes.hasAsciiAt(0, "RIFF") && bytes.hasAsciiAt(8, "WEBP") -> WorldImageFormat.WebP
         else -> null
+    } ?: return WorldImageValidation.UnsupportedFormat
+
+    val trimmedName = fileName.trim()
+    val extension = trimmedName.substringAfterLast('.', missingDelimiterValue = "").lowercase()
+    val normalizedFileName = if (extension.isEmpty()) {
+        val baseName = trimmedName.trimEnd('.').ifBlank { "image" }
+        "$baseName.${detectedFormat.defaultExtension}"
+    } else {
+        val declaredFormat = WorldImageFormat.entries.firstOrNull { extension in it.extensions }
+            ?: return WorldImageValidation.UnsupportedFormat
+        if (detectedFormat != declaredFormat) return WorldImageValidation.UnsupportedFormat
+        trimmedName
     }
-    if (detectedFormat != declaredFormat) return WorldImageValidation.UnsupportedFormat
 
     return WorldImageValidation.Valid(
         WorldImageFile(
             bytes = bytes,
-            fileName = fileName,
+            fileName = normalizedFileName,
             mimeType = detectedFormat.mimeType,
         )
     )

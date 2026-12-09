@@ -140,6 +140,25 @@ class AvatarEditContractsTest {
         assertEquals("cover.webp", valid.cover.fileName)
     }
 
+    @Test
+    fun extensionlessPhotoPickerNameUsesDetectedSignatureAndRejectsUnsupportedBytes() {
+        val pngBytes = byteArrayOf(
+            0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
+        )
+        val gifBytes = "GIF89a".encodeToByteArray()
+
+        val valid = assertIs<AvatarCoverValidation.Valid>(
+            validateAvatarCover("1000001234", pngBytes),
+        )
+
+        assertEquals("image/png", valid.cover.mimeType)
+        assertEquals("1000001234.png", valid.cover.fileName)
+        assertEquals(
+            AvatarCoverValidation.UnsupportedFormat,
+            validateAvatarCover("1000001234", gifBytes),
+        )
+    }
+
     private fun avatar() = AvatarProfileVo(
         avatarId = "avtr_owned",
         avatarName = "Current",
