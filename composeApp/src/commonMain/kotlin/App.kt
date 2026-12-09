@@ -106,6 +106,11 @@ fun App(
             telemetry.logScreen(currentScreenName)
         }
         SettingsProvider {
+            // 设置是使用统计开关的唯一来源：启动时和每次修改后同步给 Firebase
+            val usageAnalyticsEnabled = LocalSettingsState.current.value.usageAnalyticsEnabled
+            LaunchedEffect(usageAnalyticsEnabled) {
+                telemetry.setUsageAnalyticsEnabled(usageAnalyticsEnabled)
+            }
             val backgroundMonitoringEnabled = rememberUpdatedState(
                 LocalSettingsState.current.value.backgroundFriendMonitoringEnabled
             )

@@ -12,6 +12,8 @@ import kotlin.native.setUnhandledExceptionHook
  * 所以由 iosApp 里的 `FirebaseTelemetryBridge.swift` 实现这个接口，再交给 [IosTelemetry] 使用。
  */
 interface IosTelemetryBridge {
+    fun setUsageAnalyticsEnabled(enabled: Boolean)
+
     fun logScreen(screenName: String)
 
     fun logEvent(name: String, params: Map<String, String>)
@@ -26,6 +28,10 @@ interface IosTelemetryBridge {
 }
 
 class IosTelemetry(private val bridge: IosTelemetryBridge) : Telemetry {
+    override val supportsUsageAnalytics = true
+
+    override fun setUsageAnalyticsEnabled(enabled: Boolean) = bridge.setUsageAnalyticsEnabled(enabled)
+
     override fun logScreen(screenName: String) = bridge.logScreen(screenName)
 
     override fun logEvent(name: String, params: Map<String, String>) = bridge.logEvent(name, params)

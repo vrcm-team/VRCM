@@ -57,6 +57,7 @@ import io.github.vrcmteam.vrcm.BackgroundFriendMonitoringResult
 import io.github.vrcmteam.vrcm.core.extensions.bytesToMb
 import io.github.vrcmteam.vrcm.core.shared.AppConst
 import io.github.vrcmteam.vrcm.core.shared.SharedFlowCentre
+import io.github.vrcmteam.vrcm.core.telemetry.Telemetry
 import io.github.vrcmteam.vrcm.network.api.attributes.FavoriteType
 import io.github.vrcmteam.vrcm.presentation.compoments.ToastText
 import io.github.vrcmteam.vrcm.presentation.designsystem.AppActivityIndicator
@@ -619,6 +620,15 @@ private fun PrivacyDataSections(platform: AppPlatform) {
             checked = currentSettings.clipboardReadingEnabled,
         ) { currentSettings = currentSettings.copy(clipboardReadingEnabled = it) }
         SettingsRowDivider()
+        // 桌面端和没有 Firebase 配置的构建不发送使用统计，不显示这个开关
+        if (koinInject<Telemetry>().supportsUsageAnalytics) {
+            SettingsSwitchRow(
+                title = strings.settingUsageAnalytics,
+                description = strings.settingUsageAnalyticsDescription,
+                checked = currentSettings.usageAnalyticsEnabled,
+            ) { currentSettings = currentSettings.copy(usageAnalyticsEnabled = it) }
+            SettingsRowDivider()
+        }
         AppRow(
             title = strings.stettingPrivacyPolicy,
             chevron = true,

@@ -9,6 +9,16 @@ package io.github.vrcmteam.vrcm.core.telemetry
  * 不要把 VRChat 用户 ID、用户名、世界 ID 等能定位到具体人的值放进事件参数。
  */
 interface Telemetry {
+    /** 当前构建是否真的会发送使用统计；为 false 时设置页不显示对应开关。 */
+    val supportsUsageAnalytics: Boolean
+
+    /**
+     * 打开或关闭使用统计（Firebase Analytics）。关闭后 Analytics 不再采集和发送任何事件，
+     * 包括 [logScreen] 和 SDK 自动采集的会话、时长等；崩溃报告不受影响。
+     * Firebase 会把这个状态持久化，下次启动在设置同步之前就已生效。
+     */
+    fun setUsageAnalyticsEnabled(enabled: Boolean)
+
     /** 上报一次页面访问；[screenName] 只能是页面类型名，不能带路由参数。 */
     fun logScreen(screenName: String)
 
@@ -20,6 +30,8 @@ interface Telemetry {
 }
 
 object NoOpTelemetry : Telemetry {
+    override val supportsUsageAnalytics = false
+    override fun setUsageAnalyticsEnabled(enabled: Boolean) = Unit
     override fun logScreen(screenName: String) = Unit
     override fun logEvent(name: String, params: Map<String, String>) = Unit
     override fun recordException(throwable: Throwable) = Unit

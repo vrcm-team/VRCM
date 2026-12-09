@@ -15,6 +15,10 @@ final class FirebaseTelemetryBridge: NSObject, IosTelemetryBridge {
         return FirebaseTelemetryBridge()
     }
 
+    func setUsageAnalyticsEnabled(enabled: Bool) {
+        Analytics.setAnalyticsCollectionEnabled(enabled)
+    }
+
     func logScreen(screenName: String) {
         Analytics.logEvent(AnalyticsEventScreenView, parameters: [
             AnalyticsParameterScreenName: screenName,

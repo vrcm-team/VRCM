@@ -22,6 +22,8 @@ data class SettingsVo(
     val drawerIconFrameEnabled: Boolean = true,
     /** 分享链接用 VRCM 自己的域名（true）还是 vrchat.com（false）。 */
     val vrcmShareLinksEnabled: Boolean = true,
+    /** 是否向 Firebase Analytics 发送使用统计；崩溃报告不受影响。 */
+    val usageAnalyticsEnabled: Boolean = true,
     val freeStoreItemNotificationsEnabled: Boolean = true,
     val inventoryBundleNotificationsEnabled: Boolean = true,
 )

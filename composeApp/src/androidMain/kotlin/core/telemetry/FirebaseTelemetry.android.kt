@@ -13,6 +13,12 @@ class FirebaseTelemetry(context: Context) : Telemetry {
     private val analytics = FirebaseAnalytics.getInstance(context)
     private val crashlytics = FirebaseCrashlytics.getInstance()
 
+    override val supportsUsageAnalytics = true
+
+    override fun setUsageAnalyticsEnabled(enabled: Boolean) {
+        analytics.setAnalyticsCollectionEnabled(enabled)
+    }
+
     override fun logScreen(screenName: String) {
         analytics.logEvent(
             FirebaseAnalytics.Event.SCREEN_VIEW,

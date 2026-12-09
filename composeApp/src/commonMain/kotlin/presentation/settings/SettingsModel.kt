@@ -53,6 +53,7 @@ class SettingsModel(
                 drawerProfileEffectEnabled = it.drawerProfileEffectEnabled,
                 drawerIconFrameEnabled = it.drawerIconFrameEnabled,
                 vrcmShareLinksEnabled = it.vrcmShareLinksEnabled,
+                usageAnalyticsEnabled = it.usageAnalyticsEnabled,
                 freeStoreItemNotificationsEnabled = it.freeStoreItemNotificationsEnabled,
                 inventoryBundleNotificationsEnabled = it.inventoryBundleNotificationsEnabled,
             )
@@ -82,6 +83,7 @@ class SettingsModel(
                 drawerProfileEffectEnabled = settings.drawerProfileEffectEnabled,
                 drawerIconFrameEnabled = settings.drawerIconFrameEnabled,
                 vrcmShareLinksEnabled = settings.vrcmShareLinksEnabled,
+                usageAnalyticsEnabled = settings.usageAnalyticsEnabled,
                 freeStoreItemNotificationsEnabled = settings.freeStoreItemNotificationsEnabled,
                 inventoryBundleNotificationsEnabled = settings.inventoryBundleNotificationsEnabled,
             )
