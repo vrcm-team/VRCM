@@ -18,6 +18,8 @@ data class SettingsData(
     val friendPresenceFilter: FriendPresenceFilter = FriendPresenceFilter.Default,
     val backgroundFriendMonitoringEnabled: Boolean = false,
     val clipboardReadingEnabled: Boolean = true,
+    val drawerProfileEffectEnabled: Boolean = true,
+    val drawerIconFrameEnabled: Boolean = true,
     val vrcmShareLinksEnabled: Boolean = true,
     val freeStoreItemNotificationsEnabled: Boolean = true,
     val inventoryBundleNotificationsEnabled: Boolean = true,

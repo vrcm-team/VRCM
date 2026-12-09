@@ -10,6 +10,24 @@ import kotlin.test.assertTrue
 
 class SettingsModelTest {
     @Test
+    fun drawerDecorationsAreEnabledByDefaultAndPersistIndependently() {
+        val backing = MapSettings()
+        val model = SettingsModel(SettingsDao(backing), listOf(ThemeColor.Default))
+
+        assertTrue(model.settingsVo.drawerProfileEffectEnabled)
+        assertTrue(model.settingsVo.drawerIconFrameEnabled)
+
+        model.saveSettings(model.settingsVo.copy(drawerProfileEffectEnabled = false))
+        val restored = SettingsModel(SettingsDao(backing), listOf(ThemeColor.Default))
+        assertFalse(restored.settingsVo.drawerProfileEffectEnabled)
+        assertTrue(restored.settingsVo.drawerIconFrameEnabled)
+
+        restored.saveSettings(restored.settingsVo.copy(drawerProfileEffectEnabled = true, drawerIconFrameEnabled = false))
+        assertTrue(model.settingsVo.drawerProfileEffectEnabled)
+        assertFalse(model.settingsVo.drawerIconFrameEnabled)
+    }
+
+    @Test
     fun clipboardReadingIsEnabledByDefaultAndOptOutPersistsAcrossModelInstances() {
         val settings = MapSettings()
         val firstModel = SettingsModel(SettingsDao(settings), listOf(ThemeColor.Default))

@@ -4,6 +4,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,7 +54,15 @@ sealed interface DecorationVisual {
 fun rememberDecorationVisual(
     decoration: ResolvedDecoration?,
     enabled: Boolean = true,
-): DecorationVisual? {
+): DecorationVisual? = rememberDecorationVisualState(decoration, enabled = enabled).value
+
+/** 允许暂停播放并保留当前画面，读者只在真正绘制装饰时订阅帧更新。 */
+@Composable
+internal fun rememberDecorationVisualState(
+    decoration: ResolvedDecoration?,
+    enabled: Boolean = true,
+    playing: Boolean = enabled,
+): State<DecorationVisual?> {
     val assetStore: MeetupCardAssetStore = koinInject()
     val decoder: AnimatedWebpDecoder = koinInject()
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -61,21 +71,25 @@ fun rememberDecorationVisual(
     val animatedAsset = decoration
         ?.takeIf { it.mode == DecorationRenderMode.Animated }
         ?.asset
-    var frameBitmap by remember(animatedAsset) { mutableStateOf<ImageBitmap?>(null) }
-    var animationFailed by remember(animatedAsset) { mutableStateOf(false) }
-    val playback = remember(animatedAsset) { DecorationPlayback() }
-    val playbackEnabled by rememberUpdatedState(enabled)
+    val playback = remember(animatedAsset, lifecycleOwner) { DecorationPlayback() }
+    var frameBitmap by remember(playback) { mutableStateOf<ImageBitmap?>(null) }
+    var animationFailed by remember(playback) { mutableStateOf(false) }
+    val shouldPlay = enabled && playing
+    val playbackEnabled by rememberUpdatedState(shouldPlay)
 
-    LaunchedEffect(animatedAsset) {
+    LaunchedEffect(playback) {
         val asset = animatedAsset ?: return@LaunchedEffect
         // 被替换的帧不能在解码线程立即关闭：显示列表可能仍引用旧位图
         //（Android 上表现为 "trying to use a recycled bitmap"）。
         // 等两个 Choreographer 帧、让重组与重录制完成后再关闭。
         launch {
             for (frame in playback.retiredFrames) {
-                withFrameNanos {}
-                withFrameNanos {}
-                frame.close()
+                try {
+                    withFrameNanos {}
+                    withFrameNanos {}
+                } finally {
+                    frame.close()
+                }
             }
         }
         val animation = try {
@@ -100,16 +114,16 @@ fun rememberDecorationVisual(
             animation.pause()
         }
     }
-    // 关掉开关只停帧，不动播放器；重新打开就地续播。
-    LaunchedEffect(animatedAsset, enabled) {
+    // 暂停时保留当前帧；恢复可见后从暂停的位置继续播放。
+    LaunchedEffect(playback, shouldPlay) {
         if (animatedAsset == null) return@LaunchedEffect
-        if (enabled && lifecycleOwner.lifecycle.currentState == Lifecycle.State.RESUMED) {
+        if (shouldPlay && lifecycleOwner.lifecycle.currentState == Lifecycle.State.RESUMED) {
             playback.resume()
         } else {
             playback.pause()
         }
     }
-    DisposableEffect(animatedAsset, lifecycleOwner) {
+    DisposableEffect(playback) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 // 应用回前台时，被开关关掉的装饰不该跟着恢复播放。
@@ -125,14 +139,18 @@ fun rememberDecorationVisual(
         }
     }
 
-    val asset = decoration?.asset
-    return when {
-        !enabled || decoration == null || asset == null -> null
-        decoration.mode == DecorationRenderMode.Unavailable -> null
-        decoration.mode == DecorationRenderMode.Static -> DecorationVisual.Static(assetStore.model(asset))
-        animationFailed ->
-            decoration.staticFallback?.let { DecorationVisual.Static(assetStore.model(it)) }
-        else -> frameBitmap?.let(DecorationVisual::Frame)
+    return remember(playback, decoration, enabled, assetStore) {
+        derivedStateOf {
+            val asset = decoration?.asset
+            when {
+                !enabled || decoration == null || asset == null -> null
+                decoration.mode == DecorationRenderMode.Unavailable -> null
+                decoration.mode == DecorationRenderMode.Static -> DecorationVisual.Static(assetStore.model(asset))
+                animationFailed ->
+                    decoration.staticFallback?.let { DecorationVisual.Static(assetStore.model(it)) }
+                else -> frameBitmap?.let(DecorationVisual::Frame)
+            }
+        }
     }
 }
 
@@ -210,12 +228,15 @@ private class DecorationPlayback {
     }
 
     fun release() {
-        val lastFrame = synchronized(lock) {
+        val (animationToClose, lastFrame) = synchronized(lock) {
             released = true
-            animation?.close()
-            animation = null
-            current.also { current = null }
+            (animation to current).also {
+                animation = null
+                current = null
+            }
         }
+        // 解码器关闭时可能等待正要进入 push 的帧回调，必须先释放帧锁。
+        animationToClose?.close()
         retired.close()
         // 帧的 close 幂等：与退休协程竞争关闭同一帧是安全的。
         while (true) {

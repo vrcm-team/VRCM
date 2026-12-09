@@ -30,6 +30,8 @@ class SettingsDao(
                 friendPresenceFilter = friendPresenceFilter,
                 backgroundFriendMonitoringEnabled = backgroundFriendMonitoringEnabled,
                 clipboardReadingEnabled = clipboardReadingEnabled,
+                drawerProfileEffectEnabled = settingsSettings.getBoolean(DaoKeys.Settings.DRAWER_PROFILE_EFFECT_ENABLED_KEY, true),
+                drawerIconFrameEnabled = settingsSettings.getBoolean(DaoKeys.Settings.DRAWER_ICON_FRAME_ENABLED_KEY, true),
                 vrcmShareLinksEnabled = vrcmShareLinksEnabled,
                 freeStoreItemNotificationsEnabled = freeStoreItemNotificationsEnabled,
                 inventoryBundleNotificationsEnabled = inventoryBundleNotificationsEnabled,
@@ -57,6 +59,8 @@ class SettingsDao(
             friendPresenceFilter = value.friendPresenceFilter
             backgroundFriendMonitoringEnabled = value.backgroundFriendMonitoringEnabled
             clipboardReadingEnabled = value.clipboardReadingEnabled
+            settingsSettings.putBoolean(DaoKeys.Settings.DRAWER_PROFILE_EFFECT_ENABLED_KEY, value.drawerProfileEffectEnabled)
+            settingsSettings.putBoolean(DaoKeys.Settings.DRAWER_ICON_FRAME_ENABLED_KEY, value.drawerIconFrameEnabled)
             vrcmShareLinksEnabled = value.vrcmShareLinksEnabled
             freeStoreItemNotificationsEnabled = value.freeStoreItemNotificationsEnabled
             inventoryBundleNotificationsEnabled = value.inventoryBundleNotificationsEnabled

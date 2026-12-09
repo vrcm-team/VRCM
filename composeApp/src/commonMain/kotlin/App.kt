@@ -55,6 +55,7 @@ import io.github.vrcmteam.vrcm.presentation.screens.auth.VersionDialog
 import io.github.vrcmteam.vrcm.presentation.screens.gallery.GalleryScreen
 import io.github.vrcmteam.vrcm.presentation.screens.group.GroupProfileScreen
 import io.github.vrcmteam.vrcm.presentation.screens.home.HomeScreen
+import io.github.vrcmteam.vrcm.presentation.screens.home.drawer.PersonalDrawerDecorationHost
 import io.github.vrcmteam.vrcm.presentation.screens.meetup.MeetupCardDisplayRoute
 import io.github.vrcmteam.vrcm.presentation.screens.meetup.MeetupCardEditorRoute
 import io.github.vrcmteam.vrcm.presentation.screens.user.UserProfileScreen
@@ -145,13 +146,15 @@ fun App(
                                         OfficialLinkPrompt(navigator, activeOfficialLinkInbox, suppressClipboardInspection = scanning) {
                                             NotificationLaunchHandler(navigator, activeNotificationLaunchInbox)
                                             FreeStoreAndBundlePrompt(navigator, suppressPrompt = scanning)
-                                            SharedTransitionScreen(
-                                                navigator = navigator,
-                                                transitionSpec = { selectTransition(isPop = false) },
-                                                popTransitionSpec = { selectTransition(isPop = true) },
-                                            ) { screen ->
-                                                SharedTransitionDialog(key = screen.key) {
-                                                    screen.Content()
+                                            PersonalDrawerDecorationHost(homeInBackStack = HomeScreen in navigator.items) {
+                                                SharedTransitionScreen(
+                                                    navigator = navigator,
+                                                    transitionSpec = { selectTransition(isPop = false) },
+                                                    popTransitionSpec = { selectTransition(isPop = true) },
+                                                ) { screen ->
+                                                    SharedTransitionDialog(key = screen.key) {
+                                                        screen.Content()
+                                                    }
                                                 }
                                             }
                                         }
