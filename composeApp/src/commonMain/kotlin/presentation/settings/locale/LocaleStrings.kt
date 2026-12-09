@@ -101,9 +101,9 @@ sealed class LocaleStrings {
     open val settingVrcmShareLinks: String = "Share links via VRCM"
     open val settingVrcmShareLinksDescription: String =
         "Shared links and QR codes open directly in VRCM on devices that have it, and go to the VRChat website otherwise. Turn off to share vrchat.com links."
-    open val settingUsageAnalytics: String = "Send usage statistics"
+    open val settingUsageAnalytics: String = "Join the User Experience Improvement Program"
     open val settingUsageAnalyticsDescription: String =
-        "Sends anonymous statistics such as which screens you open and how long you use the app to Google Firebase, to help improve VRCM. Crash reports are still sent when this is off."
+        "Shares anonymous information about how VRCM is used, such as which parts you open and for how long, through Google Firebase to help improve the app. Crash reports are still sent when this is off."
     open val stettingLogout: String = "Logout"
     open val stettingAbout: String = "About Application"
     open val stettingVersion: String = "Version"

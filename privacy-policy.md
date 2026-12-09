@@ -66,7 +66,7 @@ The program does not gather your VRChat account, user name, friends, messages, l
 
 The program is provided by Google Firebase (Firebase Analytics and Firebase Crashlytics), which processes the information on the developers' behalf under its [privacy and security terms](https://firebase.google.com/support/privacy). The information may be stored on servers outside your country.
 
-You can leave the usage part of the program at any time in **Settings → Privacy & Data → Send usage statistics**. Crash and error reports continue to be sent so that problems can still be found and fixed.
+You can leave the usage part of the program at any time in **Settings → Privacy & Data → Join the User Experience Improvement Program**. Crash and error reports continue to be sent so that problems can still be found and fixed.
 
 VRCM contains no advertising and does not sell personal information. The VRCM developers do not receive the local social statistics described in section 2.
 
@@ -74,7 +74,7 @@ Third-party services contacted by the app process requests under their own polic
 
 ## 7. Your controls
 
-You can leave the usage part of the User Experience Improvement Program in **Settings → Privacy & Data → Send usage statistics**, disable Android background monitoring and individual notification categories, clear VRCM's cache, remove exported images from system storage, or uninstall the app to remove its private local data. Signing out removes the active authenticated session; platform backups may remain subject to your operating-system backup settings.
+You can leave the usage part of the User Experience Improvement Program in **Settings → Privacy & Data → Join the User Experience Improvement Program**, disable Android background monitoring and individual notification categories, clear VRCM's cache, remove exported images from system storage, or uninstall the app to remove its private local data. Signing out removes the active authenticated session; platform backups may remain subject to your operating-system backup settings.
 
 ## 8. Children's privacy
 
