@@ -15,9 +15,11 @@ import io.github.vrcmteam.vrcm.storage.SecureStorage
 import io.github.vrcmteam.vrcm.storage.FriendListCacheStore
 import io.github.vrcmteam.vrcm.storage.FriendNetworkCacheStore
 import io.github.vrcmteam.vrcm.storage.GroupProfileCacheStore
+import io.github.vrcmteam.vrcm.storage.InventoryPageCacheStore
 import io.github.vrcmteam.vrcm.storage.RoomFriendListCacheStore
 import io.github.vrcmteam.vrcm.storage.RoomFriendNetworkCacheStore
 import io.github.vrcmteam.vrcm.storage.RoomGroupProfileCacheStore
+import io.github.vrcmteam.vrcm.storage.RoomInventoryPageCacheStore
 import io.github.vrcmteam.vrcm.storage.RoomUserProfileCacheStore
 import io.github.vrcmteam.vrcm.storage.RoomWorldProfileCacheStore
 import io.github.vrcmteam.vrcm.storage.UserProfileCacheStore
@@ -74,7 +76,8 @@ internal val storageModule: Module = module {
     single<FriendNetworkCacheStore> { RoomFriendNetworkCacheStore(get(), appClock) }
     single<WorldProfileCacheStore> { RoomWorldProfileCacheStore(get(), appClock) }
     single<GroupProfileCacheStore> { RoomGroupProfileCacheStore(get(), appClock) }
+    single<InventoryPageCacheStore> { RoomInventoryPageCacheStore(get(), appClock, get()) }
     singleOf(::RoomFriendActivityStore) bind FriendActivityCacheStore::class
-    single { AccountCacheManager(get(), get(), get(), get(), get(), get()).also { purgeLegacySettingsCaches() } }
+    single { AccountCacheManager(get(), get(), get(), get(), get(), get(), get()).also { purgeLegacySettingsCaches() } }
     singleOf(::PersistentCookiesStorage) bind CookiesStorage::class
 }

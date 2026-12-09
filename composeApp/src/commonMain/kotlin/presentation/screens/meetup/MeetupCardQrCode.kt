@@ -87,7 +87,7 @@ internal fun meetupCardLinkLabel(url: String): String =
         ?.takeIf(String::isNotBlank)
         ?: url
 
-/** 二维码去向的短标识，只用于无障碍朗读；品牌名不翻译，四种语言取值相同。 */
+/** 二维码去向的短标识，只用于无障碍朗读；内置码的域名跟随分享链接设置，所以标签不写站点名。 */
 @Composable
 private fun MeetupQrTarget.shortLabel(): String = when (this) {
     is MeetupQrTarget.Builtin -> when (type) {
@@ -98,7 +98,7 @@ private fun MeetupQrTarget.shortLabel(): String = when (this) {
 }
 
 /**
- * 角标图标是区分多个码的唯一标识：VRChat 主页用人像，资料链接复用资料页的站点图标，
+ * 角标图标是区分多个码的唯一标识：个人主页用人像，资料链接复用资料页的站点图标，
  * 认不出的站点退回通用链接图标。
  */
 private fun MeetupQrTarget.badgeIcon(): ImageVector = when (this) {
