@@ -65,29 +65,24 @@ internal fun contentShareUrl(type: OfficialLinkType, id: String, useVrcmHost: Bo
     return "https://$host/home/${type.pathSegment}/$id"
 }
 
-private const val CLIPBOARD_CONTENT_ID_PATTERN = "(?:avtr|wrld)_[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}"
+private const val LEGACY_USER_ID_PATTERN = "[A-Za-z0-9]{10}"
+private val legacyUserIdPattern = Regex(LEGACY_USER_ID_PATTERN)
 
-private val clipboardTargetPattern = Regex(
-    """(?:^|[^A-Za-z0-9_+./-])(?:(https?)\\?://([^\s<>"“”‘’《》〈〉【】「」『』（）。，、；：！？]+)|($CLIPBOARD_CONTENT_ID_PATTERN)(?![A-Za-z0-9_/-]))""",
-    RegexOption.IGNORE_CASE,
-)
+private val clipboardContentIdPattern = run {
+    val prefixes = OfficialLinkType.entries.joinToString("|") { it.idPrefix }
+    Regex("""(?:^|[^A-Za-z0-9_-])((?:$prefixes)[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})(?![A-Za-z0-9_-])""")
+}
 
-/** Parses a standalone ID, then prefers a supported URL over an embedded avatar or world ID. */
+private val clipboardLegacyUserLinkPattern = run {
+    val hosts = officialLinkHosts.joinToString("|") { Regex.escape(it) }
+    Regex("""(?:^|[^A-Za-z0-9_+./?=&%#@-])(?i:https\\?://(?:$hosts))/home/user/($LEGACY_USER_ID_PATTERN)/?(?![A-Za-z0-9_/%-])""")
+}
+
+/** Finds the first prefixed UUID, with legacy user IDs accepted in trusted profile links. */
 internal fun parseOfficialClipboardTarget(value: String): OfficialLinkTarget? {
-    parseOfficialId(value)?.let { return it }
-
-    var firstEmbeddedId: OfficialLinkTarget? = null
-    for (match in clipboardTargetPattern.findAll(value)) {
-        val (scheme, address, id) = match.destructured
-        if (id.isNotEmpty()) {
-            if (firstEmbeddedId == null) firstEmbeddedId = parseOfficialId(id)
-            continue
-        }
-
-        val trimmedAddress = address.trimEnd('.', ',', '!', ';', ':', '?', ')', ']', '}', '\'')
-        parseOfficialLink("$scheme://$trimmedAddress")?.let { return it }
-    }
-    return firstEmbeddedId
+    clipboardContentIdPattern.find(value)?.let { return parseOfficialId(it.groupValues[1]) }
+    return clipboardLegacyUserLinkPattern.find(value)
+        ?.let { OfficialLinkTarget(OfficialLinkType.User, it.groupValues[1]) }
 }
 
 /** Parses a standalone ID for a VRChat content type that VRCM can open. */
@@ -122,8 +117,10 @@ internal fun parseOfficialLink(value: String): OfficialLinkTarget? {
 }
 
 private fun OfficialLinkType.targetFor(id: String): OfficialLinkTarget? =
-    id.takeIf { Regex("$idPrefix[A-Za-z0-9-]+").matches(it) }
-        ?.let { OfficialLinkTarget(type = this, id = it) }
+    id.takeIf {
+        Regex("$idPrefix[A-Za-z0-9-]+").matches(it) ||
+            (this == OfficialLinkType.User && legacyUserIdPattern.matches(it))
+    }?.let { OfficialLinkTarget(type = this, id = it) }
 
 internal class OfficialLinkService(
     private val usersApi: UsersApi,
