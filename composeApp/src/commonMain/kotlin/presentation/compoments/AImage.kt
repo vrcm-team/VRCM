@@ -122,7 +122,7 @@ fun rememberSpriteFrameIndex(
     playing: Boolean = true,
     ignoreReduceMotion: Boolean = false,
 ): State<Int> {
-    val frameIndex = remember(spec) { mutableIntStateOf(0) }
+    val frameIndex = remember { mutableIntStateOf(0) }
     val reduceMotion = AppTheme.a11y.reduceMotion
     val lifecycleOwner = LocalLifecycleOwner.current
     var isResumed by remember(lifecycleOwner) {
@@ -137,9 +137,15 @@ fun rememberSpriteFrameIndex(
     }
     val shouldAnimate = spec != null && playing && isResumed && (ignoreReduceMotion || !reduceMotion)
     // Preserve elapsed playback offset across pause/resume while resetting whenever spec changes.
-    val elapsedMillisRef = remember(spec) { LongArray(1) }
+    val elapsedMillisRef = remember { LongArray(1) }
+    val lastSpecRef = remember { arrayOfNulls<EmojiSpriteSpec>(1) }
 
     LaunchedEffect(spec, shouldAnimate) {
+        if (lastSpecRef[0] != spec) {
+            lastSpecRef[0] = spec
+            elapsedMillisRef[0] = 0L
+            frameIndex.intValue = 0
+        }
         if (spec == null) {
             frameIndex.intValue = 0
             return@LaunchedEffect

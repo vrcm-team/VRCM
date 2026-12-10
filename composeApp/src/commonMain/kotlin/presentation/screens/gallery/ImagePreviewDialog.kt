@@ -26,7 +26,6 @@ import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.compose.AsyncImage
 import coil3.compose.AsyncImagePainter
-import coil3.compose.SubcomposeAsyncImage
 import coil3.compose.rememberAsyncImagePainter
 import coil3.request.ImageRequest
 import coil3.size.Precision
@@ -647,44 +646,26 @@ private fun PreviewImage(
             }
             .build()
     }
+    val asyncPainter = rememberAsyncImagePainter(
+        model = request,
+        imageLoader = imageLoader,
+        contentScale = ContentScale.Fit,
+    )
+    val painterState by asyncPainter.state.collectAsState()
     val frameIndexState = rememberSpriteFrameIndex(
-        spec = if (showRawSpriteSheet) null else spriteSpec,
-        playing = animateSprite,
+        spec = spriteSpec,
+        playing = animateSprite && !showRawSpriteSheet,
         ignoreReduceMotion = true,
     )
-    val transform = remember(spriteGridSize, spriteSpec, showRawSpriteSheet, frameIndexState) {
-        { state: AsyncImagePainter.State ->
-            if (showRawSpriteSheet || state !is AsyncImagePainter.State.Success) {
-                state
-            } else if (spriteSpec != null) {
-                state.copy(
-                    painter = AnimatedSpritePainter(
-                        delegate = state.painter,
-                        spec = spriteSpec,
-                        frameIndex = { frameIndexState.value },
-                    ),
-                )
-            } else if (spriteGridSize > 1) {
-                state.copy(painter = FirstFrameSpritePainter(state.painter, spriteGridSize))
-            } else {
-                state
-            }
-        }
-    }
-    SubcomposeAsyncImage(
-        model = request,
-        contentDescription = contentDescription,
-        imageLoader = imageLoader,
-        modifier = modifier,
-        alignment = Alignment.Center,
-        contentScale = ContentScale.Fit,
-        transform = transform,
-        loading = {
+    when (val current = painterState) {
+        AsyncImagePainter.State.Empty,
+        is AsyncImagePainter.State.Loading -> {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 AppActivityIndicator()
             }
-        },
-        error = {
+        }
+
+        is AsyncImagePainter.State.Error -> {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 AppText(
                     text = strings.imageLoadFailed,
@@ -693,7 +674,35 @@ private fun PreviewImage(
                 )
             }
         }
-    )
+
+        is AsyncImagePainter.State.Success -> {
+            val activePainter = remember(
+                current.painter,
+                spriteSpec,
+                spriteGridSize,
+                showRawSpriteSheet,
+                frameIndexState,
+            ) {
+                when {
+                    showRawSpriteSheet -> current.painter
+                    spriteSpec != null -> AnimatedSpritePainter(
+                        delegate = current.painter,
+                        spec = spriteSpec,
+                        frameIndex = { frameIndexState.value },
+                    )
+                    spriteGridSize > 1 -> FirstFrameSpritePainter(current.painter, spriteGridSize)
+                    else -> current.painter
+                }
+            }
+            Image(
+                painter = activePainter,
+                contentDescription = contentDescription,
+                modifier = modifier,
+                alignment = Alignment.Center,
+                contentScale = ContentScale.Fit,
+            )
+        }
+    }
 }
 
 internal val PrintSharedPhotoRequestSize = IntSize(1_024, 720)
