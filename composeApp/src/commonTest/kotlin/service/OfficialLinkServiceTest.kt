@@ -26,6 +26,8 @@ class OfficialLinkServiceTest {
                 OfficialLinkTarget(OfficialLinkType.User, "usr_abc-123"),
             "https://vrchat.com/home/world/wrld_abc-123?ref=clipboard" to
                 OfficialLinkTarget(OfficialLinkType.World, "wrld_abc-123"),
+            "https://vrchat.com/home/world/wrld_abc-123/info?ref=clipboard" to
+                OfficialLinkTarget(OfficialLinkType.World, "wrld_abc-123"),
             "https://www.vrchat.com/home/group/grp_abc-123/" to
                 OfficialLinkTarget(OfficialLinkType.Group, "grp_abc-123"),
             "https://vrchat.com/home/avatar/avtr_abc-123#details" to
@@ -110,6 +112,10 @@ class OfficialLinkServiceTest {
             "https://vrchat.com.example/home/user/usr_abc-123",
             "https://vrchat.com/home/user/wrld_abc-123",
             "https://vrchat.com/home/user/usr_abc-123/extra",
+            "https://vrchat.com/home/user/usr_abc-123/info",
+            "https://vrchat.com/home/world/wrld_abc-123/info/extra",
+            "https://vrchat.com/home/world/usr_abc-123/info",
+            "https://vrchat.com.example/home/world/wrld_abc-123/info",
             "https://vrchat.com/home/user/usr_abc_123",
             "not a link",
         )

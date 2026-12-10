@@ -150,6 +150,30 @@ class OfficialLinkPromptControllerTest {
     }
 
     @Test
+    fun clipboardAcceptsAnEscapedWorldInfoLinkInMultilineShareText() = runTest {
+        val controller = OfficialLinkPromptController<String>(
+            scope = this,
+            resolve = { Result.success("resolved") },
+            onResolved = {},
+            onExternalConsumed = {},
+        )
+        controller.updateAuthentication(true)
+        val worldId = "wrld_cfea64e3-2241-4bda-a1f1-d261cbe457f7"
+
+        controller.inspectClipboard(
+            """
+            世界链接：https\://vrchat.com/home/world/$worldId/info\
+            希望大家玩的开心，支持追踪者，铁眼，无赖，守护者，执行者5个职业\
+            做了半年的项目，现在终于做完了
+            """.trimIndent(),
+        )
+
+        val confirmation = assertIs<OfficialLinkPromptState.ClipboardConfirmation>(controller.state.value)
+        assertEquals(OfficialLinkType.World, confirmation.operation.target.type)
+        assertEquals(worldId, confirmation.operation.target.id)
+    }
+
+    @Test
     fun clipboardChoosesTheFirstSupportedLinkInShareText() = runTest {
         val controller = OfficialLinkPromptController<String>(
             scope = this,

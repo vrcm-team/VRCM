@@ -84,7 +84,7 @@ internal fun parseOfficialClipboardTarget(value: String): OfficialLinkTarget? {
             continue
         }
 
-        val trimmedAddress = address.trimEnd('.', ',', '!', ';', ':', '?', ')', ']', '}', '\'')
+        val trimmedAddress = address.trimEnd('.', ',', '!', ';', ':', '?', ')', ']', '}', '\'', '\\')
         parseOfficialLink("$scheme://$trimmedAddress")?.let { return it }
     }
     return firstEmbeddedId
@@ -115,9 +115,10 @@ internal fun parseOfficialLink(value: String): OfficialLinkTarget? {
     }
 
     val segments = path.split('/').filter(String::isNotEmpty)
-    if (segments.size != 3 || segments[0] != "home") return null
+    if (segments.size !in 3..4 || segments[0] != "home") return null
     val type = OfficialLinkType.entries.firstOrNull { it.pathSegment == segments[1] }
         ?: return null
+    if (segments.size == 4 && (type != OfficialLinkType.World || segments[3] != "info")) return null
     return type.targetFor(segments[2])
 }
 
