@@ -704,6 +704,8 @@ sealed class LocaleStrings {
         "The edited image is too large to prepare safely. Try a smaller source image."
     open val printEditorDesktopRegionDecodeUnavailable: String =
         "This image is too large for safe HEIC/HEIF processing on Desktop. Use JPEG or PNG."
+    open val printEditorWindowsHeifCodecUnavailable: String =
+        "To open this HEIC/HEIF image on Windows, install the HEIF Image Extensions and HEVC Video Extensions, or use JPEG or PNG."
     open val printEditorReadFailed: String = "Failed to read the image: %s"
     open val printEditorDecodeFailed: String = "The image could not be decoded."
     open val printEditorRenderFailed: String = "The image could not be prepared for upload."

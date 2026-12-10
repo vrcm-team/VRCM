@@ -676,6 +676,8 @@ internal object LocaleStringsJa : LocaleStrings() {
     override val printEditorImageTooLarge = "選択した画像は 1 億画素を超えています。"
     override val printEditorOutputTooLarge = "編集後の画像が大きすぎて安全に処理できません。より小さい元画像を使用してください。"
     override val printEditorDesktopRegionDecodeUnavailable = "この画像はデスクトップで安全に処理できる HEIC/HEIF のサイズを超えています。JPEG または PNG を使用してください。"
+    override val printEditorWindowsHeifCodecUnavailable =
+        "Windows でこの HEIC/HEIF 画像を開くには、HEIF 画像拡張機能と HEVC ビデオ拡張機能をインストールするか、JPEG または PNG を使用してください。"
     override val printEditorReadFailed = "画像の読み込みに失敗しました: %s"
     override val printEditorDecodeFailed = "画像をデコードできませんでした。"
     override val printEditorRenderFailed = "アップロード用画像の作成に失敗しました。"

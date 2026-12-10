@@ -663,6 +663,8 @@ internal object LocaleStringsZhHant : LocaleStrings() {
     override val printEditorImageTooLarge = "所選圖片超過 1 億像素。"
     override val printEditorOutputTooLarge = "編輯後的圖片過大，無法安全處理。請改用尺寸較小的原圖。"
     override val printEditorDesktopRegionDecodeUnavailable = "此圖片過大，桌面端無法安全處理此 HEIC/HEIF 圖片。請使用 JPEG 或 PNG。"
+    override val printEditorWindowsHeifCodecUnavailable =
+        "若要在 Windows 上開啟此 HEIC/HEIF 圖片，請安裝 HEIF 影像延伸模組和 HEVC 視訊延伸模組，或改用 JPEG 或 PNG。"
     override val printEditorReadFailed = "讀取圖片失敗: %s"
     override val printEditorDecodeFailed = "無法解碼此圖片。"
     override val printEditorRenderFailed = "無法產生用於上傳的圖片。"
