@@ -79,7 +79,7 @@ class OfficialLinkPromptControllerTest {
         )
         controller.updateAuthentication(true)
         val avatarId = "avtr_57f241ba-c542-404b-a095-2728904b2635"
-        val worldId = "wrld_12345678-1234-1234-1234-123456789abc"
+        val worldId = "wrld_cfea64e3-2241-4bda-a1f1-d261cbe457f7"
 
         controller.inspectClipboard(
             """
@@ -93,7 +93,7 @@ class OfficialLinkPromptControllerTest {
         assertEquals(OfficialLinkType.Avatar, avatar.operation.target.type)
         assertEquals(avatarId, avatar.operation.target.id)
 
-        controller.inspectClipboard("世界ID为${worldId}，欢迎来玩。关联模型为$avatarId。")
+        controller.inspectClipboard("世界ID为${worldId}欢迎来玩。关联模型为$avatarId。")
         val world = assertIs<OfficialLinkPromptState.ClipboardConfirmation>(controller.state.value)
         assertEquals(OfficialLinkType.World, world.operation.target.type)
         assertEquals(worldId, world.operation.target.id)
