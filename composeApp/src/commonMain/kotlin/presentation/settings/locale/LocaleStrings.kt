@@ -1301,6 +1301,29 @@ sealed class LocaleStrings {
     open val inventoryBundleConsumeSuccess: String = "Opened %d bundle(s)"
     open val inventoryBundleConsumePartialFailure: String = "Opened %consumed% bundle(s); %failed% failed"
     open val inventoryBundleConsumeFailed: String = "Could not open bundle. Try again."
+
+    // Animated Emoji Sprite Sheet
+    open val emojiSpriteAnimatedToggle: String = "Animated sprite sheet"
+    open val emojiSpriteAnimatedHint: String = "Splits a 1024×1024 grid into an animated VRChat emoji"
+    open val emojiSpritePreviewAnimated: String = "Animation"
+    open val emojiSpritePreviewSheet: String = "Sprite grid"
+    open val emojiSpriteFrames: String = "Frames"
+    open val emojiSpriteFps: String = "FPS"
+    open val emojiSpriteGridSummary: String = "%grid%×%grid% grid (%px%px/frame)"
+    open val emojiSpriteLoopStyle: String = "Loop style"
+    open val emojiSpriteLoopLinear: String = "Linear"
+    open val emojiSpriteLoopPingPong: String = "Ping-pong"
+    open val emojiSpriteAnimationStyle: String = "Effect"
+    open val emojiSpriteAnimationStyleTitle: String = "Choose emoji effect"
+    open val emojiSpriteNonSquareWarning: String =
+        "Image is not square (%w%×%h%); it will be fitted into 1024×1024 on upload."
+    open val emojiSpritePlay: String = "Play animation"
+    open val emojiSpritePause: String = "Pause animation"
+    open val emojiSpriteShowSheet: String = "Show sprite sheet"
+    open val emojiSpriteShowAnimation: String = "Show animated emoji"
+    open val emojiSpriteBadge: String = "Animated"
+    open val emojiSpriteDecrease: String = "Decrease"
+    open val emojiSpriteIncrease: String = "Increase"
 }
 
 val strings: LocaleStrings

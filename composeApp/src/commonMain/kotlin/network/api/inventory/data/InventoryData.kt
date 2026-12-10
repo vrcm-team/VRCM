@@ -42,6 +42,9 @@ data class InventoryItemMetadataData(
     val assets: List<InventoryTemplateAsset> = emptyList(),
     val animated: Boolean? = null,
     val frames: Int? = null,
+    val framesOverTime: Int? = null,
+    val loopStyle: String? = null,
+    val animationStyle: String? = null,
 )
 
 /** Result returned when consuming an unopened inventory bundle. */

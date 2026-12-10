@@ -157,9 +157,48 @@ class FileApiUploadTest {
         assertEquals(null, parameters.framesOverTime)
     }
 
+    @Test
+    fun explicitEmojiOptionsOverrideFilenameForAnimatedAndStaticUploads() = runBlocking {
+        val animatedBody = captureUploadBody(
+            tagType = FileTagType.Emoji,
+            fileName = "plain.png",
+            emojiOptions = io.github.vrcmteam.vrcm.network.api.files.data.EmojiUploadOptions(
+                animationStyle = io.github.vrcmteam.vrcm.network.api.files.data.EmojiAnimationStyle.Bounce,
+                isAnimated = true,
+                frames = 16,
+                fps = 24,
+                loopStyle = io.github.vrcmteam.vrcm.network.api.files.data.EmojiLoopStyle.PingPong,
+            ),
+        )
+        assertTrue(animatedBody.contains("emojianimated"))
+        assertTrue(animatedBody.contains("name=animationStyle"))
+        assertTrue(animatedBody.contains("bounce"))
+        assertTrue(animatedBody.contains("name=frames"))
+        assertTrue(animatedBody.contains("16"))
+        assertTrue(animatedBody.contains("name=framesOverTime"))
+        assertTrue(animatedBody.contains("24"))
+        assertTrue(animatedBody.contains("name=loopStyle"))
+        assertTrue(animatedBody.contains("pingpong"))
+
+        val staticBody = captureUploadBody(
+            tagType = FileTagType.Emoji,
+            fileName = "sprite_16frames_20fps_pingpongloopStyle.png",
+            emojiOptions = io.github.vrcmteam.vrcm.network.api.files.data.EmojiUploadOptions(
+                animationStyle = io.github.vrcmteam.vrcm.network.api.files.data.EmojiAnimationStyle.Confetti,
+                isAnimated = false,
+            ),
+        )
+        assertFalse(staticBody.contains("emojianimated"))
+        assertTrue(staticBody.contains("confetti"))
+        assertFalse(staticBody.contains("name=frames"))
+        assertFalse(staticBody.contains("name=framesOverTime"))
+        assertFalse(staticBody.contains("name=loopStyle"))
+    }
+
     private suspend fun captureUploadBody(
         tagType: FileTagType,
         fileName: String = "${tagType.value}.png",
+        emojiOptions: io.github.vrcmteam.vrcm.network.api.files.data.EmojiUploadOptions? = null,
     ): String {
         var capturedBody = ""
         val client = HttpClient(MockEngine) {
@@ -195,6 +234,7 @@ class FileApiUploadTest {
             fileName = fileName,
             mimeType = "image/png",
             tagType = tagType,
+            emojiOptions = emojiOptions,
         ).getOrThrow()
 
         client.close()
