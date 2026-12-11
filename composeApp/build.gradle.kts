@@ -260,7 +260,8 @@ compose.desktop {
             packageVersion = libs.versions.app.version.get()
 
             macOS {
-                packageName = libs.versions.app.packageName.get()
+                packageName = libs.versions.app.name.get()
+                bundleID = libs.versions.app.packageName.get()
                 iconFile.set(project.file("src/desktopMain/resources/icon.icns"))
             }
             linux {

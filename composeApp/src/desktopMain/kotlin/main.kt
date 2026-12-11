@@ -35,6 +35,7 @@ import io.github.vrcmteam.vrcm.di.commonModules
 import io.github.vrcmteam.vrcm.di.modules.platformModule
 import io.github.vrcmteam.vrcm.presentation.compoments.DesktopWindowTitleBar
 import io.github.vrcmteam.vrcm.presentation.compoments.InstallMacUnifiedToolbar
+import io.github.vrcmteam.vrcm.presentation.compoments.LocalizeMacApplicationMenu
 import io.github.vrcmteam.vrcm.presentation.designsystem.AppText
 import org.jetbrains.compose.resources.painterResource
 import org.koin.core.context.startKoin
@@ -81,7 +82,9 @@ fun main() = run {
 //            AppDesktopPreview()
             App(
                 windowChrome = {
-                    if (!usesNativeWindowDecorations) {
+                    if (usesNativeWindowDecorations) {
+                        LocalizeMacApplicationMenu()
+                    } else {
                         DesktopWindowTitleBar(
                             windowState = windowState,
                             onCloseRequest = ::exitApplication,

@@ -2,12 +2,25 @@ package io.github.vrcmteam.vrcm.presentation.compoments
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.awt.ComposeWindow
 import com.sun.jna.Callback
 import com.sun.jna.NativeLibrary
 import com.sun.jna.Pointer
+import io.github.vrcmteam.vrcm.core.shared.AppConst.APP_NAME
+import io.github.vrcmteam.vrcm.presentation.settings.locale.LocaleStrings
+import io.github.vrcmteam.vrcm.presentation.settings.locale.strings
 import java.awt.event.WindowAdapter
 import java.awt.event.WindowEvent
+import java.util.concurrent.atomic.AtomicReference
+
+@Composable
+internal fun LocalizeMacApplicationMenu() {
+    val labels = strings
+    LaunchedEffect(labels) {
+        MacUnifiedToolbar.localizeApplicationMenu(labels)
+    }
+}
 
 /** Lets AppKit lay out the window buttons and removes the toolbar before full-screen animation. */
 @Composable
@@ -51,6 +64,46 @@ private object MacUnifiedToolbar {
     private val setToolbar = selector("setToolbar:")
     private val retain = selector("retain")
     private val release = selector("release")
+    private val menuLabels = AtomicReference<LocaleStrings>()
+    private val localizeMenuOnMain = MenuQueueCallback {
+        val labels = menuLabels.get()
+        val application = appKit.getGlobalVariableAddress("NSApp").getPointer(0)
+        val mainMenu = send.invokePointer(arrayOf(application, selector("mainMenu")))
+        val applicationItem = send.invokePointer(arrayOf(mainMenu, selector("itemAtIndex:"), 0L))
+        val submenu = selector("submenu")
+        val menu = send.invokePointer(arrayOf(applicationItem, submenu))
+        val services = send.invokePointer(arrayOf(application, selector("servicesMenu")))
+        val aboutTitle = labels.macMenuAbout.replace("%s", APP_NAME)
+        val labelsByAction = mapOf(
+            selector("orderFrontStandardAboutPanel:") to aboutTitle,
+            selector("_aboutMenuHandler") to aboutTitle,
+            selector("hide:") to labels.macMenuHide.replace("%s", APP_NAME),
+            selector("hideOtherApplications:") to labels.macMenuHideOthers,
+            selector("unhideAllApplications:") to labels.macMenuShowAll,
+            selector("terminate:") to labels.macMenuQuit.replace("%s", APP_NAME),
+        )
+        val itemCount = send.invokeLong(arrayOf(menu, selector("numberOfItems")))
+        val itemAtIndex = selector("itemAtIndex:")
+        val action = selector("action")
+        val stringClass = lookupClass.invokePointer(arrayOf("NSString"))
+        val stringWithUtf8 = selector("stringWithUTF8String:")
+        val setTitle = selector("setTitle:")
+        for (index in 0L until itemCount) {
+            val item = send.invokePointer(arrayOf(menu, itemAtIndex, index))
+            val title = if (services != null && send.invokePointer(arrayOf(item, submenu)) == services) {
+                labels.macMenuServices
+            } else {
+                labelsByAction[send.invokePointer(arrayOf(item, action))]
+            } ?: continue
+            val nativeTitle = send.invokePointer(arrayOf(stringClass, stringWithUtf8, title.encodeToByteArray() + 0.toByte()))
+            send.invokeVoid(arrayOf(item, setTitle, nativeTitle))
+        }
+    }
+
+    fun localizeApplicationMenu(labels: LocaleStrings) {
+        menuLabels.set(labels)
+        dispatchAsync.invokeVoid(arrayOf(mainQueue, null, localizeMenuOnMain))
+    }
     private val notificationObject = selector("object")
     private val addObserver = selector("addObserver:selector:name:object:")
     private val removeObserver = selector("removeObserver:name:object:")
@@ -132,6 +185,10 @@ private object MacUnifiedToolbar {
 
 internal fun interface MainQueueCallback : Callback {
     fun invoke(window: Pointer)
+}
+
+internal fun interface MenuQueueCallback : Callback {
+    fun invoke(context: Pointer?)
 }
 
 internal fun interface WindowNotificationCallback : Callback {
