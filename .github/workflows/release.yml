@@ -267,14 +267,14 @@ jobs:
         run: |
           set -euo pipefail
           chmod +x gradlew
-          ./gradlew :composeApp:packageReleaseDmg \
+          ./gradlew :composeApp:packageVrcmReleaseDmg \
             --no-daemon --console=plain --stacktrace --max-workers=1 \
             '-Dorg.gradle.jvmargs=-Xmx2048M -Dfile.encoding=UTF-8' '-Pkotlin.daemon.jvmargs=-Xmx4096M'
           # macOS ships Bash 3, so do not use mapfile here.
-          count="$(find composeApp/build/compose/binaries/main-release -type f -name '*.dmg' | wc -l | tr -d ' ')"
+          count="$(find composeApp/build/compose/vrcm-release-dmg -type f -name '*.dmg' | wc -l | tr -d ' ')"
           [[ "$count" == 1 ]] || { echo 'Expected exactly one DMG.'; exit 1; }
           mkdir -p artifacts
-          find composeApp/build/compose/binaries/main-release -type f -name '*.dmg' -exec cp {} "artifacts/VRCM-v$VERSION.dmg" \;
+          find composeApp/build/compose/vrcm-release-dmg -type f -name '*.dmg' -exec cp {} "artifacts/VRCM-v$VERSION.dmg" \;
       - uses: actions/upload-artifact@v7
         with:
           name: release-packages-macos
