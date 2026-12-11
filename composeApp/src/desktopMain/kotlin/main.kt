@@ -25,6 +25,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
@@ -32,8 +33,8 @@ import io.github.vrcmteam.vrcm.core.shared.AppConst.APP_NAME
 import io.github.vrcmteam.vrcm.core.shared.SharedFlowCentre
 import io.github.vrcmteam.vrcm.di.commonModules
 import io.github.vrcmteam.vrcm.di.modules.platformModule
-import io.github.vrcmteam.vrcm.presentation.compoments.InstallMacUnifiedToolbar
 import io.github.vrcmteam.vrcm.presentation.compoments.DesktopWindowTitleBar
+import io.github.vrcmteam.vrcm.presentation.compoments.InstallMacUnifiedToolbar
 import io.github.vrcmteam.vrcm.presentation.designsystem.AppText
 import org.jetbrains.compose.resources.painterResource
 import org.koin.core.context.startKoin
@@ -64,6 +65,8 @@ fun main() = run {
                 event.isRefreshShortcut() && SharedFlowCentre.refreshRequest.tryEmit(Unit)
             },
         ) {
+            val showsMacWindowControls =
+                usesNativeWindowDecorations && windowState.placement != WindowPlacement.Fullscreen
             SideEffect {
                 window.minimumSize = Dimension(760, 560)
                 if (usesNativeWindowDecorations) {
@@ -86,7 +89,7 @@ fun main() = run {
                     }
                 },
                 // 为抽屉和无导航轨的页面预留原生窗口按钮的空间。
-                windowControlsTopInset = if (usesNativeWindowDecorations) 48.dp else 0.dp,
+                windowControlsTopInset = if (showsMacWindowControls) 48.dp else 0.dp,
             )
         }
     }

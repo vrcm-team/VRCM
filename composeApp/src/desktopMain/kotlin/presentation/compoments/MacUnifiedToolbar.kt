@@ -9,26 +9,35 @@ import com.sun.jna.Pointer
 import java.awt.event.WindowAdapter
 import java.awt.event.WindowEvent
 
-/** Uses the AppKit unified toolbar so AppKit lays out the standard window buttons. */
+/** Lets AppKit lay out the window buttons and removes the toolbar before full-screen animation. */
 @Composable
 internal fun InstallMacUnifiedToolbar(window: ComposeWindow) {
     DisposableEffect(window) {
+        var handle = 0L
+        fun install() {
+            handle = window.windowHandle
+            MacUnifiedToolbar.observe(handle)
+        }
         val listener = object : WindowAdapter() {
             override fun windowOpened(event: WindowEvent) {
-                MacUnifiedToolbar.install(window.windowHandle)
+                install()
             }
         }
         if (window.isShowing) {
-            MacUnifiedToolbar.install(window.windowHandle)
+            install()
         } else {
             window.addWindowListener(listener)
         }
-        onDispose { window.removeWindowListener(listener) }
+        onDispose {
+            window.removeWindowListener(listener)
+            MacUnifiedToolbar.stopObserving(handle)
+        }
     }
 }
 
 private object MacUnifiedToolbar {
     private val objc = NativeLibrary.getInstance("objc")
+    private val appKit = NativeLibrary.getInstance("AppKit")
     private val dispatch = NativeLibrary.getInstance("System")
     private val send = objc.getFunction("objc_msgSend")
     private val registerSelector = objc.getFunction("sel_registerName")
@@ -42,30 +51,80 @@ private object MacUnifiedToolbar {
     private val setToolbar = selector("setToolbar:")
     private val retain = selector("retain")
     private val release = selector("release")
+    private val notificationObject = selector("object")
+    private val addObserver = selector("addObserver:selector:name:object:")
+    private val removeObserver = selector("removeObserver:name:object:")
+    private val styleMask = selector("styleMask")
+    private const val fullScreenStyleMask = 1L shl 14
+    private val willEnterName = appKit.getGlobalVariableAddress("NSWindowWillEnterFullScreenNotification").getPointer(0)
+    private val didExitName = appKit.getGlobalVariableAddress("NSWindowDidExitFullScreenNotification").getPointer(0)
+    private val willEnter = selector("vrcmWindowWillEnterFullScreen:")
+    private val didExit = selector("vrcmWindowDidExitFullScreen:")
 
-    private val installOnMain = MainQueueCallback { window ->
+    private val hideToolbar = WindowNotificationCallback { _, _, notification ->
+        val window = send.invokePointer(arrayOf(notification, notificationObject))
+        send.invokeVoid(arrayOf(window, setToolbar, null))
+    }
+    private val restoreToolbar = WindowNotificationCallback { _, _, notification ->
+        val window = send.invokePointer(arrayOf(notification, notificationObject))
+        installToolbar(window)
+    }
+
+    private val notificationCenter by lazy {
+        val centerClass = lookupClass.invokePointer(arrayOf("NSNotificationCenter"))
+        send.invokePointer(arrayOf(centerClass, selector("defaultCenter")))
+    }
+
+    private val observer by lazy {
+        val baseClass = lookupClass.invokePointer(arrayOf("NSObject"))
+        val observerClass = objc.getFunction("objc_allocateClassPair")
+            .invokePointer(arrayOf(baseClass, "VRCMFullScreenToolbarObserver", 0L))
+        val addMethod = objc.getFunction("class_addMethod")
+        check(addMethod.invokeInt(arrayOf(observerClass, willEnter, hideToolbar, "v@:@")) != 0)
+        check(addMethod.invokeInt(arrayOf(observerClass, didExit, restoreToolbar, "v@:@")) != 0)
+        objc.getFunction("objc_registerClassPair").invokeVoid(arrayOf(observerClass))
+        send.invokePointer(arrayOf(observerClass, newObject))
+    }
+
+    private val observeOnMain = MainQueueCallback { window ->
+        send.invokeVoid(arrayOf(notificationCenter, addObserver, observer, willEnter, willEnterName, window))
+        send.invokeVoid(arrayOf(notificationCenter, addObserver, observer, didExit, didExitName, window))
+        if (send.invokeLong(arrayOf(window, styleMask)) and fullScreenStyleMask == 0L) {
+            installToolbar(window)
+        }
+    }
+
+    private val stopObservingOnMain = MainQueueCallback { window ->
         try {
-            if (send.invokePointer(arrayOf(window, toolbar)) == null) {
-                val toolbarClass = lookupClass.invokePointer(arrayOf("NSToolbar"))
-                val emptyToolbar = send.invokePointer(arrayOf(toolbarClass, newObject))
-                try {
-                    send.invokeVoid(arrayOf(window, setToolbarStyle, 3L)) // NSWindowToolbarStyleUnified
-                    send.invokeVoid(arrayOf(window, setTitlebarSeparatorStyle, 1L)) // NSTitlebarSeparatorStyleNone
-                    send.invokeVoid(arrayOf(window, setToolbar, emptyToolbar))
-                } finally {
-                    send.invokeVoid(arrayOf(emptyToolbar, release))
-                }
-            }
+            send.invokeVoid(arrayOf(notificationCenter, removeObserver, observer, null, window))
         } finally {
             send.invokeVoid(arrayOf(window, release))
         }
     }
 
-    fun install(handle: Long) {
+    private fun installToolbar(window: Pointer) {
+        if (send.invokePointer(arrayOf(window, toolbar)) != null) return
+        val toolbarClass = lookupClass.invokePointer(arrayOf("NSToolbar"))
+        val emptyToolbar = send.invokePointer(arrayOf(toolbarClass, newObject))
+        try {
+            send.invokeVoid(arrayOf(window, setToolbarStyle, 3L)) // NSWindowToolbarStyleUnified
+            send.invokeVoid(arrayOf(window, setTitlebarSeparatorStyle, 1L)) // NSTitlebarSeparatorStyleNone
+            send.invokeVoid(arrayOf(window, setToolbar, emptyToolbar))
+        } finally {
+            send.invokeVoid(arrayOf(emptyToolbar, release))
+        }
+    }
+
+    fun observe(handle: Long) {
         if (handle == 0L) return
         val window = Pointer(handle)
         send.invokePointer(arrayOf(window, retain))
-        dispatchAsync.invokeVoid(arrayOf(mainQueue, window, installOnMain))
+        dispatchAsync.invokeVoid(arrayOf(mainQueue, window, observeOnMain))
+    }
+
+    fun stopObserving(handle: Long) {
+        if (handle == 0L) return
+        dispatchAsync.invokeVoid(arrayOf(mainQueue, Pointer(handle), stopObservingOnMain))
     }
 
     private fun selector(name: String): Pointer = registerSelector.invokePointer(arrayOf(name))
@@ -73,4 +132,8 @@ private object MacUnifiedToolbar {
 
 internal fun interface MainQueueCallback : Callback {
     fun invoke(window: Pointer)
+}
+
+internal fun interface WindowNotificationCallback : Callback {
+    fun invoke(observer: Pointer, selector: Pointer, notification: Pointer)
 }

@@ -161,12 +161,13 @@ fun App(
                                                     transitionSpec = { selectTransition(isPop = false) },
                                                     popTransitionSpec = { selectTransition(isPop = true) },
                                                 ) { screen ->
+                                                    val controlsTopInset = LocalWindowControlsTopInset.current
                                                     val windowControlsClearance = when (screen) {
                                                         HomeScreen, GlobalSearchScreen, AuthScreen, StartupAnimeScreen,
                                                         is AuthAnimeScreen, is AccountLoginScreen -> Modifier
-                                                        else -> if (windowControlsTopInset > 0.dp) {
+                                                        else -> if (controlsTopInset > 0.dp) {
                                                             Modifier.background(AppTheme.colors.groupedBackground)
-                                                                .padding(top = windowControlsTopInset)
+                                                                .padding(top = controlsTopInset)
                                                         } else {
                                                             Modifier
                                                         }
