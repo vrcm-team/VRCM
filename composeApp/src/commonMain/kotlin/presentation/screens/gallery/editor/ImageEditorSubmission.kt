@@ -2,6 +2,7 @@ package io.github.vrcmteam.vrcm.presentation.screens.gallery.editor
 
 import io.github.vrcmteam.vrcm.network.api.avatars.data.AvatarData
 import io.github.vrcmteam.vrcm.core.shared.AccountSessionToken
+import io.github.vrcmteam.vrcm.network.api.files.data.EmojiUploadOptions
 import io.github.vrcmteam.vrcm.network.api.files.data.FileTagType
 import io.github.vrcmteam.vrcm.presentation.screens.avatar.AvatarCoverFile
 import io.github.vrcmteam.vrcm.presentation.screens.avatar.AvatarGalleryTarget
@@ -79,6 +80,14 @@ interface ImageEditorSubmitter {
         onProgress: (ImageEditorSubmissionProgress) -> Unit,
     ): Result<ImageEditorSubmission> = submit(target, imageBytes, fileName)
 
+    suspend fun submit(
+        target: ImageEditorTarget,
+        imageBytes: ByteArray,
+        fileName: String,
+        emojiOptions: EmojiUploadOptions?,
+        onProgress: (ImageEditorSubmissionProgress) -> Unit,
+    ): Result<ImageEditorSubmission> = submit(target, imageBytes, fileName, onProgress)
+
     suspend fun retry(
         target: ImageEditorTarget,
         imageBytes: ByteArray,
@@ -86,6 +95,15 @@ interface ImageEditorSubmitter {
         previousFailure: Throwable,
         onProgress: (ImageEditorSubmissionProgress) -> Unit,
     ): Result<ImageEditorSubmission> = submit(target, imageBytes, fileName, onProgress)
+
+    suspend fun retry(
+        target: ImageEditorTarget,
+        imageBytes: ByteArray,
+        fileName: String,
+        previousFailure: Throwable,
+        emojiOptions: EmojiUploadOptions?,
+        onProgress: (ImageEditorSubmissionProgress) -> Unit,
+    ): Result<ImageEditorSubmission> = retry(target, imageBytes, fileName, previousFailure, onProgress)
 }
 
 internal val ImageEditorTarget.AvatarGallery.canvasSpec: PrintCanvasSpec
@@ -107,6 +125,18 @@ internal class NetworkImageEditorSubmitter(
         target: ImageEditorTarget,
         imageBytes: ByteArray,
         fileName: String,
+    ): Result<ImageEditorSubmission> = submitWithOptions(
+        target = target,
+        imageBytes = imageBytes,
+        fileName = fileName,
+        emojiOptions = null,
+    )
+
+    private suspend fun submitWithOptions(
+        target: ImageEditorTarget,
+        imageBytes: ByteArray,
+        fileName: String,
+        emojiOptions: EmojiUploadOptions?,
     ): Result<ImageEditorSubmission> = when (target) {
         ImageEditorTarget.Print ->
             printUploader.upload(imageBytes, fileName).map { ImageEditorSubmission.Print }
@@ -137,6 +167,7 @@ internal class NetworkImageEditorSubmitter(
             fileName = fileName,
             mimeType = "image/png",
             tagType = target.tagType,
+            emojiOptions = emojiOptions,
         ).map { ImageEditorSubmission.Gallery(target.tagType) }
     }
 
@@ -144,6 +175,20 @@ internal class NetworkImageEditorSubmitter(
         target: ImageEditorTarget,
         imageBytes: ByteArray,
         fileName: String,
+        onProgress: (ImageEditorSubmissionProgress) -> Unit,
+    ): Result<ImageEditorSubmission> = submit(
+        target = target,
+        imageBytes = imageBytes,
+        fileName = fileName,
+        emojiOptions = null,
+        onProgress = onProgress,
+    )
+
+    override suspend fun submit(
+        target: ImageEditorTarget,
+        imageBytes: ByteArray,
+        fileName: String,
+        emojiOptions: EmojiUploadOptions?,
         onProgress: (ImageEditorSubmissionProgress) -> Unit,
     ): Result<ImageEditorSubmission> = when (target) {
         is ImageEditorTarget.AvatarGallery -> requireNotNull(avatarGalleryUploader)
@@ -157,7 +202,7 @@ internal class NetworkImageEditorSubmitter(
                 },
                 onRefreshing = { onProgress(ImageEditorSubmissionProgress.Refreshing) },
             ).map(ImageEditorSubmission::AvatarGallery)
-        else -> submit(target, imageBytes, fileName)
+        else -> submitWithOptions(target, imageBytes, fileName, emojiOptions)
     }
 
     override suspend fun retry(
@@ -165,6 +210,22 @@ internal class NetworkImageEditorSubmitter(
         imageBytes: ByteArray,
         fileName: String,
         previousFailure: Throwable,
+        onProgress: (ImageEditorSubmissionProgress) -> Unit,
+    ): Result<ImageEditorSubmission> = retry(
+        target = target,
+        imageBytes = imageBytes,
+        fileName = fileName,
+        previousFailure = previousFailure,
+        emojiOptions = null,
+        onProgress = onProgress,
+    )
+
+    override suspend fun retry(
+        target: ImageEditorTarget,
+        imageBytes: ByteArray,
+        fileName: String,
+        previousFailure: Throwable,
+        emojiOptions: EmojiUploadOptions?,
         onProgress: (ImageEditorSubmissionProgress) -> Unit,
     ): Result<ImageEditorSubmission> {
         if (target is ImageEditorTarget.AvatarGallery &&
@@ -175,6 +236,6 @@ internal class NetworkImageEditorSubmitter(
                 onRefreshing = { onProgress(ImageEditorSubmissionProgress.Refreshing) },
             ).map(ImageEditorSubmission::AvatarGallery)
         }
-        return submit(target, imageBytes, fileName, onProgress)
+        return submit(target, imageBytes, fileName, emojiOptions, onProgress)
     }
 }

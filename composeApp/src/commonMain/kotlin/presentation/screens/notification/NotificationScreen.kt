@@ -232,6 +232,7 @@ fun NotificationCenterContent(
                                     directImageUrl = boopImage.previewUrl,
                                     isPrintLayout = false,
                                     spriteGridSize = boopImage.spriteGridSize,
+                                    spriteSpec = boopImage.spriteSpec,
                                 ),
                             )
                         },
@@ -607,6 +608,7 @@ private fun BoopImageThumbnail(
             placeholder = null,
             contentScale = ContentScale.Fit,
             spriteGridSize = boopImage.spriteGridSize,
+            spriteSpec = boopImage.spriteSpec,
         )
     }
 }

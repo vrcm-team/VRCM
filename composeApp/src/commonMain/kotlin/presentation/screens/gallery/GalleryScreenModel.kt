@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.vrcmteam.vrcm.core.shared.SharedFlowCentre
+import io.github.vrcmteam.vrcm.network.api.files.data.EmojiSpriteSpec
 import io.github.vrcmteam.vrcm.network.api.files.data.FileData
 import io.github.vrcmteam.vrcm.network.api.files.data.FileTagType
 import io.github.vrcmteam.vrcm.network.api.prints.data.PrintData
@@ -13,7 +14,13 @@ import io.github.vrcmteam.vrcm.presentation.extensions.onApiFailure
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import org.koin.core.logger.Logger
 
 class GalleryScreenModel internal constructor(
@@ -29,6 +36,7 @@ class GalleryScreenModel internal constructor(
         const val MAX_EMOJI_DEFAULT = 32
         /** Sticker 默认上限 */
         const val MAX_STICKER_DEFAULT = 32
+        private const val MAX_CONCURRENT_SPRITE_INFO_FETCHES = 4
     }
 
     // 使用Map存储不同标签类型的图片文件列表
@@ -49,6 +57,11 @@ class GalleryScreenModel internal constructor(
             this[tagType] = false
         }
     }
+
+    // 动态 Emoji 精灵图元数据缓存（fileId -> EmojiSpriteSpec）
+    private val _spriteSpecsByFileId = mutableStateMapOf<String, EmojiSpriteSpec>()
+    private val resolvedSpriteInfoIds = mutableSetOf<String>()
+    private var emojiSpriteEnrichJob: Job? = null
 
     // 拍立得使用独立的 API (GET /prints/user/{userId})
     private val _prints = mutableStateOf<List<PrintData>>(emptyList())
@@ -133,11 +146,76 @@ class GalleryScreenModel internal constructor(
                     }
                     _filesByTag[tagType] = sortedFiles
                     retainLoadedSelection(tagType, sortedFiles.mapTo(mutableSetOf(), FileData::id))
+                    if (tagType == FileTagType.Emoji) {
+                        enrichAnimatedEmojiSpecs(sortedFiles)
+                    }
                 }
                 .also {
                     // 设置刷新状态为false
                     _isRefreshingByTag[tagType] = false
                 }
+        }
+    }
+
+    /** Returns the resolved animated sprite sheet specification for [file], or `null` for static images. */
+    fun spriteSpecOf(file: FileData): EmojiSpriteSpec? =
+        _spriteSpecsByFileId[file.id] ?: EmojiSpriteSpec.fromFileMetadata(
+            frames = file.frames,
+            framesOverTime = file.framesOverTime,
+            loopStyle = file.loopStyle,
+            tags = file.tags,
+            name = file.name,
+        )
+
+    private fun enrichAnimatedEmojiSpecs(files: List<FileData>) {
+        val needsRemoteInfo = mutableListOf<FileData>()
+        files.forEach { file ->
+            val inlineSpec = EmojiSpriteSpec.fromFileMetadata(
+                frames = file.frames,
+                framesOverTime = file.framesOverTime,
+                loopStyle = file.loopStyle,
+                tags = file.tags,
+                name = file.name,
+            )
+            if (inlineSpec != null && file.id !in _spriteSpecsByFileId) {
+                _spriteSpecsByFileId[file.id] = inlineSpec
+            }
+            val isAnimatedTagged = file.tags.any { it.equals(EmojiSpriteSpec.ANIMATED_TAG, ignoreCase = true) }
+            val hasFullInlineMetadata = file.frames != null && file.framesOverTime != null
+            if (isAnimatedTagged && !hasFullInlineMetadata && file.id !in resolvedSpriteInfoIds) {
+                needsRemoteInfo += file
+            }
+        }
+        if (needsRemoteInfo.isEmpty()) return
+
+        emojiSpriteEnrichJob?.cancel()
+        emojiSpriteEnrichJob = viewModelScope.launch(workerDispatcher) {
+            val semaphore = Semaphore(MAX_CONCURRENT_SPRITE_INFO_FETCHES)
+            val resolved = coroutineScope {
+                needsRemoteInfo.map { file ->
+                    async {
+                        semaphore.withPermit {
+                            val response = runGalleryCatching { dataSource.getFileInfo(file.id).getOrNull() }
+                                .getOrNull()
+                                ?: return@withPermit null
+                            val spec = EmojiSpriteSpec.fromFileMetadata(
+                                frames = response.frames ?: file.frames,
+                                framesOverTime = response.framesOverTime ?: file.framesOverTime,
+                                loopStyle = response.loopStyle ?: file.loopStyle,
+                                tags = response.tags.ifEmpty { file.tags },
+                                name = response.name.ifBlank { file.name },
+                            )
+                            file.id to spec
+                        }
+                    }
+                }.awaitAll().filterNotNull()
+            }
+            resolved.forEach { (fileId, spec) ->
+                resolvedSpriteInfoIds += fileId
+                if (spec != null) {
+                    _spriteSpecsByFileId[fileId] = spec
+                }
+            }
         }
     }
 

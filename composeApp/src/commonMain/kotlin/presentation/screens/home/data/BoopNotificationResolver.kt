@@ -157,22 +157,23 @@ internal class BoopNotificationResolver(
             .filter { it.type.equals("boop", ignoreCase = true) }
             .filter { it.identity.stableKey !in requestsByNotificationKey }
             .mapNotNull { it.boopImage }
-            .filter { it.spriteGridSize <= 1 }
+            .filter { it.spriteSpec == null }
             .mapNotNull { it.fileId }
             .distinct()
             .toList()
         if (directFileIdsToInspect.isEmpty()) return afterInventoryResolution
 
-        val spriteGridSizes = boopImageResolver.resolveSpriteGridSizes(directFileIdsToInspect)
+        val spriteMetadata = boopImageResolver.resolveSpriteMetadata(directFileIdsToInspect)
         if (cacheLock.withLock { cacheGeneration != startGeneration }) return notifications
-        if (spriteGridSizes.isEmpty()) return afterInventoryResolution
+        if (spriteMetadata.isEmpty()) return afterInventoryResolution
         return afterInventoryResolution.map { notification ->
             if (notification.identity.stableKey in requestsByNotificationKey) return@map notification
             val currentImage = notification.boopImage ?: return@map notification
-            if (currentImage.spriteGridSize > 1) return@map notification
+            if (currentImage.spriteSpec != null) return@map notification
             val fileId = currentImage.fileId ?: return@map notification
-            val gridSize = spriteGridSizes[fileId] ?: return@map notification
-            val enriched = currentImage.withSpriteGridSize(gridSize)
+            val resolved = spriteMetadata[fileId] ?: return@map notification
+            val enriched = resolved.spriteSpec?.let(currentImage::withSpriteSpec)
+                ?: currentImage.withSpriteGridSize(resolved.gridSize)
             if (enriched == currentImage) notification else notification.copy(boopImage = enriched)
         }
     }
