@@ -2,17 +2,31 @@ package io.github.vrcmteam.vrcm.presentation.settings
 
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.Composable
 import com.sun.jna.Memory
 import com.sun.jna.Native
 import com.sun.jna.Platform
 import com.sun.jna.Pointer
+import com.sun.jna.platform.win32.Win32Exception
 import com.sun.jna.platform.win32.WinDef.HWND
 import com.sun.jna.win32.StdCallLibrary
 import java.awt.Window
 
 @Composable
-actual fun rememberSystemInDarkTheme(): Boolean = isSystemInDarkTheme()
+actual fun rememberSystemInDarkTheme(): Boolean {
+    val fallback = isSystemInDarkTheme()
+    if (!Platform.isWindows() && !Platform.isMac()) return fallback
+    return produceState<Boolean?>(null) {
+        try {
+            if (Platform.isWindows()) observeWindowsAppearance { value = it }
+            else observeMacAppearance { value = it }
+        } catch (error: Win32Exception) {
+            System.err.println("Cannot monitor Windows appearance: $error")
+            value = null
+        }
+    }.value ?: fallback
+}
 
 @Composable
 actual fun ChangeStatusBarDarkTheme(isDark: Boolean) {
