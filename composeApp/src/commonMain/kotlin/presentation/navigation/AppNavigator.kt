@@ -63,6 +63,7 @@ val <T> ProvidableCompositionLocal<T?>.currentOrThrow: T
 @Stable
 class AppNavigator internal constructor(
     internal val backStack: MutableList<AppRoute>,
+    private val paneRoute: AppRoute? = null,
 ) {
     val items: List<AppRoute>
         get() = backStack
@@ -74,7 +75,21 @@ class AppNavigator internal constructor(
         get() = backStack.size
 
     val canPop: Boolean
-        get() = backStack.size > 1
+        get() = returnIndex > 0
+
+    private val returnIndex: Int
+        get() {
+            val route = paneRoute ?: return backStack.lastIndex
+            for (index in backStack.indices.reversed()) {
+                val entry = backStack[index]
+                if (entry.pane == AppRoutePane.FullWindow) break
+                if (entry.pane == route.pane) return if (entry == route) index else -1
+            }
+            return -1
+        }
+
+    /** Scope page-level return actions to one pane while sharing navigation history. */
+    internal fun forPane(route: AppRoute): AppNavigator = AppNavigator(backStack, route)
 
     infix fun push(route: AppRoute) {
         if (backStack.lastOrNull() == route) return
@@ -82,13 +97,15 @@ class AppNavigator internal constructor(
     }
 
     fun pop(): Boolean {
-        if (!canPop) return false
-        backStack.removeAt(backStack.lastIndex)
+        val index = returnIndex
+        if (index <= 0) return false
+        backStack.removeAt(index)
         return true
     }
 
     infix fun replace(route: AppRoute) {
-        backStack[backStack.lastIndex] = route
+        val index = returnIndex
+        if (index >= 0) backStack[index] = route
     }
 
     infix fun replaceAll(route: AppRoute) {
