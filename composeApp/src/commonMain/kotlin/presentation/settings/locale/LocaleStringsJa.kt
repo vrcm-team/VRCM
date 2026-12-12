@@ -600,7 +600,7 @@ internal object LocaleStringsJa : LocaleStrings() {
     override val worldImageEditPreview = "プレビュー画像"
     override val worldImageEditThumbnail = "カバーのサムネイル"
     override val worldImageEditHint =
-        "10 MiB 以下の JPEG、PNG、WebP を選択してください。編集後は 1920 x 1080 で出力され、カバーのサムネイルは VRChat が生成します。"
+        "10 MiB 以下の JPEG、PNG、HEIC/HEIF を選択してください。編集後は 1920 x 1080 で出力され、カバーのサムネイルは VRChat が生成します。"
     override val worldImageEditChoose = "画像を選択"
     override val worldImageEditUpload = "ワールド画像を更新"
     override val worldImageEditUploading = "ワールド画像をアップロード中..."
@@ -612,8 +612,6 @@ internal object LocaleStringsJa : LocaleStrings() {
         "画像は更新されましたが、最新のワールド情報を取得できませんでした。ワールドを更新して確認してください。"
     override val worldImageEditSessionChanged =
         "アカウントのセッションが変更されました。画像管理を開き直して再試行してください。"
-    override val worldImageEditUnsupportedFormat =
-        "画像形式が未対応か、拡張子と内容が一致しません。有効な JPEG、PNG、WebP を選択してください。"
     override val worldImageEditFileTooLarge = "選択した画像は 10 MiB を超えています"
     override val worldImageEditReadFailed = "選択したワールド画像を読み込めませんでした"
     override val unknown = "不明"
@@ -678,6 +676,8 @@ internal object LocaleStringsJa : LocaleStrings() {
     override val printEditorImageTooLarge = "選択した画像は 1 億画素を超えています。"
     override val printEditorOutputTooLarge = "編集後の画像が大きすぎて安全に処理できません。より小さい元画像を使用してください。"
     override val printEditorDesktopRegionDecodeUnavailable = "この画像はデスクトップで安全に処理できる HEIC/HEIF のサイズを超えています。JPEG または PNG を使用してください。"
+    override val printEditorWindowsHeifCodecUnavailable =
+        "Windows でこの HEIC/HEIF 画像を開くには、HEIF 画像拡張機能と HEVC ビデオ拡張機能をインストールするか、JPEG または PNG を使用してください。"
     override val printEditorReadFailed = "画像の読み込みに失敗しました: %s"
     override val printEditorDecodeFailed = "画像をデコードできませんでした。"
     override val printEditorRenderFailed = "アップロード用画像の作成に失敗しました。"
@@ -1054,7 +1054,7 @@ internal object LocaleStringsJa : LocaleStrings() {
     override val avatarEditAuthorTags = "作者タグ"
     override val avatarEditAuthorTagsHint = "カンマまたは改行で区切ってください。author_tag_ は自動で追加されます"
     override val avatarEditCover = "カバー画像"
-    override val avatarEditCoverHint = "JPEG、PNG、WebP（最大 10 MiB）、1920×1080 で出力"
+    override val avatarEditCoverHint = "JPEG、PNG、HEIC/HEIF（最大 10 MiB）、1920×1080 で出力"
     override val avatarEditChooseCover = "カバー画像を選択"
     override val avatarEditSaveMetadata = "アバター情報を保存"
     override val avatarEditUploadCover = "カバーを更新"
@@ -1084,7 +1084,6 @@ internal object LocaleStringsJa : LocaleStrings() {
     override val avatarEditPublicationFailed = "アバターの公開範囲を更新できませんでした。しばらくしてから再試行してください"
     override val avatarEditCoverUploadFailed = "カバー画像をアップロードできませんでした"
     override val avatarEditCoverAssignmentFailed = "画像はアップロードされましたが、VRChat でカバーに設定できませんでした。カバーの更新を再試行してください"
-    override val avatarEditUnsupportedFormat = "画像形式が未対応か、拡張子と内容が一致しません。有効な JPEG、PNG、WebP を選択してください"
     override val avatarEditFileTooLarge = "選択したカバー画像は 10 MiB を超えています"
     override val avatarEditReadFailed = "選択したカバー画像を読み込めませんでした"
     override val avatarGalleryHint = "このアバターのギャラリーに画像をアップロードします。JPEG、PNG、WebP、HEIC（最大 50 MiB）に対応"
