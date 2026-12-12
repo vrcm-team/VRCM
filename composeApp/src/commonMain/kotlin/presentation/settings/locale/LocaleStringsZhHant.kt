@@ -103,6 +103,10 @@ internal object LocaleStringsZhHant : LocaleStrings() {
     override val settingVrcmShareLinks = "使用 VRCM 分享連結"
     override val settingVrcmShareLinksDescription =
         "對方安裝了 VRCM 時，可以用 VRCM 開啟連結和 QR 碼。關閉後分享 vrchat.com 連結。"
+    override val settingsMoreInfo = "更多資訊"
+    override val settingUsageAnalytics = "參與使用者體驗改進計畫"
+    override val settingUsageAnalyticsDescription =
+        "透過 Google Firebase 分享 VRCM 的匿名使用情況，例如開啟了哪些功能、使用了多長時間，協助改進應用程式。關閉後仍會傳送當機報告。"
     override val stettingLogout = "登出"
     override val stettingAbout = "關於應用程序"
     override val stettingVersion = "版本"

@@ -23,6 +23,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import io.github.vrcmteam.vrcm.core.telemetry.Telemetry
 import io.github.vrcmteam.vrcm.getAppPlatform
 import io.github.vrcmteam.vrcm.presentation.designsystem.AppActivityIndicator
 import io.github.vrcmteam.vrcm.presentation.designsystem.AppAlert
@@ -46,12 +47,14 @@ import io.github.vrcmteam.vrcm.presentation.settings.locale.LocaleStrings
 import io.github.vrcmteam.vrcm.presentation.settings.locale.strings
 import io.github.vrcmteam.vrcm.presentation.settings.LocalSettingsState
 import io.github.vrcmteam.vrcm.presentation.supports.AppIcons
+import io.github.vrcmteam.vrcm.service.DEEP_LINK_OPEN_EVENT
 import io.github.vrcmteam.vrcm.service.OfficialLinkContent
 import io.github.vrcmteam.vrcm.service.OfficialLinkInbox
 import io.github.vrcmteam.vrcm.service.OfficialLinkRequest
 import io.github.vrcmteam.vrcm.service.OfficialLinkService
 import io.github.vrcmteam.vrcm.service.OfficialLinkTarget
 import io.github.vrcmteam.vrcm.service.OfficialLinkType
+import io.github.vrcmteam.vrcm.service.officialLinkOpenParams
 import io.github.vrcmteam.vrcm.storage.SettingsDao
 import org.koin.compose.koinInject
 
@@ -195,6 +198,7 @@ private fun rememberOfficialLinkPromptController(
     inbox: OfficialLinkInbox,
 ): OfficialLinkPromptController<OfficialLinkContent> {
     val scope = rememberCoroutineScope()
+    val telemetry = koinInject<Telemetry>()
     fun createController(snapshot: OfficialLinkPromptSnapshot? = null) =
         OfficialLinkPromptController(
             scope = scope,
@@ -209,6 +213,9 @@ private fun rememberOfficialLinkPromptController(
                     } else {
                         pendingRequest?.id == operation.externalRequest.id
                     }
+            },
+            onOpened = { target, entry, url ->
+                telemetry.logEvent(DEEP_LINK_OPEN_EVENT, officialLinkOpenParams(target, entry, url))
             },
             initialSnapshot = snapshot,
         )

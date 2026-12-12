@@ -47,6 +47,7 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.atomicfu.atomic
+import kotlinx.atomicfu.update
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -554,6 +555,9 @@ class FriendListPagerModelTest : MainDispatcherTest() {
         val friendIds = listOf(succeededId, unauthorizedId, failedId)
         val requestCounts = friendIds.associateWith { atomic(0) }
         val authenticationRequests = atomic(0)
+        // 模拟服务器上的好友列表：成功删除的好友才会消失。好友列表刷新可能早于也可能晚于
+        // WebSocket 事件，列表必须和事件一致，否则刷新晚到时会把事件加入的好友当成已删除。
+        val serverFriendIds = atomic(friendIds.toSet())
         val client = HttpClient(MockEngine) {
             engine {
                 addHandler { request ->
@@ -567,14 +571,17 @@ class FriendListPagerModelTest : MainDispatcherTest() {
                                     respond("expired", HttpStatusCode.Unauthorized)
                                 userId == failedId ->
                                     respond("failed", HttpStatusCode.InternalServerError)
-                                else -> jsonResponse(successResponseJson())
+                                else -> {
+                                    serverFriendIds.update { it - userId }
+                                    jsonResponse(successResponseJson())
+                                }
                             }
                         }
                         path == "/auth/user/friends" -> {
                             val offset = request.url.parameters["offset"]?.toIntOrNull() ?: 0
                             val offline = request.url.parameters["offline"] == "true"
                             val friends = if (!offline && offset == 0) {
-                                listOf(cachedFriend(failedId, "Failed Batch Friend", UserStatus.Active))
+                                serverFriendIds.value.map { cachedFriend(it, "Batch Auth Friend", UserStatus.Active) }
                             } else {
                                 emptyList()
                             }

@@ -57,9 +57,11 @@ import io.github.vrcmteam.vrcm.BackgroundFriendMonitoringResult
 import io.github.vrcmteam.vrcm.core.extensions.bytesToMb
 import io.github.vrcmteam.vrcm.core.shared.AppConst
 import io.github.vrcmteam.vrcm.core.shared.SharedFlowCentre
+import io.github.vrcmteam.vrcm.core.telemetry.Telemetry
 import io.github.vrcmteam.vrcm.network.api.attributes.FavoriteType
 import io.github.vrcmteam.vrcm.presentation.compoments.ToastText
 import io.github.vrcmteam.vrcm.presentation.designsystem.AppActivityIndicator
+import io.github.vrcmteam.vrcm.presentation.designsystem.AppAlert
 import io.github.vrcmteam.vrcm.presentation.designsystem.AppButton
 import io.github.vrcmteam.vrcm.presentation.designsystem.AppButtonSize
 import io.github.vrcmteam.vrcm.presentation.designsystem.AppButtonStyle
@@ -609,7 +611,8 @@ private fun PrivacyDataSections(platform: AppPlatform) {
     SettingsGroup {
         SettingsSwitchRow(
             title = strings.settingVrcmShareLinks,
-            description = strings.settingVrcmShareLinksDescription,
+            description = null,
+            info = strings.settingVrcmShareLinksDescription,
             checked = currentSettings.vrcmShareLinksEnabled,
         ) { currentSettings = currentSettings.copy(vrcmShareLinksEnabled = it) }
         SettingsRowDivider()
@@ -619,6 +622,16 @@ private fun PrivacyDataSections(platform: AppPlatform) {
             checked = currentSettings.clipboardReadingEnabled,
         ) { currentSettings = currentSettings.copy(clipboardReadingEnabled = it) }
         SettingsRowDivider()
+        // 桌面端和没有 Firebase 配置的构建不发送使用统计，不显示这个开关
+        if (koinInject<Telemetry>().supportsUsageAnalytics) {
+            SettingsSwitchRow(
+                title = strings.settingUsageAnalytics,
+                description = null,
+                info = strings.settingUsageAnalyticsDescription,
+                checked = currentSettings.usageAnalyticsEnabled,
+            ) { currentSettings = currentSettings.copy(usageAnalyticsEnabled = it) }
+            SettingsRowDivider()
+        }
         AppRow(
             title = strings.stettingPrivacyPolicy,
             chevron = true,
@@ -904,15 +917,32 @@ private fun SettingsSwitchRow(
     title: String,
     description: String?,
     checked: Boolean,
+    info: String? = null,
     onCheckedChange: (Boolean) -> Unit,
 ) {
+    var showInfo by remember { mutableStateOf(false) }
     Row(
         modifier = Modifier.fillMaxWidth().settingsRowPadding(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            AppText(title, style = AppTheme.type.body)
+            if (info == null) {
+                AppText(title, style = AppTheme.type.body)
+            } else {
+                // 说明较长时不铺在行内，标题旁放 ⓘ，点开弹窗阅读
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    AppText(title, style = AppTheme.type.body, modifier = Modifier.weight(1f, fill = false))
+                    AppIconButton(onClick = { showInfo = true }, size = 32.dp) {
+                        AppIcon(
+                            imageVector = AppIcons.Info,
+                            contentDescription = strings.settingsMoreInfo,
+                            modifier = Modifier.size(18.dp),
+                            tint = AppTheme.colors.secondaryLabel,
+                        )
+                    }
+                }
+            }
             if (description != null) {
                 AppText(
                     text = description,
@@ -922,6 +952,16 @@ private fun SettingsSwitchRow(
             }
         }
         AppToggle(checked = checked, onCheckedChange = onCheckedChange)
+    }
+    if (showInfo && info != null) {
+        AppAlert(
+            onDismissRequest = { showInfo = false },
+            title = { AppText(title) },
+            text = { AppText(info) },
+            confirmButton = {
+                AppButton(onClick = { showInfo = false }, style = AppButtonStyle.Plain) { AppText(strings.close) }
+            },
+        )
     }
 }
 

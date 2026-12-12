@@ -7,6 +7,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import io.github.vrcmteam.vrcm.core.telemetry.Telemetry
 import io.github.vrcmteam.vrcm.presentation.designsystem.*
 import io.github.vrcmteam.vrcm.presentation.extensions.currentNavigator
 import io.github.vrcmteam.vrcm.presentation.navigation.AppRoute
@@ -14,9 +15,13 @@ import io.github.vrcmteam.vrcm.presentation.navigation.HandleBackNavigation
 import io.github.vrcmteam.vrcm.presentation.screens.home.HomeScreen
 import io.github.vrcmteam.vrcm.presentation.settings.locale.strings
 import io.github.vrcmteam.vrcm.presentation.supports.AppIcons
+import io.github.vrcmteam.vrcm.service.DEEP_LINK_OPEN_EVENT
+import io.github.vrcmteam.vrcm.service.OfficialLinkEntry
 import io.github.vrcmteam.vrcm.service.OfficialLinkInbox
 import io.github.vrcmteam.vrcm.service.ScanLaunchInbox
+import io.github.vrcmteam.vrcm.service.scanShortcutOpenParams
 import kotlinx.serialization.Serializable
+import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -35,13 +40,15 @@ internal fun ScanLaunchHandler(inbox: ScanLaunchInbox, links: OfficialLinkInbox,
     val navigator = currentNavigator
     val pending by inbox.pending.collectAsState()
     val authenticated = navigator.items.any { it is HomeScreen }
+    val telemetry = koinInject<Telemetry>()
     LaunchedEffect(pending, authenticated) {
         if (pending && authenticated) {
+            telemetry.logEvent(DEEP_LINK_OPEN_EVENT, scanShortcutOpenParams())
             if (qrScanningSupported) navigator push QrScannerScreen
             inbox.consume()
         }
     }
-    CompositionLocalProvider(LocalScannedLinkHandler provides links::submit) {
+    CompositionLocalProvider(LocalScannedLinkHandler provides { url -> links.submit(url, OfficialLinkEntry.Scan) }) {
         content(pending || navigator.items.any { it is QrScannerScreen })
     }
 }

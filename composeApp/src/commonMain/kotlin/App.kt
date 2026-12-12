@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.navigation3.scene.Scene
 import io.github.vrcmteam.vrcm.core.shared.SharedFlowCentre
+import io.github.vrcmteam.vrcm.core.telemetry.Telemetry
 import io.github.vrcmteam.vrcm.presentation.animations.AuthAnimeToHomeTransition
 import io.github.vrcmteam.vrcm.presentation.animations.HomeToAuthAnimeTransition
 import io.github.vrcmteam.vrcm.presentation.animations.fadeScreenTransition
@@ -46,6 +47,7 @@ import io.github.vrcmteam.vrcm.presentation.navigation.HandleBackNavigation
 import io.github.vrcmteam.vrcm.presentation.navigation.LocalBackNavigationPolicy
 import io.github.vrcmteam.vrcm.presentation.navigation.LocalNavigator
 import io.github.vrcmteam.vrcm.presentation.navigation.rememberAppNavigator
+import io.github.vrcmteam.vrcm.presentation.navigation.telemetryScreenName
 import io.github.vrcmteam.vrcm.presentation.adaptive.LocalAppContentSize
 import io.github.vrcmteam.vrcm.presentation.adaptive.LocalAppWindowWidthClass
 import io.github.vrcmteam.vrcm.presentation.adaptive.appWindowWidthClass
@@ -97,7 +99,18 @@ fun App(
         val friendLocationPagerModel = koinInject<FriendLocationPagerModel>()
         val friendActivityService = koinInject<FriendActivityService>()
         val platform = koinInject<AppPlatform>()
+        val telemetry = koinInject<Telemetry>()
+        // 只在栈顶页面类型变化时上报；同一类型换参数（例如从一个用户页跳到另一个用户页）不重复计数
+        val currentScreenName = navigator.lastItem.telemetryScreenName
+        LaunchedEffect(currentScreenName) {
+            telemetry.logScreen(currentScreenName)
+        }
         SettingsProvider {
+            // 设置是使用统计开关的唯一来源：启动时和每次修改后同步给 Firebase
+            val usageAnalyticsEnabled = LocalSettingsState.current.value.usageAnalyticsEnabled
+            LaunchedEffect(usageAnalyticsEnabled) {
+                telemetry.setUsageAnalyticsEnabled(usageAnalyticsEnabled)
+            }
             val backgroundMonitoringEnabled = rememberUpdatedState(
                 LocalSettingsState.current.value.backgroundFriendMonitoringEnabled
             )

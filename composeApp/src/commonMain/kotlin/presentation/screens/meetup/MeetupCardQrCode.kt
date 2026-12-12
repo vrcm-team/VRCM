@@ -30,6 +30,7 @@ import io.github.vrcmteam.vrcm.presentation.settings.locale.strings
 import io.github.vrcmteam.vrcm.presentation.supports.AppIcons
 import io.github.vrcmteam.vrcm.presentation.supports.WebIcons
 import io.github.vrcmteam.vrcm.service.OfficialLinkType
+import io.github.vrcmteam.vrcm.service.ShareLinkSource
 import io.github.vrcmteam.vrcm.service.contentShareUrl
 import io.github.vrcmteam.vrcm.storage.meetup.MeetupQrLinkType
 import io.ktor.http.URLBuilder
@@ -55,7 +56,7 @@ internal fun meetupCardProfileUrl(
     require(Regex("usr_[A-Za-z0-9-]+").matches(userId)) {
         "Meetup card QR payload only accepts a VRChat user ID"
     }
-    return contentShareUrl(OfficialLinkType.User, userId, useVrcmHost)
+    return contentShareUrl(OfficialLinkType.User, userId, useVrcmHost, ShareLinkSource.MeetupCard)
 }
 
 /**

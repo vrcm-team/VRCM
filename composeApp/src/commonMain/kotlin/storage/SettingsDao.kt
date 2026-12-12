@@ -33,6 +33,7 @@ class SettingsDao(
                 drawerProfileEffectEnabled = settingsSettings.getBoolean(DaoKeys.Settings.DRAWER_PROFILE_EFFECT_ENABLED_KEY, true),
                 drawerIconFrameEnabled = settingsSettings.getBoolean(DaoKeys.Settings.DRAWER_ICON_FRAME_ENABLED_KEY, true),
                 vrcmShareLinksEnabled = vrcmShareLinksEnabled,
+                usageAnalyticsEnabled = settingsSettings.getBoolean(DaoKeys.Settings.USAGE_ANALYTICS_ENABLED_KEY, true),
                 freeStoreItemNotificationsEnabled = freeStoreItemNotificationsEnabled,
                 inventoryBundleNotificationsEnabled = inventoryBundleNotificationsEnabled,
             )
@@ -62,6 +63,7 @@ class SettingsDao(
             settingsSettings.putBoolean(DaoKeys.Settings.DRAWER_PROFILE_EFFECT_ENABLED_KEY, value.drawerProfileEffectEnabled)
             settingsSettings.putBoolean(DaoKeys.Settings.DRAWER_ICON_FRAME_ENABLED_KEY, value.drawerIconFrameEnabled)
             vrcmShareLinksEnabled = value.vrcmShareLinksEnabled
+            settingsSettings.putBoolean(DaoKeys.Settings.USAGE_ANALYTICS_ENABLED_KEY, value.usageAnalyticsEnabled)
             freeStoreItemNotificationsEnabled = value.freeStoreItemNotificationsEnabled
             inventoryBundleNotificationsEnabled = value.inventoryBundleNotificationsEnabled
         }
