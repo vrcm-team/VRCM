@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import io.github.vrcmteam.vrcm.presentation.adaptive.LocalWindowControlsTopInset
 import io.github.vrcmteam.vrcm.presentation.designsystem.AppIcon
 import io.github.vrcmteam.vrcm.presentation.designsystem.AppIconButton
 import io.github.vrcmteam.vrcm.presentation.designsystem.AppNavBar
@@ -28,6 +29,7 @@ object GlobalSearchScreen : AppListRoute {
             containerColor = AppTheme.colors.systemBackground,
             topBar = {
                 AppNavBar(
+                    modifier = Modifier.padding(top = LocalWindowControlsTopInset.current),
                     edgeColor = AppTheme.colors.systemBackground,
                     title = { AppText(strings.fiendListPagerSearch) },
                     navigationIcon = {
