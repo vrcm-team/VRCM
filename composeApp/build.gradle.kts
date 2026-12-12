@@ -304,6 +304,10 @@ if (hostOs.startsWith("Mac", ignoreCase = true)) {
         inputs.dir(dmgResources)
         inputs.file(jpackage)
         inputs.file(packageDmgScript)
+        inputs.file(rootProject.layout.projectDirectory.file("scripts/macos-launcher.m"))
+        inputs.property("macosSdk", providers.exec {
+            commandLine("xcrun", "--sdk", "macosx", "--show-sdk-version")
+        }.standardOutput.asText.map { it.trim() })
         inputs.property("appVersion", appVersion)
         outputs.file(dmgDestination.map { it.file("$appName-$appVersion.dmg") })
         commandLine(

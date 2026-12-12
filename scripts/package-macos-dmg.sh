@@ -10,24 +10,33 @@ destination=$6
 
 staging="$(mktemp -d "${TMPDIR:-/tmp}/vrcm-dmg.XXXXXXXX")"
 trap 'rm -rf "$staging"' EXIT
-staged_app="$staging/$app_name.app"
-ditto "$app_image" "$staged_app"
-launcher="$staged_app/Contents/MacOS/$app_name"
-
-# AppKit uses the launcher's linked SDK to select the window controls.
-# Keep the original minimum OS version so older Macs retain their native controls.
-minimum_macos="$(xcrun vtool -show-build "$launcher" | awk '$1 == "minos" { print $2; exit }')"
-if [[ -z "$minimum_macos" ]]; then
-    echo "Could not read the macOS deployment target from $launcher" >&2
+# jpackage 自带预编译启动器。新版启动器直接打包，保留原签名。
+build_info="$(xcrun vtool -show-build "$app_image/Contents/MacOS/$app_name")"
+minimum_macos="$(awk '$1 == "minos" { print $2; exit }' <<< "$build_info")"
+launcher_sdk="$(awk '$1 == "sdk" { print $2; exit }' <<< "$build_info")"
+if [[ -z "$minimum_macos" || -z "$launcher_sdk" ]]; then
+    echo "Unable to determine launcher deployment target and SDK" >&2
     exit 1
 fi
-xcrun vtool -set-build-version macos "$minimum_macos" 26.0 -replace \
-    -output "$staging/launcher" "$launcher"
-chmod +x "$staging/launcher"
-mv "$staging/launcher" "$launcher"
-codesign --force --sign - "$staged_app"
+
+if (( ${launcher_sdk%%.*} < 26 )); then
+    sdk="$(xcrun --sdk macosx --show-sdk-version)"
+    if (( ${sdk%%.*} < 26 )); then
+        echo "Building the native launcher requires macOS SDK 26 or later (found $sdk)" >&2
+        exit 1
+    fi
+    staged_app="$staging/$app_name.app"
+    ditto "$app_image" "$staged_app"
+    runtime="Contents/runtime/Contents/Home/lib"
+    xcrun --sdk macosx clang -Os -mmacosx-version-min="$minimum_macos" \
+        "$(dirname "$0")/macos-launcher.m" -framework Foundation \
+        -L"$staged_app/$runtime" -ljli -Wl,-rpath,"@executable_path/../../$runtime" \
+        -o "$staged_app/Contents/MacOS/$app_name"
+    codesign --force --sign - "$staged_app"
+    app_image="$staged_app"
+fi
 
 "$jpackage" --type dmg --name "$app_name" --app-version "$app_version" \
-    --app-image "$staged_app" --resource-dir "$resources" --dest "$staging"
+    --app-image "$app_image" --resource-dir "$resources" --dest "$staging"
 mkdir -p "$destination"
 mv "$staging/$app_name-$app_version.dmg" "$destination/"
