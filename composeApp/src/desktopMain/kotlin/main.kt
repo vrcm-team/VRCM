@@ -59,7 +59,8 @@ fun main() = run {
             state = windowState,
             onCloseRequest = ::exitApplication,
             title = APP_NAME,
-            icon = painterResource(Res.drawable.logo),
+            // macOS 会把 AWT 窗口图标当作最小化图像，留空才能显示实时窗口缩略图。
+            icon = if (usesNativeWindowDecorations) null else painterResource(Res.drawable.logo),
             undecorated = !usesNativeWindowDecorations,
             onKeyEvent = { event ->
                 // 鼠标没法下拉刷新：刷新快捷键交给当前显示着的列表
