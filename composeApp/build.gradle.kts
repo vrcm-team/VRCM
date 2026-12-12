@@ -260,7 +260,8 @@ compose.desktop {
             packageVersion = libs.versions.app.version.get()
 
             macOS {
-                packageName = libs.versions.app.packageName.get()
+                packageName = libs.versions.app.name.get()
+                bundleID = libs.versions.app.packageName.get()
                 iconFile.set(project.file("src/desktopMain/resources/icon.icns"))
             }
             linux {
@@ -279,6 +280,44 @@ compose.desktop {
 
 val hostOs = providers.systemProperty("os.name").get()
 val hostArch = providers.systemProperty("os.arch").get()
+if (hostOs.startsWith("Mac", ignoreCase = true)) {
+    val appName = libs.versions.app.name.get()
+    val appVersion = libs.versions.app.version.get()
+    val appImage = layout.buildDirectory.dir("compose/binaries/main-release/app/$appName.app")
+    val dmgResources = layout.buildDirectory.dir("compose/vrcm-dmg-resources")
+    val dmgDestination = layout.buildDirectory.dir("compose/vrcm-release-dmg")
+    val jpackage = providers.systemProperty("java.home").map { file("$it/bin/jpackage") }
+    val packageDmgScript = rootProject.layout.projectDirectory.file("scripts/package-macos-dmg.sh")
+
+    val prepareDmgResources = tasks.register<Sync>("prepareVrcmDmgResources") {
+        from("src/desktopMain/resources/icon.icns") {
+            rename { "$appName-volume.icns" }
+        }
+        into(dmgResources)
+    }
+
+    tasks.register<Exec>("packageVrcmReleaseDmg") {
+        group = "distribution"
+        description = "Packages the release app with the VRCM macOS disk image icon"
+        dependsOn("createReleaseDistributable", prepareDmgResources)
+        inputs.dir(appImage)
+        inputs.dir(dmgResources)
+        inputs.file(jpackage)
+        inputs.file(packageDmgScript)
+        inputs.file(rootProject.layout.projectDirectory.file("scripts/macos-launcher.m"))
+        inputs.property("macosSdk", providers.exec {
+            commandLine("xcrun", "--sdk", "macosx", "--show-sdk-version")
+        }.standardOutput.asText.map { it.trim() })
+        inputs.property("appVersion", appVersion)
+        outputs.file(dmgDestination.map { it.file("$appName-$appVersion.dmg") })
+        commandLine(
+            "bash", packageDmgScript.asFile,
+            jpackage.get(), appImage.get().asFile, appName, appVersion,
+            dmgResources.get().asFile, dmgDestination.get().asFile,
+        )
+    }
+}
+
 if (hostOs.startsWith("Windows", ignoreCase = true) && hostArch in listOf("amd64", "x86_64")) {
     val prepareWindowsStartup = rootProject.layout.projectDirectory.file("scripts/prepare-windows-startup.ps1")
     val appName = libs.versions.app.name.get()

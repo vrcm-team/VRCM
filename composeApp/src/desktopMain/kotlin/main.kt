@@ -9,7 +9,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -25,6 +25,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
@@ -33,6 +34,8 @@ import io.github.vrcmteam.vrcm.core.shared.SharedFlowCentre
 import io.github.vrcmteam.vrcm.di.commonModules
 import io.github.vrcmteam.vrcm.di.modules.platformModule
 import io.github.vrcmteam.vrcm.presentation.compoments.DesktopWindowTitleBar
+import io.github.vrcmteam.vrcm.presentation.compoments.InstallMacUnifiedToolbar
+import io.github.vrcmteam.vrcm.presentation.compoments.LocalizeMacApplicationMenu
 import io.github.vrcmteam.vrcm.presentation.designsystem.AppText
 import org.jetbrains.compose.resources.painterResource
 import org.koin.core.context.startKoin
@@ -46,6 +49,7 @@ fun main() = run {
         modules(commonModules + platformModule)
     }
     application {
+        val usesNativeWindowDecorations = System.getProperty("os.name").startsWith("Mac", ignoreCase = true)
         val windowState = rememberWindowState(
             width = 1100.dp,
             height = 760.dp,
@@ -56,22 +60,40 @@ fun main() = run {
             onCloseRequest = ::exitApplication,
             title = APP_NAME,
             icon = painterResource(Res.drawable.logo),
-            undecorated = true,
+            undecorated = !usesNativeWindowDecorations,
             onKeyEvent = { event ->
                 // 鼠标没法下拉刷新：刷新快捷键交给当前显示着的列表
                 event.isRefreshShortcut() && SharedFlowCentre.refreshRequest.tryEmit(Unit)
             },
         ) {
-            LaunchedEffect(window) {
+            val showsMacWindowControls =
+                usesNativeWindowDecorations && windowState.placement != WindowPlacement.Fullscreen
+            SideEffect {
                 window.minimumSize = Dimension(760, 560)
+                if (usesNativeWindowDecorations) {
+                    window.rootPane.putClientProperty("apple.awt.fullWindowContent", true)
+                    window.rootPane.putClientProperty("apple.awt.transparentTitleBar", true)
+                    window.rootPane.putClientProperty("apple.awt.windowTitleVisible", false)
+                }
+            }
+            if (usesNativeWindowDecorations) {
+                InstallMacUnifiedToolbar(window)
             }
 //            AppDesktopPreview()
-            App(windowChrome = {
-                DesktopWindowTitleBar(
-                    windowState = windowState,
-                    onCloseRequest = ::exitApplication,
-                )
-            })
+            App(
+                windowChrome = {
+                    if (usesNativeWindowDecorations) {
+                        LocalizeMacApplicationMenu()
+                    } else {
+                        DesktopWindowTitleBar(
+                            windowState = windowState,
+                            onCloseRequest = ::exitApplication,
+                        )
+                    }
+                },
+                // 为抽屉和无导航轨的页面预留原生窗口按钮的空间。
+                windowControlsTopInset = if (showsMacWindowControls) 48.dp else 0.dp,
+            )
         }
     }
 }
