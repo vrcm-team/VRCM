@@ -45,10 +45,15 @@ import io.github.vrcmteam.vrcm.presentation.designsystem.AppTheme
 import io.github.vrcmteam.vrcm.presentation.designsystem.AppVerticalDivider
 import io.github.vrcmteam.vrcm.presentation.navigation.AppNavigator
 import io.github.vrcmteam.vrcm.presentation.navigation.AppRoute
+import io.github.vrcmteam.vrcm.presentation.navigation.LocalAppListDetailPane
 import io.github.vrcmteam.vrcm.presentation.navigation.LocalBackNavigationPolicy
+import io.github.vrcmteam.vrcm.presentation.navigation.LocalNavigator
 import io.github.vrcmteam.vrcm.presentation.navigation.LocalPaneSharedTransitionsEnabled
+import io.github.vrcmteam.vrcm.presentation.navigation.SlideInListPaneKey
 import io.github.vrcmteam.vrcm.presentation.navigation.adaptivePaneMetadata
+import io.github.vrcmteam.vrcm.presentation.navigation.paneResizeCursor
 import io.github.vrcmteam.vrcm.presentation.navigation.rememberAppListDetailSceneStrategy
+import io.github.vrcmteam.vrcm.presentation.screens.search.GlobalSearchScreen
 import io.github.vrcmteam.vrcm.presentation.settings.locale.strings
 import io.github.vrcmteam.vrcm.presentation.supports.AppIcons
 
@@ -97,6 +102,7 @@ fun SharedTransitionScreen(
                 modifier = Modifier
                     .width(24.dp)
                     .fillMaxHeight()
+                    .paneResizeCursor()
                     .paneExpansionDraggable(
                         state = state,
                         minTouchTargetSize = 48.dp,
@@ -125,13 +131,18 @@ fun SharedTransitionScreen(
             entryProvider = { route ->
                 createAppNavEntry(
                     route = route,
-                    metadata = mapOf(AppRouteMetadataKey to route) +
+                    metadata = mapOf(AppRouteMetadataKey to route, SlideInListPaneKey to (route == GlobalSearchScreen)) +
                         route.adaptivePaneMetadata { EmptyDetailPane() },
                 ) { screen ->
                     val sharedTransitionScope = this@SharedTransitionLayout.takeIf {
                         LocalPaneSharedTransitionsEnabled.current
                     }
+                    val inPane = LocalAppListDetailPane.current
+                    val entryNavigator = remember(navigator, screen, inPane) {
+                        if (inPane) navigator.forPane(screen) else navigator
+                    }
                     CompositionLocalProvider(
+                        LocalNavigator provides entryNavigator,
                         LocalSharedTransitionScreenScope provides sharedTransitionScope,
                         LocalAnimatedVisibilityScope provides LocalNavAnimatedContentScope.current,
                     ) {

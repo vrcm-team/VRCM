@@ -114,7 +114,8 @@ object HomeScreen : AppListRoute {
             null
         }
         val topRoute = navigator.lastItem
-        val showMainNavigation = topRoute == HomeScreen ||
+        // Keep the home layout intact until the search entry replaces it.
+        val showMainNavigation = topRoute == HomeScreen || topRoute == GlobalSearchScreen ||
             (windowWidthClass == AppWindowWidthClass.Expanded && topRoute is AppDetailRoute)
         val onDestinationSelected: (HomeDestination) -> Unit = { destination ->
             if (model.selectDestination(destination)) {

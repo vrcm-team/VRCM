@@ -12,15 +12,16 @@ import io.github.vrcmteam.vrcm.presentation.designsystem.AppScaffold
 import io.github.vrcmteam.vrcm.presentation.designsystem.AppText
 import io.github.vrcmteam.vrcm.presentation.designsystem.AppTheme
 import io.github.vrcmteam.vrcm.presentation.extensions.currentNavigator
-import io.github.vrcmteam.vrcm.presentation.navigation.AppRoute
+import io.github.vrcmteam.vrcm.presentation.navigation.AppListRoute
+import io.github.vrcmteam.vrcm.presentation.navigation.LocalAppListDetailPane
 import io.github.vrcmteam.vrcm.presentation.screens.home.pager.PublicSearchContent
 import io.github.vrcmteam.vrcm.presentation.settings.locale.strings
 import io.github.vrcmteam.vrcm.presentation.supports.AppIcons
 import kotlinx.serialization.Serializable
 
 @Serializable
-object GlobalSearchScreen : AppRoute {
-        @Composable
+object GlobalSearchScreen : AppListRoute {
+    @Composable
     override fun Content() {
         val navigator = currentNavigator
         AppScaffold(
@@ -31,7 +32,11 @@ object GlobalSearchScreen : AppRoute {
                     title = { AppText(strings.fiendListPagerSearch) },
                     navigationIcon = {
                         AppIconButton(onClick = navigator::pop) {
-                            AppIcon(AppIcons.ArrowBackIosNew, strings.back)
+                            if (LocalAppListDetailPane.current) {
+                                AppIcon(AppIcons.Close, strings.close)
+                            } else {
+                                AppIcon(AppIcons.ArrowBackIosNew, strings.back)
+                            }
                         }
                     },
                 )

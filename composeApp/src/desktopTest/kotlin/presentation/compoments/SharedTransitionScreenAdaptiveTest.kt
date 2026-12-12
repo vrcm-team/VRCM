@@ -5,6 +5,7 @@ import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.clickable
@@ -29,13 +30,18 @@ import androidx.compose.ui.unit.dp
 import io.github.vrcmteam.vrcm.presentation.adaptive.LocalAppContentSize
 import io.github.vrcmteam.vrcm.presentation.designsystem.AppText
 import io.github.vrcmteam.vrcm.presentation.designsystem.AppTheme
+import io.github.vrcmteam.vrcm.presentation.extensions.currentNavigator
 import io.github.vrcmteam.vrcm.presentation.navigation.AppDetailRoute
 import io.github.vrcmteam.vrcm.presentation.navigation.AppListRoute
 import io.github.vrcmteam.vrcm.presentation.navigation.AppNavigator
 import io.github.vrcmteam.vrcm.presentation.navigation.AppRoute
 import io.github.vrcmteam.vrcm.presentation.navigation.BackNavigationPolicy
 import io.github.vrcmteam.vrcm.presentation.navigation.LocalBackNavigationPolicy
+import io.github.vrcmteam.vrcm.presentation.screens.search.GlobalSearchScreen
+import io.github.vrcmteam.vrcm.presentation.settings.locale.strings
+import io.github.vrcmteam.vrcm.selectTransition
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -184,6 +190,126 @@ class SharedTransitionScreenAdaptiveTest {
         waitForIdle()
 
         onNodeWithText("${TestFullWindowRoute.key}:true").fetchSemanticsNode()
+    }
+
+    @Test
+    fun openingSearchStillSlidesInFromTheRightInSinglePane() = runComposeUiTest {
+        val navigator = AppNavigator(mutableStateListOf<AppRoute>(TestListRoute))
+        setContent {
+            AppTheme {
+                CompositionLocalProvider(
+                    LocalBackNavigationPolicy provides BackNavigationPolicy(),
+                    LocalAppContentSize provides DpSize(360.dp, 800.dp),
+                ) {
+                    SharedTransitionScreen(
+                        navigator = navigator,
+                        transitionSpec = { selectTransition(isPop = false) },
+                        popTransitionSpec = { selectTransition(isPop = true) },
+                    ) { route ->
+                        if (route == GlobalSearchScreen) {
+                            AppText("Search page")
+                        } else {
+                            AppText("Open search", Modifier.clickable { navigator.push(GlobalSearchScreen) })
+                        }
+                    }
+                }
+            }
+        }
+
+        waitForIdle()
+        mainClock.autoAdvance = false
+        onNodeWithText("Open search").performClick()
+        mainClock.advanceTimeBy(100)
+        val enteringLeft = onNodeWithText("Search page").fetchSemanticsNode().boundsInRoot.left
+        mainClock.autoAdvance = true
+        val settledLeft = onNodeWithText("Search page").fetchSemanticsNode().boundsInRoot.left
+        assertTrue(enteringLeft > settledLeft)
+        onNodeWithText("Open search").assertDoesNotExist()
+    }
+
+    @Test
+    fun searchAndDetailHistoryCanBeClosedIndependently() = runComposeUiTest {
+        val navigator = AppNavigator(mutableStateListOf<AppRoute>(TestListRoute))
+        val friend = NamedDetailRoute("Friend A")
+        val world = NamedDetailRoute("World B")
+        val group = NamedDetailRoute("Group C")
+        var emptyTitle = ""
+
+        setContent {
+            AppTheme {
+                val mirrorTitle = strings.widePaneEmptyTitle
+                SideEffect { emptyTitle = mirrorTitle }
+                CompositionLocalProvider(
+                    LocalBackNavigationPolicy provides BackNavigationPolicy(),
+                    LocalAppContentSize provides DpSize(1_200.dp, 800.dp),
+                ) {
+                    SharedTransitionScreen(
+                        navigator = navigator,
+                        transitionSpec = { selectTransition(isPop = false) },
+                        popTransitionSpec = { selectTransition(isPop = true) },
+                    ) { route ->
+                        val entryNavigator = currentNavigator
+                        when (route) {
+                            TestListRoute -> Column {
+                                AppText("Open search", Modifier.clickable { entryNavigator.push(GlobalSearchScreen) })
+                                AppText("Open friend", Modifier.clickable { entryNavigator.push(friend) })
+                            }
+                            GlobalSearchScreen -> Column(Modifier.fillMaxSize().testTag("search-pane")) {
+                                AppText("Close search", Modifier.clickable { entryNavigator.pop() })
+                                AppText("Open world", Modifier.clickable { entryNavigator.push(world) })
+                                AppText("Open group", Modifier.clickable { entryNavigator.push(group) })
+                            }
+                            is NamedDetailRoute -> AppText(
+                                route.title,
+                                Modifier.clickable { entryNavigator.pop() },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        onNodeWithText("Open friend").performClick()
+        waitForIdle()
+        val detailBounds = onNodeWithText(friend.title).fetchSemanticsNode().boundsInRoot
+        val homeBounds = onNodeWithText("Open search").fetchSemanticsNode().boundsInRoot
+        mainClock.autoAdvance = false
+        onNodeWithText("Open search").performClick()
+        mainClock.advanceTimeBy(100)
+        val enteringSearch = onNodeWithTag("search-pane").fetchSemanticsNode().boundsInRoot
+        assertEquals(homeBounds, onNodeWithText("Open search").fetchSemanticsNode().boundsInRoot)
+        assertTrue(enteringSearch.right <= detailBounds.left)
+        assertEquals(detailBounds, onNodeWithText(friend.title).fetchSemanticsNode().boundsInRoot)
+        mainClock.autoAdvance = true
+        val settledSearch = onNodeWithTag("search-pane").fetchSemanticsNode().boundsInRoot
+        assertTrue(enteringSearch.left > settledSearch.left)
+        onNodeWithText("Open search").assertDoesNotExist()
+        onNodeWithText("Close search").performClick()
+        onNodeWithText(friend.title).fetchSemanticsNode()
+
+        onNodeWithText("Open search").performClick()
+        onNodeWithText(friend.title).performClick()
+        onNodeWithText("Close search").fetchSemanticsNode()
+        onNodeWithText(emptyTitle).fetchSemanticsNode()
+
+        onNodeWithText("Close search").performClick()
+        onNodeWithText("Open friend").performClick()
+        onNodeWithText("Open search").performClick()
+        onNodeWithText("Open world").performClick()
+        onNodeWithText("Open group").performClick()
+        onNodeWithText("Close search").performClick()
+        onNodeWithText("Open search").fetchSemanticsNode()
+
+        for (detail in listOf(group, world, friend)) {
+            onNodeWithText(detail.title).performClick()
+            onNodeWithText("Open search").fetchSemanticsNode()
+        }
+        onNodeWithText(emptyTitle).fetchSemanticsNode()
+    }
+
+    private data class NamedDetailRoute(val title: String) : AppDetailRoute {
+        @Composable
+        override fun Content() = Unit
     }
 
     private object TestListRoute : AppListRoute {

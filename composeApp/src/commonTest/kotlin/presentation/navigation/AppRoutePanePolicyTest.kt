@@ -31,8 +31,10 @@ import kotlin.test.assertTrue
 @OptIn(ExperimentalMaterial3AdaptiveApi::class)
 class AppRoutePanePolicyTest {
     @Test
-    fun homeIsTheListPane() {
+    fun homeFavoritesAndSearchUseTheListPane() {
         assertEquals(AppRoutePane.List, HomeScreen.pane)
+        assertEquals(AppRoutePane.List, FavoritesScreen.pane)
+        assertEquals(AppRoutePane.List, GlobalSearchScreen.pane)
     }
 
     @Test
@@ -59,9 +61,7 @@ class AppRoutePanePolicyTest {
     fun independentTasksUseTheFullWindow() {
         val routes = listOf(
             GalleryScreen,
-            FavoritesScreen,
             MyGroupsScreen,
-            GlobalSearchScreen,
             PrintImageEditorScreen(sessionId = "session_test"),
             FriendNetworkScreen,
             InventoryScreen,
@@ -82,9 +82,9 @@ class AppRoutePanePolicyTest {
                 .isNotEmpty()
         )
         assertTrue(GalleryScreen.adaptivePaneMetadata().isEmpty())
-        assertTrue(FavoritesScreen.adaptivePaneMetadata().isEmpty())
+        assertTrue(FavoritesScreen.adaptivePaneMetadata().isNotEmpty())
         assertTrue(MyGroupsScreen.adaptivePaneMetadata().isEmpty())
-        assertTrue(GlobalSearchScreen.adaptivePaneMetadata().isEmpty())
+        assertTrue(GlobalSearchScreen.adaptivePaneMetadata().isNotEmpty())
         assertTrue(FriendNetworkScreen.adaptivePaneMetadata().isEmpty())
         assertTrue(InventoryScreen.adaptivePaneMetadata().isEmpty())
     }
