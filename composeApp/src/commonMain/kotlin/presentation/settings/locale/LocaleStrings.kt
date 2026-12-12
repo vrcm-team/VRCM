@@ -64,10 +64,30 @@ sealed class LocaleStrings {
     open val authTermsNotice: String = "By signing in, you agree to VRChat's %s and %s."
     open val authTermsOfService: String = "Terms of Service"
     open val authCommunityGuidelines: String = "Community Guidelines"
+    open val authBrowserLoginDivider: String = "Or continue with"
+    open val authBrowserLoginTitle: String = "Sign in with %s"
+    open val authBrowserLoginExpired: String = "Sign-in timed out. Please try again."
+    open val authBrowserLoginFailed: String = "Sign-in didn't complete. Please try again."
+    open val authBrowserLoginWebsiteRequired: String = "This account needs to be set up on the VRChat website first. Sign in there once, then try again."
+    open val authBrowserLoginPageCompleted: String = "Signed in. Return to VRCM."
+    open val authBrowserLoginPageCancelled: String = "Sign-in was cancelled. Return to VRCM."
+    open val authQrLoginEntry: String = "Sign in with QR code"
+    open val authQrLoginTitle: String = "QR Code Login"
+    open val authQrLoginHint: String = "Scan this code with VRCM on a signed-in device, or open vrchat.com/home/device in a signed-in browser and enter the code below."
+    open val authQrLoginExpired: String = "QR code expired"
+    open val authQrLoginRefresh: String = "Refresh"
+    open val authQrLoginFailed: String = "QR code sign-in didn't complete. Please try again."
+    open val authQrLoginRateLimited: String = "Too many requests. Please wait a moment and try again."
     open val desktopWindowMinimize: String = "Minimize"
     open val desktopWindowMaximize: String = "Maximize"
     open val desktopWindowRestore: String = "Restore"
     open val desktopWindowClose: String = "Close"
+    open val macMenuAbout = "About %s"
+    open val macMenuServices = "Services"
+    open val macMenuHide = "Hide %s"
+    open val macMenuHideOthers = "Hide Others"
+    open val macMenuShowAll = "Show All"
+    open val macMenuQuit = "Quit %s"
     open val widePaneEmptyTitle: String = "There's not even a mirror here yet"
     open val widePaneEmptyHint: String = "Pick a friend, world, or group on the left to take a look"
     open val fiendLocationPagerWebsite: String = "Active on Web"
@@ -623,7 +643,7 @@ sealed class LocaleStrings {
     open val worldImageEditPreview: String = "Preview image"
     open val worldImageEditThumbnail: String = "Cover thumbnail"
     open val worldImageEditHint: String =
-        "Choose a JPEG, PNG, or WebP up to 10 MiB. The editor exports a 1920 x 1080 image; VRChat generates the cover thumbnail."
+        "Choose a JPEG, PNG, or HEIC/HEIF image up to 10 MiB. The editor exports a 1920 x 1080 image; VRChat generates the cover thumbnail."
     open val worldImageEditChoose: String = "Choose image"
     open val worldImageEditUpload: String = "Update world image"
     open val worldImageEditUploading: String = "Uploading world image..."
@@ -635,8 +655,6 @@ sealed class LocaleStrings {
         "The image was updated, but the latest world details could not be loaded. Refresh the world to verify it."
     open val worldImageEditSessionChanged: String =
         "Your account session changed. Reopen image management and try again."
-    open val worldImageEditUnsupportedFormat: String =
-        "The image format is unsupported or does not match its extension. Choose a valid JPEG, PNG, or WebP file."
     open val worldImageEditFileTooLarge: String = "The selected image is larger than 10 MiB"
     open val worldImageEditReadFailed: String = "The selected world image could not be read"
     open val unknown: String = "Unknown"
@@ -706,6 +724,8 @@ sealed class LocaleStrings {
         "The edited image is too large to prepare safely. Try a smaller source image."
     open val printEditorDesktopRegionDecodeUnavailable: String =
         "This image is too large for safe HEIC/HEIF processing on Desktop. Use JPEG or PNG."
+    open val printEditorWindowsHeifCodecUnavailable: String =
+        "To open this HEIC/HEIF image on Windows, install the HEIF Image Extensions and HEVC Video Extensions, or use JPEG or PNG."
     open val printEditorReadFailed: String = "Failed to read the image: %s"
     open val printEditorDecodeFailed: String = "The image could not be decoded."
     open val printEditorRenderFailed: String = "The image could not be prepared for upload."
@@ -1084,7 +1104,7 @@ sealed class LocaleStrings {
         "Separate tags with commas or new lines. The author_tag_ prefix is added automatically."
     open val avatarEditCover: String = "Cover image"
     open val avatarEditCoverHint: String =
-        "JPEG, PNG, or WebP, up to 10 MiB; exported at 1920 x 1080"
+        "JPEG, PNG, or HEIC/HEIF, up to 10 MiB; exported at 1920 x 1080"
     open val avatarEditChooseCover: String = "Choose cover image"
     open val avatarEditSaveMetadata: String = "Save avatar details"
     open val avatarEditUploadCover: String = "Update cover"
@@ -1121,8 +1141,6 @@ sealed class LocaleStrings {
     open val avatarEditCoverUploadFailed: String = "Failed to upload the cover image."
     open val avatarEditCoverAssignmentFailed: String =
         "The image was uploaded, but VRChat did not apply it to the avatar. Retry the cover update."
-    open val avatarEditUnsupportedFormat: String =
-        "Unsupported or mismatched image format. Choose a valid JPEG, PNG, or WebP file."
     open val avatarEditFileTooLarge: String = "The selected cover exceeds 10 MiB."
     open val avatarEditReadFailed: String = "Failed to read the selected cover image."
     open val avatarGalleryHint: String =
@@ -1305,6 +1323,29 @@ sealed class LocaleStrings {
     open val inventoryBundleConsumeSuccess: String = "Opened %d bundle(s)"
     open val inventoryBundleConsumePartialFailure: String = "Opened %consumed% bundle(s); %failed% failed"
     open val inventoryBundleConsumeFailed: String = "Could not open bundle. Try again."
+
+    // Animated Emoji Sprite Sheet
+    open val emojiSpriteAnimatedToggle: String = "Animated sprite sheet"
+    open val emojiSpriteAnimatedHint: String = "Splits a 1024×1024 grid into an animated VRChat emoji"
+    open val emojiSpritePreviewAnimated: String = "Animation"
+    open val emojiSpritePreviewSheet: String = "Sprite grid"
+    open val emojiSpriteFrames: String = "Frames"
+    open val emojiSpriteFps: String = "FPS"
+    open val emojiSpriteGridSummary: String = "%grid%×%grid% grid (%px%px/frame)"
+    open val emojiSpriteLoopStyle: String = "Loop style"
+    open val emojiSpriteLoopLinear: String = "Linear"
+    open val emojiSpriteLoopPingPong: String = "Ping-pong"
+    open val emojiSpriteAnimationStyle: String = "Effect"
+    open val emojiSpriteAnimationStyleTitle: String = "Choose emoji effect"
+    open val emojiSpriteNonSquareWarning: String =
+        "Image is not square (%w%×%h%); it will be fitted into 1024×1024 on upload."
+    open val emojiSpritePlay: String = "Play animation"
+    open val emojiSpritePause: String = "Pause animation"
+    open val emojiSpriteShowSheet: String = "Show sprite sheet"
+    open val emojiSpriteShowAnimation: String = "Show animated emoji"
+    open val emojiSpriteBadge: String = "Animated"
+    open val emojiSpriteDecrease: String = "Decrease"
+    open val emojiSpriteIncrease: String = "Increase"
 }
 
 val strings: LocaleStrings

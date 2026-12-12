@@ -6,7 +6,10 @@ enum class AuthCardPage {
     EmailCode,
     TFACode,
     Authed,
-    TTFACode
+    TTFACode,
+
+    /** 显示二维码，等另一台已登录的设备扫码批准。 */
+    QrLogin,
 }
 
 private const val ONE_TIME_CODE_LENGTH = 6
@@ -27,7 +30,7 @@ fun AuthCardPage.normalizeVerifyCode(input: String): String? = when (this) {
         .takeIf { code -> code.length == RECOVERY_CODE_LENGTH && code.all { it.isAsciiLetterOrDigit() } }
         ?.let { code -> "${code.take(4)}-${code.drop(4)}" }
 
-    AuthCardPage.Loading, AuthCardPage.Login, AuthCardPage.Authed -> null
+    AuthCardPage.Loading, AuthCardPage.Login, AuthCardPage.Authed, AuthCardPage.QrLogin -> null
 }
 
 private fun Char.isAsciiLetterOrDigit(): Boolean = this in '0'..'9' || this in 'a'..'z' || this in 'A'..'Z'

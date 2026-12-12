@@ -9,6 +9,14 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- 浏览器登录要找到提供 Custom Tabs 的浏览器，并把批准页固定交给它；
+         否则装了 VRChat 官方 App 的设备会把 vrchat.com 链接交给 VRChat App。 -->
+    <queries>
+        <intent>
+            <action android:name="android.support.customtabs.action.CustomTabsService" />
+        </intent>
+    </queries>
+
     <application
         android:name=".VRCMApplication"
         android:enableOnBackInvokedCallback="true"
@@ -42,6 +50,23 @@
             android:noHistory="true"
             android:taskAffinity=""
             android:theme="@android:style/Theme.NoDisplay" />
+        <!-- 第三方登录结束后，本机回调服务把浏览器重定向到 <包名>://auth，回到应用并收起 Custom Tabs。
+             scheme 用包名，debug 包和正式包同时安装时不会互相抢 -->
+        <activity
+            android:name=".AuthReturnActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+
+                <data android:scheme="${applicationId}" android:host="auth" />
+            </intent-filter>
+        </activity>
         <activity
             android:name=".OfficialLinkActivity"
             android:excludeFromRecents="true"

@@ -2,12 +2,14 @@ package io.github.vrcmteam.vrcm.presentation.screens.gallery.editor
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -15,15 +17,21 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -32,6 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.Paint
@@ -42,19 +51,29 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import io.github.vrcmteam.vrcm.network.api.files.data.EmojiAnimationStyle
+import io.github.vrcmteam.vrcm.network.api.files.data.EmojiLoopStyle
+import io.github.vrcmteam.vrcm.network.api.files.data.EmojiSpriteSpec
+import io.github.vrcmteam.vrcm.presentation.compoments.rememberSpriteFrameIndex
 import io.github.vrcmteam.vrcm.presentation.designsystem.AppActivityIndicator
 import io.github.vrcmteam.vrcm.presentation.designsystem.AppBannerHost
 import io.github.vrcmteam.vrcm.presentation.designsystem.AppBannerHostState
 import io.github.vrcmteam.vrcm.presentation.designsystem.AppButtonStyle
+import io.github.vrcmteam.vrcm.presentation.designsystem.AppCheckbox
+import io.github.vrcmteam.vrcm.presentation.designsystem.AppDivider
 import io.github.vrcmteam.vrcm.presentation.designsystem.AppIcon
 import io.github.vrcmteam.vrcm.presentation.designsystem.AppIconButton
 import io.github.vrcmteam.vrcm.presentation.designsystem.AppIconToggleButton
 import io.github.vrcmteam.vrcm.presentation.designsystem.AppNavBar
+import io.github.vrcmteam.vrcm.presentation.designsystem.AppRow
 import io.github.vrcmteam.vrcm.presentation.designsystem.AppScaffold
+import io.github.vrcmteam.vrcm.presentation.designsystem.AppSegmentedControl
 import io.github.vrcmteam.vrcm.presentation.designsystem.AppShapes
+import io.github.vrcmteam.vrcm.presentation.designsystem.AppSheet
 import io.github.vrcmteam.vrcm.presentation.designsystem.AppSlider
 import io.github.vrcmteam.vrcm.presentation.designsystem.AppSurface
 import io.github.vrcmteam.vrcm.presentation.designsystem.AppText
@@ -83,7 +102,13 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.serialization.Serializable
 import org.koin.compose.koinInject
 import org.koin.core.parameter.parametersOf
+import kotlin.math.min
 import kotlin.math.roundToInt
+
+private enum class SpritePreviewMode {
+    Animated,
+    Sheet,
+}
 
 @Serializable
 class PrintImageEditorScreen(
@@ -219,6 +244,11 @@ class PrintImageEditorScreen(
                 onReset = screenModel::reset,
                 onCropDownloadedPrintBorderChange = screenModel::setCropDownloadedPrintBorder,
                 onFillWhiteBorderChange = screenModel::setFillWhiteBorder,
+                onEmojiAnimatedChange = screenModel::setEmojiAnimated,
+                onEmojiFramesChange = screenModel::setEmojiFrames,
+                onEmojiFpsChange = screenModel::setEmojiFps,
+                onEmojiLoopStyleChange = screenModel::setEmojiLoopStyle,
+                onEmojiAnimationStyleChange = screenModel::setEmojiAnimationStyle,
                 locale = locale,
                 uploadingText = uploadingText,
                 aspectRatio = session.target.cropAspectRatio,
@@ -249,6 +279,11 @@ private fun PrintEditorContent(
     onReset: (ImageSize) -> Unit,
     onCropDownloadedPrintBorderChange: (Boolean, ImageSize) -> Unit,
     onFillWhiteBorderChange: (Boolean, ImageSize) -> Unit,
+    onEmojiAnimatedChange: (Boolean) -> Unit,
+    onEmojiFramesChange: (Int) -> Unit,
+    onEmojiFpsChange: (Int) -> Unit,
+    onEmojiLoopStyleChange: (EmojiLoopStyle) -> Unit,
+    onEmojiAnimationStyleChange: (EmojiAnimationStyle) -> Unit,
     locale: LocaleStrings,
     uploadingText: String,
     aspectRatio: Float,
@@ -256,7 +291,10 @@ private fun PrintEditorContent(
     fitModeLabel: String,
     modifier: Modifier = Modifier,
 ) {
-    var viewport by remember { androidx.compose.runtime.mutableStateOf(ImageSize(0, 0)) }
+    var viewport by remember { mutableStateOf(ImageSize(0, 0)) }
+    var spritePreviewMode by remember { mutableStateOf(SpritePreviewMode.Animated) }
+    var spritePreviewPlaying by remember { mutableStateOf(true) }
+    var showAnimationStyleSheet by remember { mutableStateOf(false) }
     val expanded = LocalAppWindowWidthClass.current == AppWindowWidthClass.Expanded
 
     val preview: @Composable (Modifier) -> Unit = { previewModifier ->
@@ -266,6 +304,10 @@ private fun PrintEditorContent(
             viewport = viewport,
             onViewportChanged = { viewport = it },
             onPanAndZoom = onPanAndZoom,
+            spritePreviewMode = spritePreviewMode,
+            onSpritePreviewModeChange = { spritePreviewMode = it },
+            spritePreviewPlaying = spritePreviewPlaying,
+            onToggleSpritePreviewPlaying = { spritePreviewPlaying = !spritePreviewPlaying },
             locale = locale,
             uploadingText = uploadingText,
             aspectRatio = aspectRatio,
@@ -286,6 +328,11 @@ private fun PrintEditorContent(
             onReset = onReset,
             onCropDownloadedPrintBorderChange = onCropDownloadedPrintBorderChange,
             onFillWhiteBorderChange = onFillWhiteBorderChange,
+            onEmojiAnimatedChange = onEmojiAnimatedChange,
+            onEmojiFramesChange = onEmojiFramesChange,
+            onEmojiFpsChange = onEmojiFpsChange,
+            onEmojiLoopStyleChange = onEmojiLoopStyleChange,
+            onOpenAnimationStylePicker = { showAnimationStyleSheet = true },
             locale = locale,
             fitModeLabel = fitModeLabel,
             sidePanel = sidePanel,
@@ -302,8 +349,32 @@ private fun PrintEditorContent(
     } else {
         Column(modifier = modifier) {
             preview(Modifier.fillMaxWidth().weight(1f))
-            controls(Modifier.fillMaxWidth(), false)
+            controls(
+                Modifier
+                    .fillMaxWidth()
+                    .then(
+                        if (state.emojiOptions != null) {
+                            Modifier.heightIn(max = 380.dp)
+                        } else {
+                            Modifier
+                        },
+                    ),
+                false,
+            )
         }
+    }
+
+    val currentEmojiOptions = state.emojiOptions
+    if (showAnimationStyleSheet && currentEmojiOptions != null) {
+        EmojiAnimationStyleSheet(
+            selected = currentEmojiOptions.animationStyle,
+            title = locale.emojiSpriteAnimationStyleTitle,
+            onSelect = { style ->
+                onEmojiAnimationStyleChange(style)
+                showAnimationStyleSheet = false
+            },
+            onDismiss = { showAnimationStyleSheet = false },
+        )
     }
 }
 
@@ -314,72 +385,222 @@ private fun PrintEditorPreview(
     viewport: ImageSize,
     onViewportChanged: (ImageSize) -> Unit,
     onPanAndZoom: (ImageSize, Float, Float, Float) -> Unit,
+    spritePreviewMode: SpritePreviewMode,
+    onSpritePreviewModeChange: (SpritePreviewMode) -> Unit,
+    spritePreviewPlaying: Boolean,
+    onToggleSpritePreviewPlaying: () -> Unit,
     locale: LocaleStrings,
     uploadingText: String,
     aspectRatio: Float,
     canvasBackground: CanvasBackground,
     modifier: Modifier = Modifier,
 ) {
-    BoxWithConstraints(
+    val activeSpriteSpec = state.emojiOptions?.spriteSpec
+    Column(
         modifier = modifier.background(Color(0xFF18191B)),
-        contentAlignment = Alignment.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        val availableWidth = (maxWidth - 24.dp).coerceAtLeast(1.dp)
-        val availableHeight = (maxHeight - 24.dp).coerceAtLeast(1.dp)
-        val cropWidth = if (availableWidth / aspectRatio <= availableHeight) {
-            availableWidth
-        } else {
-            availableHeight * aspectRatio
-        }
-
-        Box(
-            modifier = Modifier
-                .width(cropWidth)
-                .aspectRatio(aspectRatio)
-                .clip(AppShapes.xs),
-        ) {
-            EditorCanvasBackground(
-                background = canvasBackground,
-                modifier = Modifier.fillMaxSize(),
-            )
-            PrintCropPreview(
-                state = state,
-                calculator = calculator,
-                viewport = viewport,
-                onViewportChanged = onViewportChanged,
-                onPanAndZoom = onPanAndZoom,
-                modifier = Modifier.fillMaxSize(),
-            )
-
-            if (state.isBusy) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color.Black.copy(alpha = 0.58f)),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                ) {
-                    AppActivityIndicator(color = Color.White)
-                    Spacer(modifier = Modifier.height(12.dp))
+        if (activeSpriteSpec != null) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+            ) {
+                val modes = SpritePreviewMode.entries
+                val labels = listOf(locale.emojiSpritePreviewAnimated, locale.emojiSpritePreviewSheet)
+                AppSegmentedControl(
+                    count = modes.size,
+                    selectedIndex = modes.indexOf(spritePreviewMode),
+                    onSelect = { index -> onSpritePreviewModeChange(modes[index]) },
+                    enabled = !state.isBusy,
+                    modifier = Modifier.widthIn(max = 260.dp).weight(1f, fill = false),
+                ) { index ->
                     AppText(
-                        text = if (state.phase == EditorPhase.Processing) {
-                            locale.printEditorProcessing
-                        } else if (state.phase == EditorPhase.Refreshing) {
-                            locale.avatarGalleryRefreshing
-                        } else {
-                            val progress = state.submissionProgress as?
-                                ImageEditorSubmissionProgress.Upload
-                            if (progress?.totalBytes != null && progress.totalBytes > 0) {
-                                "${uploadingText} ${(progress.bytesSent * 100 / progress.totalBytes).toInt()}%"
-                            } else {
-                                uploadingText
-                            }
-                        },
-                        color = Color.White,
-                        style = AppTheme.type.subheadline,
+                        text = labels[index],
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
+                if (spritePreviewMode == SpritePreviewMode.Animated) {
+                    AppIconButton(
+                        onClick = onToggleSpritePreviewPlaying,
+                        enabled = !state.isBusy,
+                        style = AppButtonStyle.Gray,
+                        size = 34.dp,
+                    ) {
+                        AppIcon(
+                            imageVector = if (spritePreviewPlaying) AppIcons.Pause else AppIcons.Play,
+                            contentDescription = if (spritePreviewPlaying) {
+                                locale.emojiSpritePause
+                            } else {
+                                locale.emojiSpritePlay
+                            },
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
             }
+        }
+
+        BoxWithConstraints(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+            contentAlignment = Alignment.Center,
+        ) {
+            val availableWidth = (maxWidth - 24.dp).coerceAtLeast(1.dp)
+            val availableHeight = (maxHeight - 24.dp).coerceAtLeast(1.dp)
+            val cropWidth = if (availableWidth / aspectRatio <= availableHeight) {
+                availableWidth
+            } else {
+                availableHeight * aspectRatio
+            }
+
+            Box(
+                modifier = Modifier
+                    .width(cropWidth)
+                    .aspectRatio(aspectRatio)
+                    .clip(AppShapes.xs),
+            ) {
+                EditorCanvasBackground(
+                    background = canvasBackground,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                if (activeSpriteSpec != null) {
+                    AnimatedEmojiSpritePreview(
+                        preview = state.prepared.preview,
+                        spec = activeSpriteSpec,
+                        mode = spritePreviewMode,
+                        playing = spritePreviewPlaying && !state.isBusy,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    PrintCropPreview(
+                        state = state,
+                        calculator = calculator,
+                        viewport = viewport,
+                        onViewportChanged = onViewportChanged,
+                        onPanAndZoom = onPanAndZoom,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+
+                if (state.isBusy) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color.Black.copy(alpha = 0.58f)),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        AppActivityIndicator(color = Color.White)
+                        Spacer(modifier = Modifier.height(12.dp))
+                        AppText(
+                            text = if (state.phase == EditorPhase.Processing) {
+                                locale.printEditorProcessing
+                            } else if (state.phase == EditorPhase.Refreshing) {
+                                locale.avatarGalleryRefreshing
+                            } else {
+                                val progress = state.submissionProgress as?
+                                    ImageEditorSubmissionProgress.Upload
+                                if (progress?.totalBytes != null && progress.totalBytes > 0) {
+                                    "${uploadingText} ${(progress.bytesSent * 100 / progress.totalBytes).toInt()}%"
+                                } else {
+                                    uploadingText
+                                }
+                            },
+                            color = Color.White,
+                            style = AppTheme.type.subheadline,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AnimatedEmojiSpritePreview(
+    preview: androidx.compose.ui.graphics.ImageBitmap,
+    spec: EmojiSpriteSpec,
+    mode: SpritePreviewMode,
+    playing: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val frameIndexState = rememberSpriteFrameIndex(
+        spec = if (mode == SpritePreviewMode.Animated) spec else null,
+        playing = playing,
+        ignoreReduceMotion = true,
+    )
+    val paint = remember {
+        Paint().apply {
+            isAntiAlias = true
+            filterQuality = FilterQuality.High
+        }
+    }
+    Canvas(modifier = modifier) {
+        val grid = spec.gridSize
+        if (mode == SpritePreviewMode.Animated) {
+            val activeIndex = frameIndexState.value
+            val col = spec.frameColumn(activeIndex)
+            val row = spec.frameRow(activeIndex)
+            val cellWidth = (preview.width / grid).coerceAtLeast(1)
+            val cellHeight = (preview.height / grid).coerceAtLeast(1)
+            val srcLeft = (col * cellWidth).coerceIn(0, (preview.width - cellWidth).coerceAtLeast(0))
+            val srcTop = (row * cellHeight).coerceIn(0, (preview.height - cellHeight).coerceAtLeast(0))
+            val scale = min(size.width / cellWidth.toFloat(), size.height / cellHeight.toFloat())
+            val drawW = (cellWidth * scale).roundToInt().coerceAtLeast(1)
+            val drawH = (cellHeight * scale).roundToInt().coerceAtLeast(1)
+            val drawX = ((size.width - drawW) / 2f).roundToInt()
+            val drawY = ((size.height - drawH) / 2f).roundToInt()
+            drawIntoCanvas { canvas ->
+                canvas.drawImageRect(
+                    image = preview,
+                    srcOffset = IntOffset(srcLeft, srcTop),
+                    srcSize = IntSize(cellWidth, cellHeight),
+                    dstOffset = IntOffset(drawX, drawY),
+                    dstSize = IntSize(drawW, drawH),
+                    paint = paint,
+                )
+            }
+        } else {
+            val scale = min(size.width / preview.width.toFloat(), size.height / preview.height.toFloat())
+            val drawW = (preview.width * scale).roundToInt().coerceAtLeast(1)
+            val drawH = (preview.height * scale).roundToInt().coerceAtLeast(1)
+            val drawX = ((size.width - drawW) / 2f).roundToInt()
+            val drawY = ((size.height - drawH) / 2f).roundToInt()
+            drawIntoCanvas { canvas ->
+                canvas.drawImageRect(
+                    image = preview,
+                    dstOffset = IntOffset(drawX, drawY),
+                    dstSize = IntSize(drawW, drawH),
+                    paint = paint,
+                )
+            }
+            val cellW = size.width / grid
+            val cellH = size.height / grid
+            val unusedOverlay = Color.Black.copy(alpha = 0.48f)
+            val totalCells = grid * grid
+            for (index in spec.frames until totalCells) {
+                val col = index % grid
+                val row = index / grid
+                drawRect(
+                    color = unusedOverlay,
+                    topLeft = Offset(col * cellW, row * cellH),
+                    size = Size(cellW, cellH),
+                )
+            }
+            val gridLineColor = Color.White.copy(alpha = 0.72f)
+            val strokePx = 1.dp.toPx()
+            for (i in 1 until grid) {
+                val x = i * cellW
+                val y = i * cellH
+                drawLine(gridLineColor, Offset(x, 0f), Offset(x, size.height), strokePx)
+                drawLine(gridLineColor, Offset(0f, y), Offset(size.width, y), strokePx)
+            }
+            drawRect(Color.White.copy(alpha = 0.88f), style = Stroke(2.dp.toPx()))
         }
     }
 }
@@ -408,7 +629,7 @@ private fun EditorCanvasBackground(
                 drawRect(
                     color = darkTile,
                     topLeft = Offset(left, top),
-                    size = androidx.compose.ui.geometry.Size(tileSize, tileSize),
+                    size = Size(tileSize, tileSize),
                 )
                 column += 2
                 left = column * tileSize
@@ -432,78 +653,150 @@ private fun PrintEditorControls(
     onReset: (ImageSize) -> Unit,
     onCropDownloadedPrintBorderChange: (Boolean, ImageSize) -> Unit,
     onFillWhiteBorderChange: (Boolean, ImageSize) -> Unit,
+    onEmojiAnimatedChange: (Boolean) -> Unit,
+    onEmojiFramesChange: (Int) -> Unit,
+    onEmojiFpsChange: (Int) -> Unit,
+    onEmojiLoopStyleChange: (EmojiLoopStyle) -> Unit,
+    onOpenAnimationStylePicker: () -> Unit,
     locale: LocaleStrings,
     fitModeLabel: String,
     sidePanel: Boolean,
     modifier: Modifier = Modifier,
 ) {
+    val emojiOptions = state.emojiOptions
     AppSurface(modifier = modifier) {
         Column(
             modifier = (if (sidePanel) Modifier.fillMaxSize() else Modifier.fillMaxWidth())
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = if (sidePanel) {
+            verticalArrangement = if (sidePanel && emojiOptions == null) {
                 Arrangement.spacedBy(18.dp, Alignment.CenterVertically)
             } else {
                 Arrangement.spacedBy(10.dp)
             },
         ) {
-            Row(
-                modifier = Modifier
-                    .widthIn(max = 720.dp)
-                    .fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                val zoomRange = if (viewport.isValid()) {
-                    val limits = calculator.zoomLimits(
-                        source = state.prepared.originalSize,
-                        viewport = viewport,
-                        quarterTurns = state.transform.quarterTurns,
-                    )
-                    if (state.fillWhiteBorder) {
-                        limits.valueRange
-                    } else {
-                        limits.cover..limits.maximum
+            if (emojiOptions != null) {
+                EmojiAnimatedToggleRow(
+                    checked = emojiOptions.isAnimated,
+                    enabled = !state.isBusy,
+                    title = locale.emojiSpriteAnimatedToggle,
+                    subtitle = locale.emojiSpriteAnimatedHint,
+                    onCheckedChange = onEmojiAnimatedChange,
+                )
+            }
+
+            if (emojiOptions != null && emojiOptions.isAnimated) {
+                val spec = emojiOptions.spriteSpec
+                val originalSize = state.prepared.originalSize
+                if (originalSize.width != originalSize.height) {
+                    AppSurface(
+                        modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth(),
+                        shape = AppShapes.s,
+                        color = AppTheme.colors.fill,
+                    ) {
+                        AppText(
+                            text = locale.emojiSpriteNonSquareWarning
+                                .replace("%w%", originalSize.width.toString())
+                                .replace("%h%", originalSize.height.toString()),
+                            style = AppTheme.type.caption1,
+                            color = AppTheme.colors.secondaryLabel,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        )
                     }
-                } else {
-                    1f..3f
                 }
-                AppText(
-                    text = locale.printEditorZoom,
-                    style = AppTheme.type.subheadlineEmphasized,
+                if (spec != null) {
+                    val gridSummary = locale.emojiSpriteGridSummary
+                        .replace("%grid%", spec.gridSize.toString())
+                        .replace("%px%", spec.framePixelSize.toString())
+                    EmojiStepperSliderRow(
+                        label = locale.emojiSpriteFrames,
+                        valueText = "${emojiOptions.frames} · $gridSummary",
+                        value = emojiOptions.frames,
+                        range = EmojiSpriteSpec.MIN_FRAMES..EmojiSpriteSpec.MAX_FRAMES,
+                        enabled = !state.isBusy,
+                        decreaseDescription = locale.emojiSpriteDecrease,
+                        increaseDescription = locale.emojiSpriteIncrease,
+                        onValueChange = onEmojiFramesChange,
+                    )
+                    EmojiStepperSliderRow(
+                        label = locale.emojiSpriteFps,
+                        valueText = "${emojiOptions.fps} FPS",
+                        value = emojiOptions.fps,
+                        range = EmojiSpriteSpec.MIN_FPS..EmojiSpriteSpec.MAX_FPS,
+                        enabled = !state.isBusy,
+                        decreaseDescription = locale.emojiSpriteDecrease,
+                        increaseDescription = locale.emojiSpriteIncrease,
+                        onValueChange = onEmojiFpsChange,
+                    )
+                }
+                Column(
+                    modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    AppText(
+                        text = locale.emojiSpriteLoopStyle,
+                        style = AppTheme.type.subheadlineEmphasized,
+                    )
+                    val loopStyles = EmojiLoopStyle.entries
+                    val loopLabels = listOf(locale.emojiSpriteLoopLinear, locale.emojiSpriteLoopPingPong)
+                    AppSegmentedControl(
+                        count = loopStyles.size,
+                        selectedIndex = loopStyles.indexOf(emojiOptions.loopStyle),
+                        onSelect = { index -> onEmojiLoopStyleChange(loopStyles[index]) },
+                        enabled = !state.isBusy,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { index ->
+                        AppText(
+                            text = loopLabels[index],
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                EmojiAnimationStyleRow(
+                    label = locale.emojiSpriteAnimationStyle,
+                    selected = emojiOptions.animationStyle,
+                    enabled = !state.isBusy,
+                    onClick = onOpenAnimationStylePicker,
                 )
-                AppSlider(
-                    value = state.transform.zoom,
-                    onValueChange = {
-                        if (viewport.isValid()) onSetZoom(viewport, it)
-                    },
-                    modifier = Modifier.weight(1f),
-                    enabled = !state.isBusy && viewport.isValid(),
-                    valueRange = zoomRange,
-                )
-            }
+            } else {
+                Row(
+                    modifier = Modifier
+                        .widthIn(max = 720.dp)
+                        .fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    val zoomRange = if (viewport.isValid()) {
+                        val limits = calculator.zoomLimits(
+                            source = state.prepared.originalSize,
+                            viewport = viewport,
+                            quarterTurns = state.transform.quarterTurns,
+                        )
+                        if (state.fillWhiteBorder) {
+                            limits.valueRange
+                        } else {
+                            limits.cover..limits.maximum
+                        }
+                    } else {
+                        1f..3f
+                    }
+                    AppText(
+                        text = locale.printEditorZoom,
+                        style = AppTheme.type.subheadlineEmphasized,
+                    )
+                    AppSlider(
+                        value = state.transform.zoom,
+                        onValueChange = {
+                            if (viewport.isValid()) onSetZoom(viewport, it)
+                        },
+                        modifier = Modifier.weight(1f),
+                        enabled = !state.isBusy && viewport.isValid(),
+                        valueRange = zoomRange,
+                    )
+                }
 
-            Row(
-                modifier = Modifier
-                    .widthIn(max = 720.dp)
-                    .fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                AppText(
-                    text = fitModeLabel,
-                    style = AppTheme.type.subheadlineEmphasized,
-                    modifier = Modifier.weight(1f),
-                )
-                AppToggle(
-                    checked = state.fillWhiteBorder,
-                    onCheckedChange = { onFillWhiteBorderChange(it, viewport) },
-                    enabled = !state.isBusy && viewport.isValid(),
-                )
-            }
-
-            if (state.canCropDownloadedPrintBorder) {
                 Row(
                     modifier = Modifier
                         .widthIn(max = 720.dp)
@@ -512,68 +805,282 @@ private fun PrintEditorControls(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     AppText(
-                        text = locale.galleryTabCropPrintBorder,
+                        text = fitModeLabel,
                         style = AppTheme.type.subheadlineEmphasized,
                         modifier = Modifier.weight(1f),
                     )
                     AppToggle(
-                        checked = state.cropDownloadedPrintBorder,
-                        onCheckedChange = {
-                            onCropDownloadedPrintBorderChange(it, viewport)
-                        },
+                        checked = state.fillWhiteBorder,
+                        onCheckedChange = { onFillWhiteBorderChange(it, viewport) },
                         enabled = !state.isBusy && viewport.isValid(),
                     )
                 }
-            }
 
-            FlowRow(
-                modifier = Modifier
-                    .widthIn(max = 720.dp)
-                    .fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                EditorToolButton(
-                    label = locale.printEditorRotateLeft,
-                    enabled = !state.isBusy && viewport.isValid(),
-                    onClick = { onRotateLeft(viewport) },
-                ) {
-                    AppIcon(AppIcons.RotateLeft, contentDescription = locale.printEditorRotateLeft)
+                if (state.canCropDownloadedPrintBorder) {
+                    Row(
+                        modifier = Modifier
+                            .widthIn(max = 720.dp)
+                            .fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        AppText(
+                            text = locale.galleryTabCropPrintBorder,
+                            style = AppTheme.type.subheadlineEmphasized,
+                            modifier = Modifier.weight(1f),
+                        )
+                        AppToggle(
+                            checked = state.cropDownloadedPrintBorder,
+                            onCheckedChange = {
+                                onCropDownloadedPrintBorderChange(it, viewport)
+                            },
+                            enabled = !state.isBusy && viewport.isValid(),
+                        )
+                    }
                 }
-                EditorToolButton(
-                    label = locale.printEditorRotateRight,
-                    enabled = !state.isBusy && viewport.isValid(),
-                    onClick = { onRotateRight(viewport) },
+
+                FlowRow(
+                    modifier = Modifier
+                        .widthIn(max = 720.dp)
+                        .fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    AppIcon(AppIcons.RotateRight, contentDescription = locale.printEditorRotateRight)
+                    EditorToolButton(
+                        label = locale.printEditorRotateLeft,
+                        enabled = !state.isBusy && viewport.isValid(),
+                        onClick = { onRotateLeft(viewport) },
+                    ) {
+                        AppIcon(AppIcons.RotateLeft, contentDescription = locale.printEditorRotateLeft)
+                    }
+                    EditorToolButton(
+                        label = locale.printEditorRotateRight,
+                        enabled = !state.isBusy && viewport.isValid(),
+                        onClick = { onRotateRight(viewport) },
+                    ) {
+                        AppIcon(AppIcons.RotateRight, contentDescription = locale.printEditorRotateRight)
+                    }
+                    EditorToggleButton(
+                        label = locale.printEditorFlipHorizontal,
+                        checked = state.transform.flipHorizontal,
+                        enabled = !state.isBusy,
+                        onClick = onFlipHorizontal,
+                    ) {
+                        AppIcon(AppIcons.FlipHorizontal, contentDescription = locale.printEditorFlipHorizontal)
+                    }
+                    EditorToggleButton(
+                        label = locale.printEditorFlipVertical,
+                        checked = state.transform.flipVertical,
+                        enabled = !state.isBusy,
+                        onClick = onFlipVertical,
+                    ) {
+                        AppIcon(
+                            AppIcons.FlipHorizontal,
+                            contentDescription = locale.printEditorFlipVertical,
+                            modifier = Modifier.rotate(90f),
+                        )
+                    }
+                    EditorToolButton(
+                        label = locale.printEditorReset,
+                        enabled = !state.isBusy && viewport.isValid(),
+                        onClick = { if (viewport.isValid()) onReset(viewport) },
+                    ) {
+                        AppIcon(AppIcons.Reset, contentDescription = locale.printEditorReset)
+                    }
                 }
-                EditorToggleButton(
-                    label = locale.printEditorFlipHorizontal,
-                    checked = state.transform.flipHorizontal,
-                    enabled = !state.isBusy,
-                    onClick = onFlipHorizontal,
-                ) {
-                    AppIcon(AppIcons.FlipHorizontal, contentDescription = locale.printEditorFlipHorizontal)
-                }
-                EditorToggleButton(
-                    label = locale.printEditorFlipVertical,
-                    checked = state.transform.flipVertical,
-                    enabled = !state.isBusy,
-                    onClick = onFlipVertical,
-                ) {
-                    AppIcon(
-                        AppIcons.FlipHorizontal,
-                        contentDescription = locale.printEditorFlipVertical,
-                        modifier = Modifier.rotate(90f),
+
+                if (emojiOptions != null) {
+                    EmojiAnimationStyleRow(
+                        label = locale.emojiSpriteAnimationStyle,
+                        selected = emojiOptions.animationStyle,
+                        enabled = !state.isBusy,
+                        onClick = onOpenAnimationStylePicker,
                     )
                 }
-                EditorToolButton(
-                    label = locale.printEditorReset,
-                    enabled = !state.isBusy && viewport.isValid(),
-                    onClick = { if (viewport.isValid()) onReset(viewport) },
-                ) {
-                    AppIcon(AppIcons.Reset, contentDescription = locale.printEditorReset)
-                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmojiAnimatedToggleRow(
+    checked: Boolean,
+    enabled: Boolean,
+    title: String,
+    subtitle: String,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    AppSurface(
+        modifier = Modifier
+            .widthIn(max = 720.dp)
+            .fillMaxWidth()
+            .clip(AppShapes.m)
+            .clickable(enabled = enabled) { onCheckedChange(!checked) },
+        shape = AppShapes.m,
+        color = AppTheme.colors.secondaryGroupedBackground,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            AppCheckbox(
+                checked = checked,
+                onCheckedChange = onCheckedChange,
+                enabled = enabled,
+            )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                AppText(
+                    text = title,
+                    style = AppTheme.type.subheadlineEmphasized,
+                )
+                AppText(
+                    text = subtitle,
+                    style = AppTheme.type.caption1,
+                    color = AppTheme.colors.secondaryLabel,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmojiStepperSliderRow(
+    label: String,
+    valueText: String,
+    value: Int,
+    range: IntRange,
+    enabled: Boolean,
+    decreaseDescription: String,
+    increaseDescription: String,
+    onValueChange: (Int) -> Unit,
+) {
+    Column(
+        modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            AppText(
+                text = label,
+                style = AppTheme.type.subheadlineEmphasized,
+            )
+            Spacer(modifier = Modifier.weight(1f))
+            AppText(
+                text = valueText,
+                style = AppTheme.type.caption1Emphasized,
+                color = AppTheme.colors.secondaryLabel,
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            AppIconButton(
+                onClick = { onValueChange((value - 1).coerceIn(range.first, range.last)) },
+                enabled = enabled && value > range.first,
+                style = AppButtonStyle.Gray,
+                size = 32.dp,
+            ) {
+                AppIcon(
+                    imageVector = AppIcons.Remove,
+                    contentDescription = decreaseDescription,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+            AppSlider(
+                value = value.toFloat(),
+                onValueChange = { onValueChange(it.roundToInt().coerceIn(range.first, range.last)) },
+                modifier = Modifier.weight(1f),
+                enabled = enabled,
+                valueRange = range.first.toFloat()..range.last.toFloat(),
+            )
+            AppIconButton(
+                onClick = { onValueChange((value + 1).coerceIn(range.first, range.last)) },
+                enabled = enabled && value < range.last,
+                style = AppButtonStyle.Gray,
+                size = 32.dp,
+            ) {
+                AppIcon(
+                    imageVector = AppIcons.Add,
+                    contentDescription = increaseDescription,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmojiAnimationStyleRow(
+    label: String,
+    selected: EmojiAnimationStyle,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    AppSurface(
+        modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth(),
+        shape = AppShapes.m,
+        color = AppTheme.colors.secondaryGroupedBackground,
+    ) {
+        AppRow(
+            title = label,
+            value = selected.displayName,
+            chevron = true,
+            enabled = enabled,
+            onClick = onClick,
+        )
+    }
+}
+
+@Composable
+private fun EmojiAnimationStyleSheet(
+    selected: EmojiAnimationStyle,
+    title: String,
+    onSelect: (EmojiAnimationStyle) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AppSheet(onDismissRequest = onDismiss) {
+        AppText(
+            text = title,
+            style = AppTheme.type.headline,
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+        )
+        AppDivider()
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 420.dp),
+            contentPadding = PaddingValues(vertical = 8.dp),
+        ) {
+            items(EmojiAnimationStyle.entries, key = { it.apiValue }) { style ->
+                val isSelected = style == selected
+                AppRow(
+                    title = style.displayName,
+                    titleColor = if (isSelected) AppTheme.colors.tint else AppTheme.colors.label,
+                    trailing = if (isSelected) {
+                        {
+                            AppIcon(
+                                imageVector = AppIcons.Check,
+                                contentDescription = null,
+                                tint = AppTheme.colors.tint,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    } else {
+                        null
+                    },
+                    onClick = { onSelect(style) },
+                )
             }
         }
     }
@@ -704,6 +1211,7 @@ internal fun PrintImageFailure.localizedMessage(locale: LocaleStrings): String =
     PrintImageFailure.EncodedOutputTooLarge -> locale.printEditorOutputTooLarge
     PrintImageFailure.DesktopRegionDecodeUnavailable ->
         locale.printEditorDesktopRegionDecodeUnavailable
+    is PrintImageFailure.WindowsHeifCodecUnavailable -> locale.printEditorWindowsHeifCodecUnavailable
     is PrintImageFailure.UnsupportedFormat -> locale.printEditorUnsupportedFormat
     is PrintImageFailure.DecodeFailed -> locale.printEditorDecodeFailed
     is PrintImageFailure.RenderFailed,

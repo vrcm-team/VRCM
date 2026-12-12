@@ -66,6 +66,7 @@ import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
 import io.github.vrcmteam.vrcm.presentation.animations.defaultSpring
 import io.github.vrcmteam.vrcm.presentation.adaptive.LocalAppContentSize
+import io.github.vrcmteam.vrcm.presentation.adaptive.LocalWindowControlsTopInset
 
 private val PaneBoundsAnimationSpec = defaultSpring(
     visibilityThreshold = IntRect(1, 1, 1, 1),
@@ -409,6 +410,7 @@ private class AppListDetailScene<T : Any>(
                 ) {
                     CompositionLocalProvider(
                         LocalPaneSharedTransitionsEnabled provides false,
+                        LocalWindowControlsTopInset provides 0.dp,
                     ) {
                         if (lastDetail != null) {
                             lastDetail.Content()

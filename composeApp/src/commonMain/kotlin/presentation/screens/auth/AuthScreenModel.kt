@@ -10,10 +10,21 @@ import io.github.vrcmteam.vrcm.presentation.compoments.ToastText
 import io.github.vrcmteam.vrcm.presentation.extensions.onApiFailure
 import io.github.vrcmteam.vrcm.presentation.screens.auth.data.AuthCardPage
 import io.github.vrcmteam.vrcm.presentation.screens.auth.data.AuthUIState
+import io.github.vrcmteam.vrcm.presentation.screens.auth.data.BrowserLoginState
+import io.github.vrcmteam.vrcm.presentation.screens.auth.data.QrLoginState
 import io.github.vrcmteam.vrcm.presentation.screens.auth.data.normalizeVerifyCode
+import io.github.vrcmteam.vrcm.presentation.settings.locale.LocaleStrings
+import io.github.vrcmteam.vrcm.network.api.auth.data.DeviceCodeStatus
 import io.github.vrcmteam.vrcm.service.AuthService
+import io.github.vrcmteam.vrcm.service.DeviceLoginException
+import io.github.vrcmteam.vrcm.service.ExternalLoginException
+import io.github.vrcmteam.vrcm.service.ExternalLoginFailure
+import io.github.vrcmteam.vrcm.service.ExternalLoginPages
+import io.github.vrcmteam.vrcm.service.ExternalLoginProvider
+import io.github.vrcmteam.vrcm.service.ExternalLoginSession
 import io.github.vrcmteam.vrcm.service.data.AccountDto
 import kotlinx.coroutines.*
+import kotlin.time.Duration.Companion.minutes
 import org.koin.core.logger.Logger
 
 
@@ -32,6 +43,9 @@ class AuthScreenModel(
     })
 
     private var _currentVerifyJob: Job? = null
+    private var browserLoginJob: Job? = null
+    private var qrLoginJob: Job? = null
+    private var externalLoginSession: ExternalLoginSession? = null
     private var canAddAccount: (() -> Boolean)? = null
     private var accountAddition: AuthService.AccountAddition? = null
 
@@ -88,7 +102,10 @@ class AuthScreenModel(
                 cardState = cardState,
                 btnIsLoading = false,
             )
-        }
+        }.copy(
+            browserLogin = null,
+            qrLogin = _uiState.value.qrLogin.takeIf { cardState == AuthCardPage.QrLogin },
+        )
     }
 
     fun cancelJob() {
@@ -143,8 +160,12 @@ class AuthScreenModel(
     }
 
     fun returnToLogin() {
-        if (canAddAccount != null) {
-            accountAddition?.close()
+        cancelBrowserLogin()
+        cancelQrLogin()
+        // 浏览器登录即使在主登录页也走独立的 Cookie 存储，返回时只需丢弃它，不用登出。
+        val addition = accountAddition
+        if (canAddAccount != null || addition != null) {
+            addition?.close()
             accountAddition = null
             onCardStateChange(AuthCardPage.Login)
             return
@@ -171,6 +192,8 @@ class AuthScreenModel(
 
     fun login() {
         if (_uiState.value.btnIsLoading) return
+        cancelBrowserLogin()
+        cancelQrLogin()
         val username = _uiState.value.username.trim()
         val password = _uiState.value.password.trim()
         if (password.isEmpty() || username.isEmpty()) {
@@ -179,6 +202,8 @@ class AuthScreenModel(
             onLoadingChange(true)
             val canCommit = canAddAccount
             if (canCommit == null) {
+                accountAddition?.close()
+                accountAddition = null
                 viewModelScope.launch(Dispatchers.Default) { doLogin(username, password) }
             } else {
                 viewModelScope.launch {
@@ -204,11 +229,135 @@ class AuthScreenModel(
                 if (addition == null) {
                     withContext(Dispatchers.IO) { authService.verify(password, verifyCode, cardState).getOrThrow() }
                 } else {
-                    addition.verify(password, verifyCode, cardState).getOrThrow()
+                    addition.verify(verifyCode, cardState).getOrThrow()
                 }
             }
             result.onSuccess { onCardStateChange(AuthCardPage.Authed) }.onAuthFailure()
         }
+    }
+
+    /**
+     * 用第三方账号登录：应用在本机 127.0.0.1 开一个临时回调服务，界面在应用内浏览器打开登录页。
+     * 用户在 [provider] 的页面登录后，浏览器跳回本机服务，这里再向 VRChat 换取会话，按密码登录的同一套规则保存账号。
+     * 等待期间停留在登录卡片上，点过的按钮显示加载；再点一个账号或用密码登录会取代这次登录。
+     * [returnUrl] 是浏览器在拿到结果后要跳回的应用地址，整个等待最长 [EXTERNAL_LOGIN_TIMEOUT]。
+     */
+    fun startBrowserLogin(provider: ExternalLoginProvider, strings: LocaleStrings, returnUrl: String?) {
+        if (_uiState.value.btnIsLoading) return
+        cancelBrowserLogin()
+        cancelQrLogin()
+        accountAddition?.close()
+        val addition = authService.startAccountAddition(canAddAccount ?: { true })
+        accountAddition = addition
+        _uiState.value = _uiState.value.copy(browserLogin = BrowserLoginState(provider))
+        val pages = ExternalLoginPages(
+            completed = strings.authBrowserLoginPageCompleted,
+            cancelled = strings.authBrowserLoginPageCancelled,
+            returnUrl = returnUrl,
+        )
+        browserLoginJob = viewModelScope.launch {
+            val result = authRequestCatching {
+                addition.startExternalLogin(provider, pages).use { session ->
+                    externalLoginSession = session
+                    _uiState.value = _uiState.value.copy(browserLogin = BrowserLoginState(provider, session.browserUrl))
+                    withTimeoutOrNull(EXTERNAL_LOGIN_TIMEOUT) {
+                        // 结果已经送到本机服务，网页不再需要；能由应用收起弹窗的平台（iOS）在这里收起。
+                        addition.awaitExternalLogin(session) {
+                            _uiState.value = _uiState.value.copy(browserLogin = BrowserLoginState(provider))
+                        }
+                    }
+                }
+            }
+            externalLoginSession = null
+            val authState = result.getOrNull()
+            if (authState != null) {
+                if (authState is AuthState.Unauthorized) onErrorMessageChange(authState.message)
+                onCardStateChange(authState.toCardPage())
+                return@launch
+            }
+            when (val failure = (result.exceptionOrNull() as? ExternalLoginException)?.failure) {
+                null -> if (result.isSuccess) onErrorMessageChange(strings.authBrowserLoginExpired) else result.onAuthFailure()
+                ExternalLoginFailure.Cancelled -> Unit
+                ExternalLoginFailure.WebsiteRequired -> onErrorMessageChange(strings.authBrowserLoginWebsiteRequired)
+                ExternalLoginFailure.Rejected, ExternalLoginFailure.UnexpectedResponse ->
+                    onErrorMessageChange(strings.authBrowserLoginFailed)
+            }
+            addition.close()
+            if (accountAddition === addition) accountAddition = null
+            onCardStateChange(AuthCardPage.Login)
+        }
+    }
+
+    /**
+     * 用户离开登录网页回到了应用。登录结果已经送到本机服务时，这是正常的回跳，交给进行中的换取流程；
+     * 否则是用户自己关掉了网页，放弃这次登录，回到登录卡片的初始状态。
+     */
+    fun onBrowserReturned() {
+        if (browserLoginJob?.isActive != true) return
+        if (externalLoginSession?.callbackReceived == true) return
+        cancelBrowserLogin()
+    }
+
+    /**
+     * 扫码登录：向 VRChat 申请一个登录码，卡片显示它的二维码；另一台已登录的设备扫码批准后，这台设备得到会话。
+     * 用于桌面端、平板、VR 一体机这类不方便输入密码的设备。登录码过期后卡片提供刷新，不自动续期。
+     * 和第三方登录一样使用独立的 Cookie 存储，按密码登录的同一套规则保存账号。
+     */
+    fun startQrLogin(strings: LocaleStrings) {
+        if (_uiState.value.btnIsLoading) return
+        cancelBrowserLogin()
+        cancelQrLogin()
+        accountAddition?.close()
+        val addition = authService.startAccountAddition(canAddAccount ?: { true })
+        accountAddition = addition
+        _uiState.value = _uiState.value.copy(
+            cardState = AuthCardPage.QrLogin,
+            qrLogin = QrLoginState.Requesting,
+            browserLogin = null,
+            btnIsLoading = false,
+        )
+        qrLoginJob = viewModelScope.launch {
+            val result = authRequestCatching {
+                val code = addition.requestDeviceCode()
+                _uiState.value = _uiState.value.copy(
+                    qrLogin = QrLoginState.Waiting(code.verificationUrlComplete, code.userCode),
+                )
+                addition.awaitDeviceApproval(code)
+            }
+            val authState = result.getOrNull()
+            if (authState != null && authState !is AuthState.Unauthorized) {
+                onCardStateChange(authState.toCardPage())
+                return@launch
+            }
+            val status = (result.exceptionOrNull() as? DeviceLoginException)?.status
+            when {
+                authState is AuthState.Unauthorized -> onErrorMessageChange(authState.message)
+                status == DeviceCodeStatus.Expired -> Unit
+                status == DeviceCodeStatus.RateLimited -> onErrorMessageChange(strings.authQrLoginRateLimited)
+                status != null -> onErrorMessageChange(strings.authQrLoginFailed)
+                else -> result.onAuthFailure()
+            }
+            _uiState.value = _uiState.value.copy(qrLogin = QrLoginState.Ended(expired = status == DeviceCodeStatus.Expired))
+        }
+    }
+
+    /** 停止等待扫码；独立 Cookie 存储由调用方（返回登录页、开始别的登录）处理。 */
+    private fun cancelQrLogin() {
+        qrLoginJob?.cancel()
+        qrLoginJob = null
+        if (_uiState.value.qrLogin != null) _uiState.value = _uiState.value.copy(qrLogin = null)
+    }
+
+    /** 放弃进行中的第三方登录：停止本机服务，丢弃它的独立 Cookie 存储。 */
+    private fun cancelBrowserLogin() {
+        val job = browserLoginJob ?: return
+        browserLoginJob = null
+        externalLoginSession = null
+        if (!job.isActive) return
+        job.cancel()
+        accountAddition?.close()
+        accountAddition = null
+        _uiState.value = _uiState.value.copy(browserLogin = null)
     }
 
     private suspend fun doLogin(
@@ -253,5 +402,9 @@ class AuthScreenModel(
         }
 
     suspend fun removeAccount(userId: String) = authService.removeAccount(userId)
+
+    private companion object {
+        val EXTERNAL_LOGIN_TIMEOUT = 5.minutes
+    }
 
 }

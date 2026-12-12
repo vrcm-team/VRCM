@@ -11,7 +11,7 @@ import kotlinx.coroutines.CancellationException
 
 internal object WorldImageLimits {
     const val MAX_FILE_BYTES: Long = 10L * 1024L * 1024L
-    val ALLOWED_EXTENSIONS = listOf("jpg", "jpeg", "png", "webp")
+    val ALLOWED_EXTENSIONS = listOf("jpg", "jpeg", "png", "heic", "heif")
 }
 
 internal data class WorldImageFile(
@@ -19,50 +19,6 @@ internal data class WorldImageFile(
     val fileName: String,
     val mimeType: String,
 )
-
-internal sealed interface WorldImageValidation {
-    data class Valid(val image: WorldImageFile) : WorldImageValidation
-    data object FileTooLarge : WorldImageValidation
-    data object UnsupportedFormat : WorldImageValidation
-}
-
-private enum class WorldImageFormat(
-    val extensions: Set<String>,
-    val mimeType: String,
-) {
-    Jpeg(setOf("jpg", "jpeg"), "image/jpeg"),
-    Png(setOf("png"), "image/png"),
-    WebP(setOf("webp"), "image/webp"),
-}
-
-internal fun validateWorldImage(
-    fileName: String,
-    bytes: ByteArray,
-): WorldImageValidation {
-    if (bytes.size.toLong() > WorldImageLimits.MAX_FILE_BYTES) {
-        return WorldImageValidation.FileTooLarge
-    }
-
-    val extension = fileName.substringAfterLast('.', missingDelimiterValue = "").lowercase()
-    val declaredFormat = WorldImageFormat.entries.firstOrNull { extension in it.extensions }
-        ?: return WorldImageValidation.UnsupportedFormat
-    val detectedFormat = when {
-        bytes.hasPrefix(0xFF, 0xD8, 0xFF) -> WorldImageFormat.Jpeg
-        bytes.hasPrefix(0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A) ->
-            WorldImageFormat.Png
-        bytes.hasAsciiAt(0, "RIFF") && bytes.hasAsciiAt(8, "WEBP") -> WorldImageFormat.WebP
-        else -> null
-    }
-    if (detectedFormat != declaredFormat) return WorldImageValidation.UnsupportedFormat
-
-    return WorldImageValidation.Valid(
-        WorldImageFile(
-            bytes = bytes,
-            fileName = fileName,
-            mimeType = detectedFormat.mimeType,
-        )
-    )
-}
 
 internal data class SessionBoundValue<T>(
     val value: T,
@@ -185,13 +141,3 @@ internal class NetworkWorldImageEditor(
 private fun Throwable.rethrowIfCancellation() {
     if (this is CancellationException) throw this
 }
-
-private fun ByteArray.hasPrefix(vararg expected: Int): Boolean =
-    size >= expected.size && expected.indices.all { index ->
-        this[index].toInt() and 0xFF == expected[index]
-    }
-
-private fun ByteArray.hasAsciiAt(offset: Int, expected: String): Boolean =
-    size >= offset + expected.length && expected.indices.all { index ->
-        this[offset + index].toInt() and 0xFF == expected[index].code
-    }

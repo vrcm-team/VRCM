@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import io.github.vrcmteam.vrcm.network.api.attributes.UserStatus
 import io.github.vrcmteam.vrcm.network.api.auth.data.CurrentUserData
 import io.github.vrcmteam.vrcm.network.api.files.FileApi
+import io.github.vrcmteam.vrcm.presentation.adaptive.LocalWindowControlsTopInset
 import io.github.vrcmteam.vrcm.presentation.animations.NoClip
 import io.github.vrcmteam.vrcm.presentation.animations.TextBoundsTransform
 import io.github.vrcmteam.vrcm.presentation.compoments.AImage
@@ -113,6 +114,10 @@ fun PersonalNavigationDrawer(
         drawerContent = {
             // 抽屉是盖在页面上的一层：深色下用抬升令牌，分组卡片才和抽屉底色分得开。
             val colors = AppTheme.colors.elevated()
+            // 红绿灯下缘距窗口顶部约 36 pt，额外留白固定在滚动区域之外。
+            val drawerWindowControlsInset = LocalWindowControlsTopInset.current.coerceAtMost(36.dp)
+            val contentVerticalPadding = 12.dp
+            val fixedTopPadding = if (drawerWindowControlsInset > 0.dp) contentVerticalPadding else 0.dp
             CompositionLocalProvider(LocalAppColors provides colors) {
                 AppDrawerSheet(
                     modifier = Modifier
@@ -120,15 +125,21 @@ fun PersonalNavigationDrawer(
                         .widthIn(max = 360.dp)
                         .semantics { contentDescription = drawerDescription },
                     containerColor = colors.groupedBackground,
-                    windowInsets = WindowInsets.safeDrawing.only(
-                        WindowInsetsSides.Vertical + WindowInsetsSides.Start,
-                    ),
+                    windowInsets = WindowInsets.safeDrawing
+                        .only(WindowInsetsSides.Vertical + WindowInsetsSides.Start)
+                        .union(WindowInsets(top = drawerWindowControlsInset)),
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxHeight()
+                            .padding(top = fixedTopPadding)
                             .verticalScroll(rememberScrollState())
-                            .padding(horizontal = AppSpacing.page, vertical = 12.dp),
+                            .padding(
+                                start = AppSpacing.page,
+                                top = contentVerticalPadding - fixedTopPadding,
+                                end = AppSpacing.page,
+                                bottom = contentVerticalPadding,
+                            ),
                         verticalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
                         ProfileCard(

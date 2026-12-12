@@ -662,6 +662,46 @@ object AppIcons {
         }
     }
 
+    /** play.fill：播放动画。 */
+    val Play: ImageVector by lazy {
+        symbol("play.fill") {
+            fill {
+                moveTo(7.4f, 5.3f)
+                curveTo(6.4f, 4.7f, 5.2f, 5.4f, 5.2f, 6.6f)
+                lineTo(5.2f, 17.4f)
+                curveTo(5.2f, 18.6f, 6.4f, 19.3f, 7.4f, 18.7f)
+                lineTo(18.2f, 13.3f)
+                curveTo(19.3f, 12.7f, 19.3f, 11.3f, 18.2f, 10.7f)
+                close()
+            }
+        }
+    }
+
+    /** pause.fill：暂停动画。 */
+    val Pause: ImageVector by lazy {
+        symbol("pause.fill") {
+            fill {
+                roundRect(6.2f, 5.2f, 3.8f, 13.6f, 1.2f)
+                roundRect(14f, 5.2f, 3.8f, 13.6f, 1.2f)
+            }
+        }
+    }
+
+    /** square.grid.2x2：精灵图网格视图。 */
+    val GridView: ImageVector by lazy {
+        symbol("square.grid.2x2") {
+            stroke {
+                roundRect(4f, 4f, 6.5f, 6.5f, 1.5f)
+                roundRect(13.5f, 4f, 6.5f, 6.5f, 1.5f)
+                roundRect(4f, 13.5f, 6.5f, 6.5f, 1.5f)
+                roundRect(13.5f, 13.5f, 6.5f, 6.5f, 1.5f)
+            }
+        }
+    }
+
+    /** minus：步进减号。 */
+    val Remove: ImageVector by lazy { symbol("minus.stepper") { stroke(Bold) { line(5f, 12f, 19f, 12f) } } }
+
     // ---------- 窗口控制（Desktop）----------
 
     /** minus */

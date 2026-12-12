@@ -558,6 +558,119 @@ class PrintImageEditorScreenModelTest : MainDispatcherTest() {
         assertEquals("avatar-cover-123.png", submitter.lastFileName)
     }
 
+    @Test
+    fun animatedEmojiTargetDirectPassthroughs1024PngAndForwardsEmojiOptions() = runBlocking {
+        val rawSpritePng = byteArrayOf(
+            0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3, 4,
+        )
+        val processor = FakePrintImageProcessor { _, _, _ -> error("Direct 1024x1024 PNG should skip render") }
+        var submittedBytes: ByteArray? = null
+        var submittedOptions: io.github.vrcmteam.vrcm.network.api.files.data.EmojiUploadOptions? = null
+        val submitter = object : ImageEditorSubmitter {
+            override suspend fun submit(
+                target: ImageEditorTarget,
+                imageBytes: ByteArray,
+                fileName: String,
+            ): Result<ImageEditorSubmission> = error("emojiOptions overload is required")
+
+            override suspend fun submit(
+                target: ImageEditorTarget,
+                imageBytes: ByteArray,
+                fileName: String,
+                emojiOptions: io.github.vrcmteam.vrcm.network.api.files.data.EmojiUploadOptions?,
+                onProgress: (ImageEditorSubmissionProgress) -> Unit,
+            ): Result<ImageEditorSubmission> {
+                submittedBytes = imageBytes
+                submittedOptions = emojiOptions
+                return Result.success(ImageEditorSubmission.Gallery(FileTagType.Emoji))
+            }
+        }
+        val model = PrintImageEditorScreenModel(
+            source = SelectedImage("wave_12frames_24fps_bounceAnimationStyle.png", rawSpritePng),
+            prepared = PreparedImage(TestImageBitmap, ImageSize(1_024, 1_024)),
+            calculator = CropTransformCalculator(),
+            processor = processor,
+            submitter = submitter,
+            target = ImageEditorTarget.Gallery(FileTagType.Emoji),
+            sessionId = "emoji-passthrough",
+            sessionStore = PrintImageEditorSessionStore(),
+            workerDispatcher = Dispatchers.Unconfined,
+        )
+
+        assertTrue(model.state.value.isAnimatedEmojiMode)
+        assertEquals(12, model.state.value.emojiOptions?.frames)
+        assertEquals(24, model.state.value.emojiOptions?.fps)
+        assertEquals(
+            io.github.vrcmteam.vrcm.network.api.files.data.EmojiAnimationStyle.Bounce,
+            model.state.value.emojiOptions?.animationStyle,
+        )
+
+        model.setEmojiLoopStyle(io.github.vrcmteam.vrcm.network.api.files.data.EmojiLoopStyle.PingPong)
+        model.upload()
+        yield()
+
+        assertEquals(0, processor.renderCount)
+        assertContentEquals(rawSpritePng, submittedBytes)
+        assertEquals(
+            io.github.vrcmteam.vrcm.network.api.files.data.EmojiLoopStyle.PingPong,
+            submittedOptions?.loopStyle,
+        )
+        assertTrue(submittedOptions?.isAnimated == true)
+    }
+
+    @Test
+    fun animatedEmojiTargetRendersNon1024SpriteSheetWithIdentityTransform() = runBlocking {
+        var renderedTransform: CropTransform? = null
+        val processor = FakePrintImageProcessor { _, _, transform ->
+            renderedTransform = transform
+            Result.success(PNG_BYTES)
+        }
+        var submittedOptions: io.github.vrcmteam.vrcm.network.api.files.data.EmojiUploadOptions? = null
+        val submitter = object : ImageEditorSubmitter {
+            override suspend fun submit(
+                target: ImageEditorTarget,
+                imageBytes: ByteArray,
+                fileName: String,
+            ): Result<ImageEditorSubmission> = error("emojiOptions overload is required")
+
+            override suspend fun submit(
+                target: ImageEditorTarget,
+                imageBytes: ByteArray,
+                fileName: String,
+                emojiOptions: io.github.vrcmteam.vrcm.network.api.files.data.EmojiUploadOptions?,
+                onProgress: (ImageEditorSubmissionProgress) -> Unit,
+            ): Result<ImageEditorSubmission> {
+                submittedOptions = emojiOptions
+                return Result.success(ImageEditorSubmission.Gallery(FileTagType.Emoji))
+            }
+        }
+        val model = PrintImageEditorScreenModel(
+            source = SelectedImage("sheet.png", byteArrayOf(1, 2, 3)),
+            prepared = PreparedImage(TestImageBitmap, ImageSize(512, 512)),
+            calculator = CropTransformCalculator(),
+            processor = processor,
+            submitter = submitter,
+            target = ImageEditorTarget.Gallery(FileTagType.Emoji),
+            sessionId = "emoji-rerender",
+            sessionStore = PrintImageEditorSessionStore(),
+            workerDispatcher = Dispatchers.Unconfined,
+        )
+
+        // Apply pan/zoom in static mode, then switch to animated mode.
+        model.panAndZoom(VIEWPORT, panX = 50f, panY = 20f, zoomChange = 2f)
+        model.setEmojiAnimated(true)
+        model.setEmojiFrames(16)
+        model.setEmojiFps(18)
+        model.upload()
+        yield()
+
+        assertEquals(1, processor.renderCount)
+        assertEquals(CropTransform(), renderedTransform)
+        assertEquals(16, submittedOptions?.frames)
+        assertEquals(18, submittedOptions?.fps)
+        assertTrue(submittedOptions?.isAnimated == true)
+    }
+
     private fun createModel(
         processor: PrintImageProcessor,
         uploader: PrintUploader,

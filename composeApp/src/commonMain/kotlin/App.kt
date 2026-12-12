@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -19,6 +20,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.navigation3.scene.Scene
@@ -35,6 +37,7 @@ import io.github.vrcmteam.vrcm.presentation.compoments.FreeStoreAndBundlePrompt
 import io.github.vrcmteam.vrcm.presentation.compoments.OfficialLinkPrompt
 import io.github.vrcmteam.vrcm.presentation.compoments.NotificationLaunchHandler
 import io.github.vrcmteam.vrcm.presentation.designsystem.AppOverlayHost
+import io.github.vrcmteam.vrcm.presentation.designsystem.AppTheme
 import io.github.vrcmteam.vrcm.presentation.designsystem.LocalAppOverlayBackHandler
 import io.github.vrcmteam.vrcm.presentation.extensions.isTransitioning
 import io.github.vrcmteam.vrcm.presentation.extensions.isTransitioningFromTo
@@ -48,8 +51,11 @@ import io.github.vrcmteam.vrcm.presentation.navigation.LocalNavigator
 import io.github.vrcmteam.vrcm.presentation.navigation.rememberAppNavigator
 import io.github.vrcmteam.vrcm.presentation.adaptive.LocalAppContentSize
 import io.github.vrcmteam.vrcm.presentation.adaptive.LocalAppWindowWidthClass
+import io.github.vrcmteam.vrcm.presentation.adaptive.LocalWindowControlsTopInset
 import io.github.vrcmteam.vrcm.presentation.adaptive.appWindowWidthClass
 import io.github.vrcmteam.vrcm.presentation.screens.auth.AuthAnimeScreen
+import io.github.vrcmteam.vrcm.presentation.screens.auth.AccountLoginScreen
+import io.github.vrcmteam.vrcm.presentation.screens.auth.AuthScreen
 import io.github.vrcmteam.vrcm.presentation.screens.auth.StartupAnimeScreen
 import io.github.vrcmteam.vrcm.presentation.screens.auth.VersionDialog
 import io.github.vrcmteam.vrcm.presentation.screens.gallery.GalleryScreen
@@ -69,6 +75,7 @@ import io.github.vrcmteam.vrcm.presentation.screens.user.CardListDetailScreen
 import io.github.vrcmteam.vrcm.presentation.screens.user.MutualFriendsScreen
 import io.github.vrcmteam.vrcm.service.FriendActivityService
 import io.github.vrcmteam.vrcm.presentation.screens.scan.ScanLaunchHandler
+import io.github.vrcmteam.vrcm.presentation.screens.search.GlobalSearchScreen
 import io.github.vrcmteam.vrcm.service.ScanLaunchInbox
 import io.github.vrcmteam.vrcm.service.OfficialLinkInbox
 import io.github.vrcmteam.vrcm.service.NotificationLaunchInbox
@@ -82,6 +89,7 @@ fun App(
     officialLinkInbox: OfficialLinkInbox? = null,
     notificationLaunchInbox: NotificationLaunchInbox? = null,
     scanLaunchInbox: ScanLaunchInbox? = null,
+    windowControlsTopInset: Dp = 0.dp,
 ) {
     val activeScanLaunchInbox = remember(scanLaunchInbox) { scanLaunchInbox ?: ScanLaunchInbox() }
     val backNavigationPolicy = remember { BackNavigationPolicy() }
@@ -132,6 +140,7 @@ fun App(
                         LocalNavigator provides navigator,
                         LocalAppWindowWidthClass provides windowWidthClass,
                         LocalAppContentSize provides DpSize(maxWidth, maxHeight),
+                        LocalWindowControlsTopInset provides windowControlsTopInset,
                     ) {
                         SnackBarToastBox(
                             Modifier
@@ -152,7 +161,21 @@ fun App(
                                                     transitionSpec = { selectTransition(isPop = false) },
                                                     popTransitionSpec = { selectTransition(isPop = true) },
                                                 ) { screen ->
-                                                    SharedTransitionDialog(key = screen.key) {
+                                                    val controlsTopInset = LocalWindowControlsTopInset.current
+                                                    val windowControlsClearance = when (screen) {
+                                                        HomeScreen, GlobalSearchScreen, AuthScreen, StartupAnimeScreen,
+                                                        is AuthAnimeScreen, is AccountLoginScreen -> Modifier
+                                                        else -> if (controlsTopInset > 0.dp) {
+                                                            Modifier.background(AppTheme.colors.groupedBackground)
+                                                                .padding(top = controlsTopInset)
+                                                        } else {
+                                                            Modifier
+                                                        }
+                                                    }
+                                                    SharedTransitionDialog(
+                                                        modifier = windowControlsClearance,
+                                                        key = screen.key,
+                                                    ) {
                                                         screen.Content()
                                                     }
                                                 }

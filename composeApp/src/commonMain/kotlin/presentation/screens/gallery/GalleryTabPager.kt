@@ -446,6 +446,13 @@ sealed class GalleryTabPager(private val tagType: FileTagType) {
     ) {
         val (dialogContent, setDialogContent) = LocationDialogContent.current
         val selected = galleryScreenModel.isSelected(tagType, file.id)
+        val spriteSpec = if (tagType == FileTagType.Emoji) {
+            galleryScreenModel.spriteSpecOf(file)
+        } else {
+            null
+        }
+        val frameIndexState = rememberSpriteFrameIndex(spec = spriteSpec)
+        val platformContext = koinInject<coil3.PlatformContext>()
 
         Box(
             modifier = Modifier
@@ -453,18 +460,51 @@ sealed class GalleryTabPager(private val tagType: FileTagType) {
                 .aspectRatio(aspectRatio),
         ) {
             // 获取最新版本的图片URL
-            val latestVersion = file.versions.maxByOrNull { it.version }
+            val latestVersion = file.versions.filterNot { it.deleted }.maxByOrNull { it.version }
+                ?: file.versions.maxByOrNull { it.version }
+            val requestedSize = if (spriteSpec != null) {
+                io.github.vrcmteam.vrcm.network.api.files.data.EmojiSpriteSpec.recommendedImageSize(spriteSpec.gridSize)
+            } else {
+                256
+            }
             val imageUrl = if (latestVersion != null) {
-                FileApi.convertFileUrl(file.id, 256)
+                FileApi.convertFileUrl(file.id, requestedSize)
             } else {
                 ""
             }
-            AnimatedVisibility(dialogContent == null || (dialogContent as ImagePreviewDialog).fileId != file.id) {
+            val imageModel: Any = if (spriteSpec != null && imageUrl.isNotEmpty()) {
+                remember(imageUrl, platformContext) {
+                    coil3.request.ImageRequest.Builder(platformContext)
+                        .data(imageUrl)
+                        .size(coil3.size.Size.ORIGINAL)
+                        .precision(coil3.size.Precision.EXACT)
+                        .build()
+                }
+            } else {
+                imageUrl
+            }
+            val spriteTransform = remember(spriteSpec, frameIndexState) {
+                { state: coil3.compose.AsyncImagePainter.State ->
+                    if (spriteSpec != null && state is coil3.compose.AsyncImagePainter.State.Success) {
+                        state.copy(
+                            painter = AnimatedSpritePainter(
+                                delegate = state.painter,
+                                spec = spriteSpec,
+                                frameIndex = { frameIndexState.value },
+                            ),
+                        )
+                    } else {
+                        state
+                    }
+                }
+            }
+            AnimatedVisibility(dialogContent == null || (dialogContent as? ImagePreviewDialog)?.fileId != file.id) {
                 SubcomposeAsyncImage(
-                    model = imageUrl,
+                    model = imageModel,
                     contentDescription = null,
                     imageLoader = koinInject<ImageLoader>(),
-                    contentScale = ContentScale.Crop,
+                    transform = spriteTransform,
+                    contentScale = if (spriteSpec != null) ContentScale.Fit else ContentScale.Crop,
                     alignment = Alignment.Center,
                     modifier = Modifier
                         .fillMaxSize()
@@ -480,7 +520,17 @@ sealed class GalleryTabPager(private val tagType: FileTagType) {
                                 if (galleryScreenModel.hasSelection(tagType)) {
                                     galleryScreenModel.toggleSelection(tagType, file.id)
                                 } else {
-                                    setDialogContent(ImagePreviewDialog(file.id, file.name, file.extension))
+                                    setDialogContent(
+                                        ImagePreviewDialog(
+                                            fileId = file.id,
+                                            fileName = file.name,
+                                            fileExtension = file.extension,
+                                            fileVersion = latestVersion?.version,
+                                            spriteGridSize = spriteSpec?.gridSize ?: 1,
+                                            spriteSpec = spriteSpec,
+                                            animationStyle = file.animationStyle,
+                                        ),
+                                    )
                                 }
                             },
                             onLongClick = { galleryScreenModel.toggleSelection(tagType, file.id) },
@@ -506,6 +556,25 @@ sealed class GalleryTabPager(private val tagType: FileTagType) {
                         }
                     }
                 )
+            }
+            // 动态表情角标：固定小尺寸圆形图标，避免大字体下遮挡主体内容。
+            if (spriteSpec != null && !selected) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(6.dp)
+                        .size(20.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.62f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    AppIcon(
+                        imageVector = AppIcons.Play,
+                        contentDescription = strings.emojiSpriteBadge,
+                        tint = Color.White,
+                        modifier = Modifier.size(11.dp),
+                    )
+                }
             }
             // 选中状态覆盖层
             if (selected) {
