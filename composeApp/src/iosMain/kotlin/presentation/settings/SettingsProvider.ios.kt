@@ -2,7 +2,7 @@ package io.github.vrcmteam.vrcm.presentation.settings
 
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -11,6 +11,10 @@ import androidx.compose.ui.uikit.LocalUIViewController
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.cinterop.cValue
+import platform.CoreGraphics.CGRect
+import platform.UIKit.UITraitCollection
+import platform.UIKit.UIView
 import platform.UIKit.UIUserInterfaceStyle
 import platform.UIKit.UIViewController
 
@@ -22,16 +26,33 @@ actual fun rememberSystemInDarkTheme(): Boolean {
     var lastKnownDark by remember(viewController) {
         mutableStateOf(viewController.currentDarkTheme() ?: composeSystemDark)
     }
-    val currentDark = viewController.currentDarkTheme()
-
-    SideEffect {
-        currentDark?.let { lastKnownDark = it }
-    }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+    fun refresh() {
         viewController.currentDarkTheme()?.let { lastKnownDark = it }
     }
 
-    return currentDark ?: lastKnownDark
+    DisposableEffect(viewController) {
+        // Observe the window's traits independently of Compose recomposition and scanner overrides.
+        val host = viewController.parentViewController?.view ?: viewController.view
+        val observer = AppearanceObserver(::refresh)
+        host.addSubview(observer)
+        refresh()
+        onDispose { observer.removeFromSuperview() }
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { refresh() }
+    return lastKnownDark
+}
+
+@OptIn(ExperimentalForeignApi::class)
+private class AppearanceObserver(private val refresh: () -> Unit) : UIView(frame = cValue<CGRect>()) {
+    override fun traitCollectionDidChange(previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        refresh()
+    }
+
+    override fun didMoveToWindow() {
+        super.didMoveToWindow()
+        if (window != null) refresh()
+    }
 }
 
 @Composable
