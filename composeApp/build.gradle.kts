@@ -39,6 +39,7 @@ kotlin {
             implementation(libs.androidx.activity.compose)
             implementation(libs.zxing.embedded)
             implementation(libs.androidx.core)
+            implementation(libs.androidx.browser)
             implementation(libs.androidx.exifinterface)
             implementation(libs.androidx.sqlite.framework)
             implementation(libs.awebp)
@@ -98,6 +99,7 @@ kotlin {
             implementation(libs.koin.compose.viewmodel)
 
             implementation(libs.ktor.client.core)
+            implementation(libs.ktor.network)
             implementation(libs.ktor.client.websockets)
             implementation(libs.ktor.client.logging)
             implementation(libs.ktor.client.content.negotiation)
