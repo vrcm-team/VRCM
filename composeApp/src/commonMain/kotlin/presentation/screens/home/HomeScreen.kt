@@ -45,7 +45,6 @@ import io.github.vrcmteam.vrcm.presentation.extensions.simpleCombinedClickable
 import io.github.vrcmteam.vrcm.presentation.extensions.simpleClickable
 import io.github.vrcmteam.vrcm.presentation.navigation.*
 import io.github.vrcmteam.vrcm.presentation.screens.activity.*
-import io.github.vrcmteam.vrcm.presentation.screens.auth.AuthAnimeScreen
 import io.github.vrcmteam.vrcm.presentation.screens.favorites.FavoritesGroupsModel
 import io.github.vrcmteam.vrcm.presentation.screens.favorites.FavoritesHubContent
 import io.github.vrcmteam.vrcm.presentation.screens.favorites.FavoritesHubSelectionActions
@@ -128,15 +127,6 @@ object HomeScreen : AppListRoute {
             }
         }
 
-        LaunchedEffect(Unit) {
-            SharedFlowCentre.logout.collect {
-                model.clearOverlays()
-                model.currentUser = null
-                if (navigator.items.contains(HomeScreen)) {
-                    navigator replaceAll AuthAnimeScreen(false)
-                }
-            }
-        }
         LaunchedEffect(model.drawerVisible) {
             if (model.drawerVisible) drawerState.open() else drawerState.close()
         }

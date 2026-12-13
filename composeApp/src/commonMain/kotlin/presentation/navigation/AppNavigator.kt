@@ -103,6 +103,10 @@ class AppNavigator internal constructor(
         return true
     }
 
+    /** 异步操作完成时，仅关闭当前栏仍在展示的目标页面。 */
+    internal fun popIfCurrent(route: AppRoute): Boolean =
+        backStack.getOrNull(returnIndex) == route && pop()
+
     infix fun replace(route: AppRoute) {
         val index = returnIndex
         if (index >= 0) backStack[index] = route
