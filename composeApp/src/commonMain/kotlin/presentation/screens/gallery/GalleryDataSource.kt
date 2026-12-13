@@ -1,7 +1,9 @@
 package io.github.vrcmteam.vrcm.presentation.screens.gallery
 
 import io.github.vrcmteam.vrcm.network.api.files.FileApi
+import io.github.vrcmteam.vrcm.network.api.files.data.EmojiUploadOptions
 import io.github.vrcmteam.vrcm.network.api.files.data.FileData
+import io.github.vrcmteam.vrcm.network.api.files.data.FileResponse
 import io.github.vrcmteam.vrcm.network.api.files.data.FileTagType
 import io.github.vrcmteam.vrcm.network.api.prints.PrintsApi
 import io.github.vrcmteam.vrcm.network.api.prints.data.PrintData
@@ -13,6 +15,8 @@ internal interface GalleryDataSource {
 
     suspend fun getFiles(tagType: FileTagType, n: Int, offset: Int): List<FileData>
 
+    suspend fun getFileInfo(fileId: String): Result<FileResponse?> = Result.success(null)
+
     suspend fun getPrints(n: Int, offset: Int): List<PrintData>
 
     suspend fun uploadImage(
@@ -20,6 +24,7 @@ internal interface GalleryDataSource {
         fileName: String,
         mimeType: String,
         tagType: FileTagType,
+        emojiOptions: EmojiUploadOptions? = null,
     ): Result<FileData>
 
     suspend fun deleteFile(id: String)
@@ -39,6 +44,12 @@ internal class NetworkGalleryDataSource(
             runGalleryCatching { fileApi.getFiles(tagType, n = n, offset = offset) }
         }.getOrThrow()
 
+    override suspend fun getFileInfo(fileId: String): Result<FileResponse?> =
+        runGalleryRequestWithAuthRetry(
+            retryAuth = { request -> authService.reTryAuth(request) },
+            request = { fileApi.getFileInfo(fileId).map { it } },
+        )
+
     override suspend fun getPrints(n: Int, offset: Int): List<PrintData> {
         val userId = authService.currentUser().id
         return authService.reTryAuth {
@@ -51,9 +62,10 @@ internal class NetworkGalleryDataSource(
         fileName: String,
         mimeType: String,
         tagType: FileTagType,
+        emojiOptions: EmojiUploadOptions?,
     ): Result<FileData> = runGalleryRequestWithAuthRetry(
         retryAuth = { request -> authService.reTryAuth(request) },
-        request = { fileApi.uploadImageFile(fileBytes, fileName, mimeType, tagType) },
+        request = { fileApi.uploadImageFile(fileBytes, fileName, mimeType, tagType, emojiOptions) },
     )
 
     override suspend fun deleteFile(id: String) {

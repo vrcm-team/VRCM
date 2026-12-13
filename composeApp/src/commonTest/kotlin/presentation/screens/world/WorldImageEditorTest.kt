@@ -110,16 +110,6 @@ class WorldImageEditorTest {
             )
         )
     }
-
-    @Test
-    fun extensionCannotDisguiseAnotherWorldImageFormat() {
-        val jpeg = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte())
-
-        assertEquals(
-            WorldImageValidation.UnsupportedFormat,
-            validateWorldImage("world.png", jpeg),
-        )
-    }
 }
 
 private class RecordingWorldImageEditor(

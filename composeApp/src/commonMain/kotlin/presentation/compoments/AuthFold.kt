@@ -29,6 +29,23 @@ import vrcm.composeapp.generated.resources.logo
 
 internal const val AuthHomeSharedSuffixKey = "auth-home"
 
+/** 登录表单、第三方登录入口和条款说明按舒适间距排开需要的高度。 */
+private val AuthCardPreferredHeight = 440.dp
+
+/** 卡片上方至少留给头像的高度：128dp 头像，加上状态栏和上下留白。 */
+private val AuthIconAreaMinHeight = 220.dp
+
+/**
+ * 登录页底部卡片的高度：尽量给到 [AuthCardPreferredHeight]，但上方要留出 [AuthIconAreaMinHeight] 放头像；
+ * 很高的窗口里不低于屏幕的 42%。放不下时卡片内容可以滚动。
+ * 启动动画、登录页、登录成功动画三处共用，保证过渡时卡片高度一致。
+ */
+fun authCardHeight(maxHeight: Dp): Dp =
+    maxOf(maxHeight * 0.42f, minOf(AuthCardPreferredHeight, maxHeight - AuthIconAreaMinHeight))
+
+/** 头像相对屏幕中心的纵向偏移，让头像落在卡片上方空白区域的正中间。 */
+fun authIconYOffset(maxHeight: Dp): Dp = -authCardHeight(maxHeight) / 2
+
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun AuthFold(

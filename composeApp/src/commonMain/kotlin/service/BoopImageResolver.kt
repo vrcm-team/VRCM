@@ -1,6 +1,7 @@
 package io.github.vrcmteam.vrcm.service
 
 import io.github.vrcmteam.vrcm.network.api.files.FileApi
+import io.github.vrcmteam.vrcm.network.api.files.data.EmojiSpriteSpec
 import io.github.vrcmteam.vrcm.network.api.files.data.FileResponse
 import io.github.vrcmteam.vrcm.network.api.inventory.InventoryApi
 import io.github.vrcmteam.vrcm.network.api.inventory.data.InventoryItemData
@@ -19,6 +20,12 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import org.koin.core.logger.Logger
+
+/** Resolved sprite sheet layout and playback specification for a VRChat `file_*` asset. */
+data class ResolvedSpriteMetadata(
+    val gridSize: Int,
+    val spriteSpec: EmojiSpriteSpec? = null,
+)
 
 /** Input describing one Boop notification that needs inventory item / template image resolution. */
 data class BoopImageLookupRequest(
@@ -73,7 +80,7 @@ class BoopImageResolver internal constructor(
     private var activeUserId: String? = null
     private val inventoryItemCache = mutableMapOf<Pair<String, String>, InventoryItemLookup>()
     private val templateImageCache = mutableMapOf<String, BoopImageReference?>()
-    private val fileSpriteGridCache = mutableMapOf<String, Int>()
+    private val fileSpriteMetadataCache = mutableMapOf<String, ResolvedSpriteMetadata>()
 
     init {
         require(maxConcurrentFetches > 0)
@@ -99,19 +106,23 @@ class BoopImageResolver internal constructor(
     /** Returns the cached sprite grid size for [fileId], or `null` if not yet fetched in this session. */
     suspend fun cachedSpriteGridSize(fileId: String): Int? {
         val normalized = fileId.trim().takeIf(String::isNotEmpty) ?: return null
-        return cacheLock.withLock { fileSpriteGridCache[normalized] }
+        return cacheLock.withLock { fileSpriteMetadataCache[normalized]?.gridSize }
     }
 
-    /** Enriches [image] with its VRChat animated sprite sheet grid size when backed by a `file_*` ID. */
+    /** Enriches [image] with its VRChat animated sprite sheet metadata when backed by a `file_*` ID. */
     suspend fun enrichSpriteMetadata(image: BoopImageReference): BoopImageReference {
-        if (image.spriteGridSize > 1) return image
+        if (image.spriteSpec != null) return image
         val fileId = image.fileId?.trim()?.takeIf(String::isNotEmpty) ?: return image
-        val gridSize = resolveSpriteGridSizes(listOf(fileId))[fileId] ?: return image
-        return image.withSpriteGridSize(gridSize)
+        val resolved = resolveSpriteMetadata(listOf(fileId))[fileId] ?: return image
+        return resolved.spriteSpec?.let(image::withSpriteSpec) ?: image.withSpriteGridSize(resolved.gridSize)
     }
 
     /** Resolves and caches sprite grid sizes (`1`, `2`, `4`, or `8`) for the given VRChat `file_*` IDs. */
-    suspend fun resolveSpriteGridSizes(fileIds: Iterable<String>): Map<String, Int> {
+    suspend fun resolveSpriteGridSizes(fileIds: Iterable<String>): Map<String, Int> =
+        resolveSpriteMetadata(fileIds).mapValues { (_, metadata) -> metadata.gridSize }
+
+    /** Resolves and caches full animated emoji sprite metadata for the given VRChat `file_*` IDs. */
+    suspend fun resolveSpriteMetadata(fileIds: Iterable<String>): Map<String, ResolvedSpriteMetadata> {
         val requestedIds = fileIds.asSequence()
             .map(String::trim)
             .filter(String::isNotEmpty)
@@ -120,7 +131,7 @@ class BoopImageResolver internal constructor(
         if (requestedIds.isEmpty()) return emptyMap()
 
         val (startGeneration, cached) = cacheLock.withLock {
-            cacheGeneration to fileSpriteGridCache.toMap()
+            cacheGeneration to fileSpriteMetadataCache.toMap()
         }
         val missingIds = requestedIds.filterNot { it in cached }
         val fetched = if (missingIds.isEmpty()) {
@@ -129,7 +140,7 @@ class BoopImageResolver internal constructor(
             coroutineScope {
                 missingIds.map { fileId ->
                     async {
-                        fetchFileSpriteGridSize(fileId)?.let { fileId to it }
+                        fetchFileSpriteMetadata(fileId)?.let { fileId to it }
                     }
                 }.awaitAll().filterNotNull().toMap()
             }
@@ -137,7 +148,7 @@ class BoopImageResolver internal constructor(
         val generationStillCurrent = cacheLock.withLock {
             if (cacheGeneration != startGeneration) return@withLock false
             if (fetched.isNotEmpty()) {
-                fileSpriteGridCache.putBounded(fetched, maxCacheEntries)
+                fileSpriteMetadataCache.putBounded(fetched, maxCacheEntries)
             }
             true
         }
@@ -261,20 +272,20 @@ class BoopImageResolver internal constructor(
 
         val fileIdsToInspect = rawResults.values.asSequence()
             .filterNotNull()
-            .filter { it.spriteGridSize <= 1 }
+            .filter { it.spriteSpec == null }
             .mapNotNull { it.fileId }
             .distinct()
             .toList()
         if (fileIdsToInspect.isEmpty()) return rawResults
 
-        val spriteGridSizes = resolveSpriteGridSizes(fileIdsToInspect)
+        val spriteMetadata = resolveSpriteMetadata(fileIdsToInspect)
         val spriteStillCurrent = cacheLock.withLock { cacheGeneration == startGeneration }
         if (!spriteStillCurrent) return emptyMap()
-        if (spriteGridSizes.isEmpty()) return rawResults
+        if (spriteMetadata.isEmpty()) return rawResults
         return rawResults.mapValues { (_, image) ->
             val fileId = image?.fileId ?: return@mapValues image
-            val gridSize = spriteGridSizes[fileId] ?: return@mapValues image
-            image.withSpriteGridSize(gridSize)
+            val resolved = spriteMetadata[fileId] ?: return@mapValues image
+            resolved.spriteSpec?.let(image::withSpriteSpec) ?: image.withSpriteGridSize(resolved.gridSize)
         }
     }
 
@@ -283,7 +294,7 @@ class BoopImageResolver internal constructor(
         activeUserId = nextUserId
         inventoryItemCache.clear()
         templateImageCache.clear()
-        fileSpriteGridCache.clear()
+        fileSpriteMetadataCache.clear()
     }
 
     private data class InventoryItemLookup(
@@ -340,20 +351,28 @@ class BoopImageResolver internal constructor(
         }
     }
 
-    private suspend fun fetchFileSpriteGridSize(fileId: String): Int? = fetchSemaphore.withPermit {
+    private suspend fun fetchFileSpriteMetadata(fileId: String): ResolvedSpriteMetadata? = fetchSemaphore.withPermit {
         try {
             val file = fetchFileInfo(fileId) ?: return@withPermit null
-            resolveSpriteGridSize(
+            val spec = EmojiSpriteSpec.fromFileMetadata(
+                frames = file.frames,
+                framesOverTime = file.framesOverTime,
+                loopStyle = file.loopStyle,
+                tags = file.tags,
+                name = file.name,
+            )
+            val gridSize = spec?.gridSize ?: resolveSpriteGridSize(
                 frames = file.frames,
                 tags = file.tags,
                 name = file.name,
             )
+            ResolvedSpriteMetadata(gridSize = gridSize, spriteSpec = spec)
         } catch (error: CancellationException) {
             throw error
         } catch (error: VRCApiException) {
             if (error.code == 403 || error.code == 404) {
                 logger?.debug("Boop file metadata $fileId unavailable (${error.code}); caching single-frame")
-                1
+                ResolvedSpriteMetadata(gridSize = 1, spriteSpec = null)
             } else {
                 logger?.warn("Failed to fetch Boop file metadata $fileId (${error.code}): ${error.message.orEmpty()}")
                 null

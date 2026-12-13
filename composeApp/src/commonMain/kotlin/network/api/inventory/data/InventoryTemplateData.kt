@@ -21,6 +21,9 @@ data class InventoryTemplateMetadata(
     val fileId: String? = null,
     val animated: Boolean? = null,
     val frames: Int? = null,
+    val framesOverTime: Int? = null,
+    val loopStyle: String? = null,
+    val animationStyle: String? = null,
 )
 
 /** A typed asset reference used by an inventory template. */

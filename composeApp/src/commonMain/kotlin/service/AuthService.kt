@@ -12,6 +12,8 @@ import io.github.vrcmteam.vrcm.network.api.attributes.USER_API_PREFIX
 import io.github.vrcmteam.vrcm.network.api.attributes.VRC_API_URL
 import io.github.vrcmteam.vrcm.network.api.auth.AuthApi
 import io.github.vrcmteam.vrcm.network.api.auth.data.CurrentUserData
+import io.github.vrcmteam.vrcm.network.api.auth.data.DeviceCodeData
+import io.github.vrcmteam.vrcm.network.api.auth.data.DeviceCodeStatus
 import io.github.vrcmteam.vrcm.network.api.auth.data.Presence
 import io.github.vrcmteam.vrcm.network.api.profile.ProfileAppearanceApi
 import io.github.vrcmteam.vrcm.network.api.profile.data.ProfileAppearanceData
@@ -38,6 +40,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -46,6 +49,8 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.channels.Channel
 import kotlin.time.Clock
 import kotlin.time.ExperimentalTime
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -153,13 +158,20 @@ class AuthService(
     internal fun startAccountAddition(canCommit: () -> Boolean): AccountAddition =
         AccountAddition(canCommit)
 
-    /** Holds the credentials and challenges for one addition until the route accepts the result. */
+    /**
+     * Holds the credentials and challenges for one login in its own cookie jar until the route accepts the result.
+     * Used for adding an account, and for every third-party login, which has no password to replay.
+     */
     internal inner class AccountAddition(private val canCommit: () -> Boolean) : AutoCloseable {
         private val cookies = AcceptAllCookiesStorage()
         private val api = authApi.withCookies(cookies)
         private val authUrl = Url("$VRC_API_URL$AUTH_API_PREFIX/$USER_API_PREFIX")
 
+        /** Password of the pending login; null for a third-party login, which keeps any password already saved. */
+        private var password: String? = null
+
         suspend fun login(username: String, password: String): AuthState {
+            this.password = password
             accountDao.accountDtoByUserName(username)?.let { account ->
                 account.authCookie?.let { cookies.addCookie(authUrl, Cookie(AUTH_COOKIE, it, path = "/")) }
                 account.twoFactorAuthCookie?.let {
@@ -167,14 +179,62 @@ class AuthService(
                 }
             }
             return api.login(username, password).also {
-                if (it == AuthState.Authed) complete(password)
+                if (it == AuthState.Authed) complete()
             }
         }
 
-        suspend fun verify(password: String, code: String, page: AuthCardPage): Result<Unit> =
-            api.verify(code, page.toAuthType()).onSuccess { complete(password) }
+        /** Starts a third-party login; the caller opens [ExternalLoginSession.browserUrl] in an in-app browser. */
+        suspend fun startExternalLogin(provider: ExternalLoginProvider, pages: ExternalLoginPages): ExternalLoginSession {
+            password = null
+            return ExternalLoginSession.start(provider, api, pages)
+        }
 
-        private suspend fun complete(password: String) {
+        /**
+         * Waits for [session]'s browser callback and the VRChat exchange, then continues like a password login:
+         * commits the session, or returns the two-factor page the account still needs.
+         */
+        suspend fun awaitExternalLogin(session: ExternalLoginSession, onCallback: () -> Unit = {}): AuthState {
+            session.awaitSession(onCallback)
+            return api.sessionState().also {
+                if (it == AuthState.Authed) complete()
+            }
+        }
+
+        /** Starts a QR code login; another signed-in device approves the returned code. */
+        suspend fun requestDeviceCode(): DeviceCodeData {
+            password = null
+            return api.requestDeviceCode()
+        }
+
+        /**
+         * Polls at the server's interval until another device approves [code], then continues like a password login.
+         * Throws [DeviceLoginException] when the code expires or VRChat ends the login without a session.
+         */
+        suspend fun awaitDeviceApproval(code: DeviceCodeData): AuthState {
+            val deadline = TimeSource.Monotonic.markNow() + code.expiresIn.coerceIn(1, MAX_DEVICE_CODE_SECONDS).seconds
+            var interval = code.interval.coerceIn(MIN_DEVICE_POLL_SECONDS, MAX_DEVICE_POLL_SECONDS).seconds
+            while (true) {
+                delay(interval)
+                if (deadline.hasPassedNow()) throw DeviceLoginException(DeviceCodeStatus.Expired)
+                val status = api.deviceCodeStatus(code.deviceCode)
+                if (status == DeviceCodeStatus.Approved || cookies.get(authUrl).any { it.name == AUTH_COOKIE }) break
+                when (status) {
+                    DeviceCodeStatus.Pending -> Unit
+                    // RFC 8628: a client told to slow down waits 5 seconds longer from then on.
+                    DeviceCodeStatus.SlowDown ->
+                        interval = (interval + 5.seconds).coerceAtMost(MAX_DEVICE_POLL_SECONDS.seconds)
+                    else -> throw DeviceLoginException(status)
+                }
+            }
+            return api.sessionState().also {
+                if (it == AuthState.Authed) complete()
+            }
+        }
+
+        suspend fun verify(code: String, page: AuthCardPage): Result<Unit> =
+            api.verify(code, page.toAuthType()).onSuccess { complete() }
+
+        private suspend fun complete() {
             val user = enrichCurrentUser(api.currentUser())
             val receivedCookies = cookies.get(authUrl).associate { it.name to it.value }
             val authCookie = checkNotNull(receivedCookies[AUTH_COOKIE]) { "Missing auth cookie" }
@@ -930,3 +990,10 @@ internal fun socketLocationToPresenceParts(location: String): Pair<String, Strin
 
 internal fun selectCurrentPresence(restPresence: Presence, socketPresence: Presence?): Presence =
     socketPresence ?: restPresence
+
+/** A QR code login ended without a session; [status] is why. */
+class DeviceLoginException(val status: DeviceCodeStatus) : Exception("Device login ended: $status")
+
+private const val MAX_DEVICE_CODE_SECONDS = 600
+private const val MIN_DEVICE_POLL_SECONDS = 5
+private const val MAX_DEVICE_POLL_SECONDS = 60

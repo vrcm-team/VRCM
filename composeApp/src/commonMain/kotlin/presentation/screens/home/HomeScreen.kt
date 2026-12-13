@@ -31,6 +31,7 @@ import io.github.vrcmteam.vrcm.getAppPlatform
 import io.github.vrcmteam.vrcm.network.api.auth.data.CurrentUserData
 import io.github.vrcmteam.vrcm.presentation.adaptive.AppWindowWidthClass
 import io.github.vrcmteam.vrcm.presentation.adaptive.LocalAppWindowWidthClass
+import io.github.vrcmteam.vrcm.presentation.adaptive.LocalWindowControlsTopInset
 import io.github.vrcmteam.vrcm.presentation.animations.DefaultBoundsTransform
 import io.github.vrcmteam.vrcm.presentation.animations.IconBoundsTransform
 import io.github.vrcmteam.vrcm.presentation.compoments.*
@@ -194,8 +195,10 @@ object HomeScreen : AppListRoute {
             gesturesEnabled = model.drawerVisible || drawerState.isOpen,
         ) {
             // 宽屏：标签栏竖在最左侧，独占一整列；顶部容器和内容只占右边这一栏
-            Row(Modifier.fillMaxSize().background(pageColor)) {
-                if (useRail && showMainNavigation) {
+            val showsRail = useRail && showMainNavigation
+            val controlsTopInset = if (showsRail) 0.dp else LocalWindowControlsTopInset.current
+            Row(Modifier.fillMaxSize().background(pageColor).padding(top = controlsTopInset)) {
+                if (showsRail) {
                     MainNavigationRail(
                         selected = selectedDestination,
                         hasUnread = notificationModel.hasUnread,

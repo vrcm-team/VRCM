@@ -182,6 +182,9 @@ sealed class PrintImageFailure(
     data object DesktopRegionDecodeUnavailable : PrintImageFailure(
         "Desktop cannot safely region-decode this large image format",
     )
+    class WindowsHeifCodecUnavailable(cause: Throwable) :
+        PrintImageFailure("The Windows HEIF decoder or HEVC codec is unavailable", cause)
+
     class UnsupportedFormat(cause: Throwable? = null) :
         PrintImageFailure("Unsupported image format", cause)
 

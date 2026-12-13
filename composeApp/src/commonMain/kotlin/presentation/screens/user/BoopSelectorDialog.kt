@@ -159,6 +159,7 @@ internal fun BoopSelectorDialog(
                             itemImageUrl = { it.imageUrl },
                             itemName = { it.name },
                             itemSpriteGridSize = { it.spriteGridSize },
+                            itemSpriteSpec = { it.spriteSpec },
                             isSelected = { selectedPayload.inventoryItemId == it.inventoryItemId },
                             onSelect = { item ->
                                 selectedPayload = BoopPayload(inventoryItemId = item.inventoryItemId)
@@ -176,6 +177,7 @@ internal fun BoopSelectorDialog(
                             itemImageUrl = { it.imageUrl },
                             itemName = { it.name },
                             itemSpriteGridSize = { it.spriteGridSize },
+                            itemSpriteSpec = { it.spriteSpec },
                             isSelected = {
                                 selectedPayload.inventoryItemId == null && selectedPayload.emojiId == it.fileId
                             },
@@ -266,6 +268,7 @@ private fun <T> BoopCatalogImageGrid(
     itemImageUrl: (T) -> String,
     itemName: (T) -> String,
     itemSpriteGridSize: (T) -> Int,
+    itemSpriteSpec: (T) -> io.github.vrcmteam.vrcm.network.api.files.data.EmojiSpriteSpec?,
     isSelected: (T) -> Boolean,
     onSelect: (T) -> Unit,
     onRetry: () -> Unit,
@@ -303,6 +306,7 @@ private fun <T> BoopCatalogImageGrid(
                             imageUrl = itemImageUrl(item),
                             contentDescription = itemName(item).ifBlank { fallbackDescription },
                             spriteGridSize = itemSpriteGridSize(item),
+                            spriteSpec = itemSpriteSpec(item),
                             selected = isSelected(item),
                             enabled = enabled,
                             onClick = { onSelect(item) },
@@ -319,6 +323,7 @@ private fun BoopImageOptionTile(
     imageUrl: String,
     contentDescription: String,
     spriteGridSize: Int,
+    spriteSpec: io.github.vrcmteam.vrcm.network.api.files.data.EmojiSpriteSpec?,
     selected: Boolean,
     enabled: Boolean,
     onClick: () -> Unit,
@@ -348,6 +353,7 @@ private fun BoopImageOptionTile(
                 placeholder = null,
                 contentScale = ContentScale.Fit,
                 spriteGridSize = spriteGridSize,
+                spriteSpec = spriteSpec,
             )
         }
     }

@@ -26,6 +26,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.onPointerEvent
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -55,6 +57,7 @@ internal fun FrameWindowScope.DesktopWindowTitleBar(
     onCloseRequest: () -> Unit,
 ) {
     val locale = strings
+    val windowsFrame = rememberWindowsWindowFrame(window)
     val isMaximized = windowState.placement == WindowPlacement.Maximized
     val toggleMaximized = {
         windowState.placement = if (isMaximized) {
@@ -112,6 +115,10 @@ internal fun FrameWindowScope.DesktopWindowTitleBar(
             WindowControlButton(
                 icon = if (isMaximized) AppIcons.WindowRestore else AppIcons.WindowMaximize,
                 label = if (isMaximized) locale.desktopWindowRestore else locale.desktopWindowMaximize,
+                modifier = if (windowsFrame == null) Modifier else Modifier.onGloballyPositioned {
+                    windowsFrame.updateMaximizeBounds(it.boundsInWindow())
+                },
+                nativeHovered = windowsFrame?.maximizeHovered?.value == true,
                 onClick = toggleMaximized,
             )
             WindowControlButton(
@@ -132,11 +139,14 @@ internal fun FrameWindowScope.DesktopWindowTitleBar(
 private fun WindowControlButton(
     icon: ImageVector,
     label: String,
+    modifier: Modifier = Modifier,
+    nativeHovered: Boolean = false,
     isCloseAction: Boolean = false,
     onClick: () -> Unit,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
-    val isHovered by interactionSource.collectIsHoveredAsState()
+    val composeHovered by interactionSource.collectIsHoveredAsState()
+    val isHovered = composeHovered || nativeHovered
     val containerColor = when {
         !isHovered -> Color.Transparent
         isCloseAction -> AppTheme.colors.destructiveSoft
@@ -149,7 +159,7 @@ private fun WindowControlButton(
     }
 
     Box(
-        modifier = Modifier
+        modifier = modifier
             .size(WindowControlSize)
             .background(containerColor)
             .hoverable(interactionSource)

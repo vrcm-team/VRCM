@@ -2,10 +2,14 @@ package io.github.vrcmteam.vrcm.network.api.files
 
 import io.github.vrcmteam.vrcm.network.api.attributes.FILES_API_PREFIX
 import io.github.vrcmteam.vrcm.network.api.attributes.FILE_API_PREFIX
+import io.github.vrcmteam.vrcm.network.api.files.data.EmojiLoopStyle
+import io.github.vrcmteam.vrcm.network.api.files.data.EmojiSpriteSpec
+import io.github.vrcmteam.vrcm.network.api.files.data.EmojiUploadOptions
 import io.github.vrcmteam.vrcm.network.api.files.data.FileData
 import io.github.vrcmteam.vrcm.network.api.files.data.FileDetailsData
 import io.github.vrcmteam.vrcm.network.api.files.data.FileResponse
 import io.github.vrcmteam.vrcm.network.api.files.data.FileTagType
+import io.github.vrcmteam.vrcm.network.api.files.data.parseEmojiUploadOptionsFromFileName
 import io.github.vrcmteam.vrcm.network.extensions.checkSuccess
 import io.github.vrcmteam.vrcm.network.extensions.checkSuccessResult
 import io.ktor.client.*
@@ -137,9 +141,10 @@ class FileApi(private val client: HttpClient) {
         fileBytes: ByteArray,
         fileName: String,
         mimeType: String,
-        tagType: FileTagType
+        tagType: FileTagType,
+        emojiOptions: EmojiUploadOptions? = null,
     ): Result<FileData> {
-        val parameters = vrcxImageUploadParameters(tagType, fileName)
+        val parameters = vrcxImageUploadParameters(tagType, fileName, emojiOptions)
         val uploadFileName = if (tagType == FileTagType.AvatarImage) fileName else "blob"
         return client.submitFormWithBinaryData(
             url = "${FILE_API_PREFIX}/image",
@@ -208,6 +213,7 @@ internal data class FileImageUploadParameters(
 internal fun vrcxImageUploadParameters(
     tagType: FileTagType,
     sourceFileName: String,
+    emojiOptions: EmojiUploadOptions? = null,
 ): FileImageUploadParameters = when (tagType) {
     FileTagType.Gallery,
     FileTagType.Icon,
@@ -219,55 +225,23 @@ internal fun vrcxImageUploadParameters(
         maskTag = "square",
     )
 
-    FileTagType.Emoji -> parseVrcxEmojiUploadParameters(sourceFileName)
+    FileTagType.Emoji -> (emojiOptions ?: parseEmojiUploadOptionsFromFileName(sourceFileName))
+        .toUploadParameters()
     FileTagType.Print -> error("Unsupported /file/image upload tag: $tagType")
 }
 
-private fun parseVrcxEmojiUploadParameters(fileName: String): FileImageUploadParameters {
-    var isAnimated = false
-    var animationStyle = "stop"
-    var frames = 4
-    var framesOverTime = 15
-    var loopStyle: String? = null
-
-    fileName.substringBeforeLast('.').split('_').forEach { token ->
-        when {
-            token.endsWith(ANIMATION_STYLE_SUFFIX) -> {
-                isAnimated = false
-                animationStyle = token.removeSuffix(ANIMATION_STYLE_SUFFIX).lowercase()
-            }
-            token.endsWith(FRAMES_SUFFIX) -> {
-                token.removeSuffix(FRAMES_SUFFIX).toIntOrNull()?.let { parsed ->
-                    if (parsed > 0) {
-                        isAnimated = true
-                        frames = parsed
-                    }
-                }
-            }
-            token.endsWith(FPS_SUFFIX) -> {
-                token.removeSuffix(FPS_SUFFIX).toIntOrNull()?.let { parsed ->
-                    if (parsed > 0) framesOverTime = parsed
-                }
-            }
-            token.endsWith(LOOP_STYLE_SUFFIX) -> {
-                if (token.removeSuffix(LOOP_STYLE_SUFFIX).isNotBlank()) {
-                    loopStyle = "pingpong"
-                }
-            }
-        }
-    }
-
+private fun EmojiUploadOptions.toUploadParameters(): FileImageUploadParameters {
+    val spec = spriteSpec
     return FileImageUploadParameters(
-        tag = if (isAnimated) "emojianimated" else FileTagType.Emoji.value,
-        animationStyle = animationStyle,
-        maskTag = "square",
-        frames = frames.takeIf { isAnimated },
-        framesOverTime = framesOverTime.takeIf { isAnimated },
-        loopStyle = loopStyle,
+        tag = if (spec != null) EmojiSpriteSpec.ANIMATED_TAG else FileTagType.Emoji.value,
+        animationStyle = animationStyle.apiValue,
+        maskTag = maskTag,
+        frames = spec?.frames,
+        framesOverTime = spec?.fps,
+        loopStyle = if (spec != null && spec.loopStyle == EmojiLoopStyle.PingPong) {
+            EmojiLoopStyle.PingPong.apiValue
+        } else {
+            null
+        },
     )
 }
-
-private const val ANIMATION_STYLE_SUFFIX = "animationStyle"
-private const val FRAMES_SUFFIX = "frames"
-private const val FPS_SUFFIX = "fps"
-private const val LOOP_STYLE_SUFFIX = "loopStyle"

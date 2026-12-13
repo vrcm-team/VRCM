@@ -13,6 +13,8 @@ import org.koin.compose.viewmodel.koinViewModel
 import io.github.vrcmteam.vrcm.presentation.navigation.LocalNavigator
 import io.github.vrcmteam.vrcm.presentation.navigation.currentOrThrow
 import io.github.vrcmteam.vrcm.presentation.compoments.AuthFold
+import io.github.vrcmteam.vrcm.presentation.compoments.authCardHeight
+import io.github.vrcmteam.vrcm.presentation.compoments.authIconYOffset
 import io.github.vrcmteam.vrcm.presentation.designsystem.AppTheme
 import io.github.vrcmteam.vrcm.service.VersionService
 import kotlinx.coroutines.delay
@@ -39,13 +41,13 @@ object StartupAnimeScreen : AppRoute {
         BoxWithConstraints {
 
             val iconYOffset by animateDpAsState(
-                if (isStartUp) maxHeight.times(-0.2f) else 0.dp,
+                if (isStartUp) authIconYOffset(maxHeight) else 0.dp,
                 tween(durationMillis),
                 label = "LogoOffset"
             )
 
             val authSurfaceOffset by animateDpAsState(
-                if (isStartUp) 0.dp else maxHeight.times(0.42f),
+                if (isStartUp) 0.dp else authCardHeight(maxHeight),
                 tween(durationMillis),
                 label = "AuthSurfaceOffset"
             )
@@ -66,7 +68,7 @@ object StartupAnimeScreen : AppRoute {
                 iconYOffset = iconYOffset,
                 cardYOffset = authSurfaceOffset,
                 cardAlpha = authSurfaceAlpha,
-                cardHeightDp = maxHeight.times(0.42f),
+                cardHeightDp = authCardHeight(maxHeight),
                 backgroundColor = backgroundColor,
             )
         }

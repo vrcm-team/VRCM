@@ -38,6 +38,7 @@ import io.github.vrcmteam.vrcm.getAppPlatform
 import io.github.vrcmteam.vrcm.network.api.inventory.InventoryItemType
 import io.github.vrcmteam.vrcm.network.api.inventory.InventorySortOrder
 import io.github.vrcmteam.vrcm.network.api.inventory.data.InventoryItemData
+import io.github.vrcmteam.vrcm.network.api.notification.data.toBoopImageReference
 import io.github.vrcmteam.vrcm.presentation.compoments.AImage
 import io.github.vrcmteam.vrcm.presentation.compoments.ATooltipBox
 import io.github.vrcmteam.vrcm.presentation.compoments.ToastText
@@ -466,6 +467,14 @@ private fun InventoryItemCard(
     isConsuming: Boolean,
     onConsumeBundle: (String) -> Unit,
 ) {
+    val resolvedBoopImage = remember(item) { item.toBoopImageReference() }
+    val spriteSpec = resolvedBoopImage?.spriteSpec
+    val spriteGridSize = resolvedBoopImage?.spriteGridSize ?: 1
+    val imageUrl = if (spriteSpec != null || spriteGridSize > 1) {
+        resolvedBoopImage?.thumbnailUrl ?: item.displayImageUrl
+    } else {
+        item.displayImageUrl
+    }
     AppCard(
         modifier = Modifier.fillMaxWidth(),
         shape = AppShapes.m,
@@ -477,10 +486,12 @@ private fun InventoryItemCard(
             verticalAlignment = Alignment.Top,
         ) {
             AImage(
-                imageData = item.displayImageUrl,
+                imageData = imageUrl,
                 contentDescription = item.name?.takeIf(String::isNotBlank)
                     ?: strings.inventoryUnknownName,
-                contentScale = ContentScale.Crop,
+                contentScale = if (spriteSpec != null || spriteGridSize > 1) ContentScale.Fit else ContentScale.Crop,
+                spriteGridSize = spriteGridSize,
+                spriteSpec = spriteSpec,
                 modifier = Modifier.size(72.dp).clip(AppShapes.s),
             )
             Column(

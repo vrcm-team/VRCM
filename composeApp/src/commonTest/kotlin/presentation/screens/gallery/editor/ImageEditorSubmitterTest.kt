@@ -162,6 +162,35 @@ class ImageEditorSubmitterTest {
     }
 
     @Test
+    fun emojiGallerySubmissionForwardsExplicitEmojiUploadOptions() = runBlocking {
+        val galleryDataSource = RecordingGalleryDataSource()
+        val submitter = NetworkImageEditorSubmitter(
+            printUploader = UnusedPrintUploader,
+            avatarEditor = UnusedAvatarEditor,
+            galleryDataSource = galleryDataSource,
+            worldImageEditor = UnusedWorldImageEditor,
+        )
+        val options = io.github.vrcmteam.vrcm.network.api.files.data.EmojiUploadOptions(
+            animationStyle = io.github.vrcmteam.vrcm.network.api.files.data.EmojiAnimationStyle.Aura,
+            isAnimated = true,
+            frames = 8,
+            fps = 12,
+            loopStyle = io.github.vrcmteam.vrcm.network.api.files.data.EmojiLoopStyle.PingPong,
+        )
+
+        val result = submitter.submit(
+            target = ImageEditorTarget.Gallery(FileTagType.Emoji),
+            imageBytes = byteArrayOf(1, 2, 3),
+            fileName = "emoji.png",
+            emojiOptions = options,
+            onProgress = {},
+        ).getOrThrow()
+
+        assertEquals(ImageEditorSubmission.Gallery(FileTagType.Emoji), result)
+        assertEquals(options, galleryDataSource.emojiOptions)
+    }
+
+    @Test
     fun avatarGallerySubmissionReportsUploadAndRefreshStages() = runBlocking {
         val uploader = RecordingAvatarGalleryUploader()
         val submitter = NetworkImageEditorSubmitter(
@@ -321,6 +350,7 @@ private data object UnusedGalleryDataSource : GalleryDataSource {
         fileName: String,
         mimeType: String,
         tagType: FileTagType,
+        emojiOptions: io.github.vrcmteam.vrcm.network.api.files.data.EmojiUploadOptions?,
     ): Result<FileData> = error("Gallery access is not used")
     override suspend fun deleteFile(id: String) = error("Gallery access is not used")
     override suspend fun deletePrint(id: String) = error("Gallery access is not used")
@@ -331,17 +361,20 @@ private class RecordingGalleryDataSource : GalleryDataSource {
     var fileName: String? = null
     var mimeType: String? = null
     var tagType: FileTagType? = null
+    var emojiOptions: io.github.vrcmteam.vrcm.network.api.files.data.EmojiUploadOptions? = null
 
     override suspend fun uploadImage(
         fileBytes: ByteArray,
         fileName: String,
         mimeType: String,
         tagType: FileTagType,
+        emojiOptions: io.github.vrcmteam.vrcm.network.api.files.data.EmojiUploadOptions?,
     ): Result<FileData> {
         this.imageBytes = fileBytes
         this.fileName = fileName
         this.mimeType = mimeType
         this.tagType = tagType
+        this.emojiOptions = emojiOptions
         return Result.success(testFile(tagType))
     }
 

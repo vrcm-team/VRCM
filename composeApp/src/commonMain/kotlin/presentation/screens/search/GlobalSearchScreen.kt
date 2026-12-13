@@ -1,10 +1,12 @@
 package io.github.vrcmteam.vrcm.presentation.screens.search
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import io.github.vrcmteam.vrcm.presentation.adaptive.LocalWindowControlsTopInset
 import io.github.vrcmteam.vrcm.presentation.designsystem.AppIcon
 import io.github.vrcmteam.vrcm.presentation.designsystem.AppIconButton
 import io.github.vrcmteam.vrcm.presentation.designsystem.AppNavBar
@@ -26,15 +28,17 @@ object GlobalSearchScreen : AppRoute {
         AppScaffold(
             containerColor = AppTheme.colors.systemBackground,
             topBar = {
-                AppNavBar(
-                    edgeColor = AppTheme.colors.systemBackground,
-                    title = { AppText(strings.fiendListPagerSearch) },
-                    navigationIcon = {
-                        AppIconButton(onClick = navigator::pop) {
-                            AppIcon(AppIcons.ArrowBackIosNew, strings.back)
-                        }
-                    },
-                )
+                Column(Modifier.padding(top = LocalWindowControlsTopInset.current)) {
+                    AppNavBar(
+                        edgeColor = AppTheme.colors.systemBackground,
+                        title = { AppText(strings.fiendListPagerSearch) },
+                        navigationIcon = {
+                            AppIconButton(onClick = navigator::pop) {
+                                AppIcon(AppIcons.ArrowBackIosNew, strings.back)
+                            }
+                        },
+                    )
+                }
             },
         ) { padding ->
             // 顶部留白做外边距（标签条与搜索框固定在导航栏下方）；底部留白交给列表，结果能滚到系统导航条下面

@@ -3,6 +3,7 @@ package io.github.vrcmteam.vrcm.service
 import io.github.vrcmteam.vrcm.core.shared.AccountSessionToken
 import io.github.vrcmteam.vrcm.core.shared.SharedFlowCentre
 import io.github.vrcmteam.vrcm.network.api.files.FileApi
+import io.github.vrcmteam.vrcm.network.api.files.data.EmojiSpriteSpec
 import io.github.vrcmteam.vrcm.network.api.files.data.FileData
 import io.github.vrcmteam.vrcm.network.api.files.data.FileTagType
 import io.github.vrcmteam.vrcm.network.api.inventory.InventoryApi
@@ -32,6 +33,7 @@ data class BoopInventoryEmojiOption(
     val name: String,
     val imageUrl: String,
     val spriteGridSize: Int = 1,
+    val spriteSpec: EmojiSpriteSpec? = null,
 )
 
 /** Selectable custom emoji file uploaded by the current user. */
@@ -41,6 +43,7 @@ data class BoopCustomEmojiOption(
     val name: String,
     val imageUrl: String,
     val spriteGridSize: Int = 1,
+    val spriteSpec: EmojiSpriteSpec? = null,
 )
 
 sealed interface BoopCatalogSectionState<out T> {
@@ -135,21 +138,25 @@ internal class NetworkBoopEmojiCatalogSource(
         val refs = items.map { item -> item to item.toBoopImageReference() }
         val fileIdsToInspect = refs.asSequence()
             .filter { (item, ref) ->
-                ref != null && ref.spriteGridSize <= 1 && ref.fileId != null && item.isAnimatedSpriteCandidate()
+                ref != null && ref.spriteSpec == null && ref.fileId != null && item.isAnimatedSpriteCandidate()
             }
             .mapNotNull { (_, ref) -> ref?.fileId }
             .distinct()
             .toList()
-        val spriteGridSizes = if (fileIdsToInspect.isEmpty()) {
+        val spriteMetadata = if (fileIdsToInspect.isEmpty()) {
             emptyMap()
         } else {
             boopImageResolver.syncSession(userId)
-            boopImageResolver.resolveSpriteGridSizes(fileIdsToInspect)
+            boopImageResolver.resolveSpriteMetadata(fileIdsToInspect)
         }
         return refs.mapNotNull { (item, rawRef) ->
             val enrichedRef = rawRef?.let { ref ->
-                val gridSize = ref.fileId?.let(spriteGridSizes::get) ?: ref.spriteGridSize
-                ref.withSpriteGridSize(gridSize)
+                val resolved = ref.fileId?.let(spriteMetadata::get)
+                when {
+                    resolved?.spriteSpec != null -> ref.withSpriteSpec(resolved.spriteSpec)
+                    resolved != null -> ref.withSpriteGridSize(resolved.gridSize)
+                    else -> ref
+                }
             }
             toInventoryEmojiOption(item, enrichedRef)
         }
@@ -200,8 +207,10 @@ internal class NetworkBoopEmojiCatalogSource(
         val fileById = files.associateBy { it.id.trim() }
         val unresolvedAnimatedIds = initialOptions.asSequence()
             .filter { option ->
-                option.spriteGridSize <= 1 &&
-                    fileById[option.fileId]?.tags?.any { it.equals("emojianimated", ignoreCase = true) } == true
+                val file = fileById[option.fileId]
+                val isAnimatedTagged = file?.tags?.any { it.equals(EmojiSpriteSpec.ANIMATED_TAG, ignoreCase = true) } == true
+                val missingFullInlineMetadata = file?.frames == null || file.framesOverTime == null
+                isAnimatedTagged && (option.spriteSpec == null || missingFullInlineMetadata)
             }
             .map { it.fileId }
             .distinct()
@@ -209,14 +218,17 @@ internal class NetworkBoopEmojiCatalogSource(
         if (unresolvedAnimatedIds.isEmpty()) return initialOptions
 
         boopImageResolver.syncSession(userId)
-        val spriteGridSizes = boopImageResolver.resolveSpriteGridSizes(unresolvedAnimatedIds)
-        if (spriteGridSizes.isEmpty()) return initialOptions
+        val spriteMetadata = boopImageResolver.resolveSpriteMetadata(unresolvedAnimatedIds)
+        if (spriteMetadata.isEmpty()) return initialOptions
         return initialOptions.map { option ->
-            val gridSize = spriteGridSizes[option.fileId] ?: return@map option
-            if (gridSize <= 1) return@map option
+            val resolved = spriteMetadata[option.fileId] ?: return@map option
+            val resolvedSpec = resolved.spriteSpec ?: option.spriteSpec
+            val resolvedGridSize = resolvedSpec?.gridSize ?: resolved.gridSize.coerceAtLeast(option.spriteGridSize)
+            if (resolvedSpec == option.spriteSpec && resolvedGridSize == option.spriteGridSize) return@map option
             option.copy(
-                imageUrl = FileApi.imageUrl(option.fileId, option.version, boopThumbnailSize(gridSize)),
-                spriteGridSize = gridSize,
+                imageUrl = FileApi.imageUrl(option.fileId, option.version, boopThumbnailSize(resolvedGridSize)),
+                spriteGridSize = resolvedGridSize,
+                spriteSpec = resolvedSpec,
             )
         }
     }
@@ -459,6 +471,7 @@ internal fun toInventoryEmojiOption(
         name = item.name?.trim().orEmpty(),
         imageUrl = resolvedImage?.thumbnailUrl.orEmpty(),
         spriteGridSize = resolvedImage?.spriteGridSize ?: 1,
+        spriteSpec = resolvedImage?.spriteSpec,
     )
 }
 
@@ -470,7 +483,14 @@ internal fun toCustomEmojiOptions(files: List<FileData>): List<BoopCustomEmojiOp
             .filter { it.version >= 1 }
             .maxByOrNull { it.version }
             ?: return@mapNotNull null
-        val spriteGridSize = resolveSpriteGridSize(
+        val spriteSpec = EmojiSpriteSpec.fromFileMetadata(
+            frames = file.frames,
+            framesOverTime = file.framesOverTime,
+            loopStyle = file.loopStyle,
+            tags = file.tags,
+            name = file.name,
+        )
+        val spriteGridSize = spriteSpec?.gridSize ?: resolveSpriteGridSize(
             frames = file.frames,
             tags = file.tags,
             name = file.name,
@@ -481,6 +501,7 @@ internal fun toCustomEmojiOptions(files: List<FileData>): List<BoopCustomEmojiOp
             name = file.name.trim(),
             imageUrl = FileApi.imageUrl(fileId, latestVersion.version, boopThumbnailSize(spriteGridSize)),
             spriteGridSize = spriteGridSize,
+            spriteSpec = spriteSpec,
         )
     }
         .sortedByDescending { (createdAt, _) -> createdAt }

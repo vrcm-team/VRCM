@@ -3,6 +3,12 @@ package io.github.vrcmteam.vrcm.presentation.screens.gallery.editor
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import io.github.vrcmteam.vrcm.network.api.files.data.EmojiAnimationStyle
+import io.github.vrcmteam.vrcm.network.api.files.data.EmojiLoopStyle
+import io.github.vrcmteam.vrcm.network.api.files.data.EmojiSpriteSpec
+import io.github.vrcmteam.vrcm.network.api.files.data.EmojiUploadOptions
+import io.github.vrcmteam.vrcm.network.api.files.data.FileTagType
+import io.github.vrcmteam.vrcm.network.api.files.data.parseEmojiUploadOptionsFromFileName
 import io.github.vrcmteam.vrcm.service.toPrintUploadFailure
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -47,11 +53,13 @@ data class PrintImageEditorState(
     val canCropDownloadedPrintBorder: Boolean = false,
     val cropDownloadedPrintBorder: Boolean = false,
     val fillWhiteBorder: Boolean = true,
+    val emojiOptions: EmojiUploadOptions? = null,
     val phase: EditorPhase = EditorPhase.Ready,
     val submissionProgress: ImageEditorSubmissionProgress? = null,
     val error: EditorError? = null,
 ) {
     val isBusy: Boolean get() = phase != EditorPhase.Ready
+    val isAnimatedEmojiMode: Boolean get() = emojiOptions?.isAnimated == true
 }
 
 @OptIn(ExperimentalTime::class)
@@ -72,11 +80,17 @@ class PrintImageEditorScreenModel(
 ) : ViewModel() {
     private val originalSource = PreparedImageSource(source, prepared)
     private val initialSource = croppedSource ?: originalSource
+    private val initialEmojiOptions = if (target == ImageEditorTarget.Gallery(FileTagType.Emoji)) {
+        parseEmojiUploadOptionsFromFileName(source.fileName)
+    } else {
+        null
+    }
     private val _state = MutableStateFlow(
         PrintImageEditorState(
             prepared = initialSource.prepared,
             canCropDownloadedPrintBorder = croppedSource != null,
             cropDownloadedPrintBorder = croppedSource != null,
+            emojiOptions = initialEmojiOptions,
         ),
     )
     val state: StateFlow<PrintImageEditorState> = _state.asStateFlow()
@@ -210,6 +224,58 @@ class PrintImageEditorScreenModel(
         )
     }
 
+    fun setEmojiAnimated(enabled: Boolean) {
+        updateEmojiOptions(invalidateEncodedOutput = true) { options ->
+            if (options.isAnimated == enabled) options else options.copy(isAnimated = enabled)
+        }
+    }
+
+    fun setEmojiFrames(frames: Int) {
+        val clamped = frames.coerceIn(EmojiSpriteSpec.MIN_FRAMES, EmojiSpriteSpec.MAX_FRAMES)
+        updateEmojiOptions(invalidateEncodedOutput = false) { options ->
+            options.copy(frames = clamped)
+        }
+    }
+
+    fun setEmojiFps(fps: Int) {
+        val clamped = fps.coerceIn(EmojiSpriteSpec.MIN_FPS, EmojiSpriteSpec.MAX_FPS)
+        updateEmojiOptions(invalidateEncodedOutput = false) { options ->
+            options.copy(fps = clamped, hasExplicitFps = true)
+        }
+    }
+
+    fun setEmojiLoopStyle(loopStyle: EmojiLoopStyle) {
+        updateEmojiOptions(invalidateEncodedOutput = false) { options ->
+            options.copy(loopStyle = loopStyle, hasExplicitLoopStyle = true)
+        }
+    }
+
+    fun setEmojiAnimationStyle(animationStyle: EmojiAnimationStyle) {
+        updateEmojiOptions(invalidateEncodedOutput = false) { options ->
+            options.copy(animationStyle = animationStyle)
+        }
+    }
+
+    private inline fun updateEmojiOptions(
+        invalidateEncodedOutput: Boolean,
+        transformOptions: (EmojiUploadOptions) -> EmojiUploadOptions,
+    ) {
+        val current = _state.value
+        val existing = current.emojiOptions ?: return
+        if (current.isBusy) return
+        val updated = transformOptions(existing)
+        if (updated == existing) return
+        if (invalidateEncodedOutput) {
+            cachedPng = null
+            cachedFileName = null
+        }
+        lastSubmissionFailure = null
+        _state.value = current.copy(
+            emojiOptions = updated,
+            error = null,
+        )
+    }
+
     fun clearError() {
         _state.update { it.copy(error = null) }
     }
@@ -218,8 +284,10 @@ class PrintImageEditorScreenModel(
         val current = _state.value
         if (current.isBusy) return
         val currentSource = current.selectedSource()
+        val canDirectPassthrough = current.isAnimatedEmojiMode &&
+            isDirectPassthroughSpritePng(currentSource.source.bytes, current.prepared.originalSize)
+        val existingPng = cachedPng ?: if (canDirectPassthrough) currentSource.source.bytes else null
 
-        val existingPng = cachedPng
         _state.value = current.copy(
             phase = if (existingPng == null) EditorPhase.Processing else EditorPhase.Uploading,
             submissionProgress = null,
@@ -229,20 +297,36 @@ class PrintImageEditorScreenModel(
             var stage = if (existingPng == null) UploadStage.Processing else UploadStage.Uploading
             val previousFailure = lastSubmissionFailure
             try {
-                val png = existingPng ?: processor.render(
-                    source = currentSource.source,
-                    originalSize = current.prepared.originalSize,
-                    transform = current.transform,
-                    background = target.canvasBackground,
-                )
-                    .getOrThrow()
-                    .also {
-                        cachedPng = it
+                val png = if (existingPng != null) {
+                    if (cachedPng == null) {
+                        cachedPng = existingPng
                         cachedFileName = target.uploadFileName(
                             currentSource.source.fileName,
                             nowMillis(),
                         )
                     }
+                    existingPng
+                } else {
+                    val renderTransform = if (current.isAnimatedEmojiMode) {
+                        CropTransform()
+                    } else {
+                        current.transform
+                    }
+                    processor.render(
+                        source = currentSource.source,
+                        originalSize = current.prepared.originalSize,
+                        transform = renderTransform,
+                        background = target.canvasBackground,
+                    )
+                        .getOrThrow()
+                        .also {
+                            cachedPng = it
+                            cachedFileName = target.uploadFileName(
+                                currentSource.source.fileName,
+                                nowMillis(),
+                            )
+                        }
+                }
 
                 stage = UploadStage.Uploading
                 _state.update {
@@ -265,21 +349,23 @@ class PrintImageEditorScreenModel(
                         }
                     }
                 }
+                val uploadFileName = cachedFileName
+                    ?: target.uploadFileName(currentSource.source.fileName, nowMillis())
                 val submission = if (previousFailure != null) {
                     submitter.retry(
                         target = target,
                         imageBytes = png,
-                        fileName = cachedFileName
-                            ?: target.uploadFileName(currentSource.source.fileName, nowMillis()),
+                        fileName = uploadFileName,
                         previousFailure = previousFailure,
+                        emojiOptions = current.emojiOptions,
                         onProgress = progress,
                     )
                 } else {
                     submitter.submit(
                         target = target,
                         imageBytes = png,
-                        fileName = cachedFileName
-                            ?: target.uploadFileName(currentSource.source.fileName, nowMillis()),
+                        fileName = uploadFileName,
+                        emojiOptions = current.emojiOptions,
                         onProgress = progress,
                     )
                 }.getOrThrow()
@@ -410,4 +496,23 @@ private fun ImageEditorTarget.uploadFileName(sourceFileName: String, nowMillis: 
     }
     is ImageEditorTarget.WorldCover -> "world-cover-$nowMillis.png"
     is ImageEditorTarget.Gallery -> sourceFileName.ifBlank { "${tagType.value}-$nowMillis.png" }
+}
+
+private val PNG_SIGNATURE = byteArrayOf(
+    0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
+)
+
+internal fun isDirectPassthroughSpritePng(bytes: ByteArray, originalSize: ImageSize): Boolean {
+    if (originalSize.width != EmojiSpriteSpec.SPRITE_SHEET_SIZE ||
+        originalSize.height != EmojiSpriteSpec.SPRITE_SHEET_SIZE
+    ) {
+        return false
+    }
+    if (bytes.size < PNG_SIGNATURE.size || bytes.size > PrintImageLimits.MAX_GALLERY_ENCODED_OUTPUT_BYTES) {
+        return false
+    }
+    for (i in PNG_SIGNATURE.indices) {
+        if (bytes[i] != PNG_SIGNATURE[i]) return false
+    }
+    return true
 }

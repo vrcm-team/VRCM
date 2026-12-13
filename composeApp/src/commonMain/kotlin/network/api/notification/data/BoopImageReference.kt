@@ -1,6 +1,7 @@
 package io.github.vrcmteam.vrcm.network.api.notification.data
 
 import io.github.vrcmteam.vrcm.network.api.files.FileApi
+import io.github.vrcmteam.vrcm.network.api.files.data.EmojiSpriteSpec
 import io.github.vrcmteam.vrcm.network.api.inventory.data.InventoryItemData
 import io.github.vrcmteam.vrcm.network.api.inventory.data.InventoryTemplateAsset
 import io.github.vrcmteam.vrcm.network.api.inventory.data.InventoryTemplateData
@@ -26,6 +27,8 @@ data class BoopImageReference(
     val label: String? = null,
     /** Grid dimension (`2`, `4`, or `8`) when this image is a VRChat animated emoji sprite sheet; `1` for regular images. */
     val spriteGridSize: Int = 1,
+    /** Full playback specification when animated emoji metadata is available. */
+    val spriteSpec: EmojiSpriteSpec? = null,
 ) {
     /** File extension inferred from [previewUrl] for saving/sharing; VRChat image endpoints return PNG. */
     val inferredFileExtension: String
@@ -53,6 +56,12 @@ data class BoopImageReference(
             )
         }
         return copy(spriteGridSize = normalized)
+    }
+
+    /** Returns a copy updated with [spec] and matching grid size / CDN image resolution. */
+    fun withSpriteSpec(spec: EmojiSpriteSpec?): BoopImageReference {
+        if (spec == null) return this
+        return withSpriteGridSize(spec.gridSize).copy(spriteSpec = spec)
     }
 
     /** Returns true when this image matches any of the sender's known avatar or icon URLs. */
@@ -164,7 +173,11 @@ internal fun InventoryItemData.toBoopImageReference(): BoopImageReference? =
         metadataImageUrl = metadata?.imageUrl,
         metadataFileId = metadata?.fileId,
         metadataAssets = metadata?.assets.orEmpty(),
+        metadataAnimated = metadata?.animated == true,
         metadataFrames = metadata?.frames,
+        metadataFramesOverTime = metadata?.framesOverTime,
+        metadataLoopStyle = metadata?.loopStyle,
+        tags = tags,
     )
 
 /** Extracts a displayable Boop image from a VRChat inventory template definition. */
@@ -175,7 +188,10 @@ internal fun InventoryTemplateData.toBoopImageReference(): BoopImageReference? =
         metadataImageUrl = metadata.imageUrl,
         metadataFileId = metadata.fileId,
         metadataAssets = metadata.assets,
+        metadataAnimated = metadata.animated == true,
         metadataFrames = metadata.frames,
+        metadataFramesOverTime = metadata.framesOverTime,
+        metadataLoopStyle = metadata.loopStyle,
     )
 
 private fun resolveInventoryBoopImage(
@@ -184,10 +200,29 @@ private fun resolveInventoryBoopImage(
     metadataImageUrl: String?,
     metadataFileId: String?,
     metadataAssets: List<InventoryTemplateAsset>,
+    metadataAnimated: Boolean = false,
     metadataFrames: Int?,
+    metadataFramesOverTime: Int? = null,
+    metadataLoopStyle: String? = null,
+    tags: List<String> = emptyList(),
 ): BoopImageReference? {
     val label = name?.trim()?.takeIf(String::isNotEmpty)
-    val gridSize = resolveSpriteGridSize(frames = metadataFrames)
+    val effectiveTags = if (metadataAnimated) tags + EmojiSpriteSpec.ANIMATED_TAG else tags
+    val spriteSpec = EmojiSpriteSpec.fromFileMetadata(
+        frames = metadataFrames,
+        framesOverTime = metadataFramesOverTime,
+        loopStyle = metadataLoopStyle,
+        tags = effectiveTags,
+        name = name,
+    )
+    val gridSize = spriteSpec?.gridSize ?: resolveSpriteGridSize(
+        frames = metadataFrames,
+        tags = effectiveTags,
+        name = name,
+    )
+    fun BoopImageReference.applySpriteMetadata(): BoopImageReference =
+        spriteSpec?.let(::withSpriteSpec) ?: withSpriteGridSize(gridSize)
+
     sequenceOf(imageUrl, metadataImageUrl, metadataFileId)
         .mapNotNull { candidate ->
             resolveBoopImageCandidate(
@@ -197,7 +232,7 @@ private fun resolveInventoryBoopImage(
             )
         }
         .firstOrNull()
-        ?.let { return it.withSpriteGridSize(gridSize) }
+        ?.let { return it.applySpriteMetadata() }
 
     val preferredAssets = metadataAssets.sortedBy { asset ->
         when (asset.type.trim().lowercase()) {
@@ -210,12 +245,12 @@ private fun resolveInventoryBoopImage(
             candidate = asset.url,
             explicitVersion = null,
             label = label,
-        )?.let { return it.withSpriteGridSize(gridSize) }
+        )?.let { return it.applySpriteMetadata() }
         resolveBoopImageCandidate(
             candidate = asset.fileId,
             explicitVersion = null,
             label = label,
-        )?.let { return it.withSpriteGridSize(gridSize) }
+        )?.let { return it.applySpriteMetadata() }
     }
     return null
 }

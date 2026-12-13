@@ -42,13 +42,19 @@ class DesktopPlatformImageCodec : PlatformImageCodec {
             require(request.maxPixels > 0) { "maxPixels must be positive" }
             mapDesktopImageFailure(DesktopFailureOperation.DECODE) {
                 val coroutineContext = currentCoroutineContext().also { it.ensureActive() }
-                val result = withCodec(bytes) { codec, metadata ->
-                    ensureDesktopRasterCapability(metadata.format, metadata.orientedSize)
-                    val target = DecodeSizePlanner.plan(metadata.orientedSize, request)
-                    coroutineContext.ensureActive()
-                    check(target.pixelCount() <= PrintImageLimits.MAX_INTERMEDIATE_DECODE_PIXELS) {
-                        "Preview target exceeds the bounded raster limit"
+                val result = if (WindowsHeifDecoder.accepts(bytes)) {
+                    WindowsHeifDecoder.withBitmap(
+                        bytes,
+                        validateSize = { coroutineContext.ensureActive() },
+                    ) { bitmap, size ->
+                        coroutineContext.ensureActive()
+                        val target = planPreview(size, request)
+                        DecodedImage(renderRaster(bitmap, previewScale(size, target), target), size)
                     }
+                } else withCodec(bytes) { codec, metadata ->
+                    ensureDesktopRasterCapability(metadata.format, metadata.orientedSize)
+                    val target = planPreview(metadata.orientedSize, request)
+                    coroutineContext.ensureActive()
                     val bitmap = when (metadata.format) {
                         EncodedImageFormat.JPEG,
                         EncodedImageFormat.PNG -> renderImageIoPreview(bytes, metadata, target)
@@ -99,33 +105,39 @@ class DesktopPlatformImageCodec : PlatformImageCodec {
         ) {
             mapDesktopImageFailure(DesktopFailureOperation.RENDER) {
                 val coroutineContext = currentCoroutineContext().also { it.ensureActive() }
-                val metadata = withCodec(bytes) { _, metadata -> metadata }
-                coroutineContext.ensureActive()
-                if (metadata.orientedSize != request.originalSize) {
-                    throw PrintImageFailure.RenderFailed(
-                        IllegalArgumentException(
-                            "Original size ${request.originalSize} does not match " +
-                                    "image size ${metadata.orientedSize}",
-                        ),
-                    )
-                }
-                ensureDesktopRasterCapability(metadata.format, metadata.orientedSize)
-                val plan = CropRenderPlanner().plan(request)
-                check(plan.outputSize.pixelCount() <= PrintImageLimits.MAX_INTERMEDIATE_DECODE_PIXELS) {
-                    "Crop target exceeds the bounded raster limit"
-                }
-                val rendered = when (metadata.format) {
-                    EncodedImageFormat.JPEG,
-                    EncodedImageFormat.PNG -> renderImageIoCrop(bytes, metadata, plan)
-                    EncodedImageFormat.HEIF -> {
-                        if (planDesktopCropRaster(metadata.orientedSize) ==
-                            DesktopRasterStrategy.REJECT_UNSAFE_SOURCE
-                        ) {
-                            throw PrintImageFailure.DesktopRegionDecodeUnavailable
+                val rendered = if (WindowsHeifDecoder.accepts(bytes)) {
+                    WindowsHeifDecoder.withBitmap(
+                        bytes,
+                        validateSize = { size ->
+                            coroutineContext.ensureActive()
+                            validateCropSource(size, request)
+                        },
+                    ) { bitmap, _ ->
+                        coroutineContext.ensureActive()
+                        val plan = planCrop(request)
+                        Image.makeFromBitmap(bitmap).use { image ->
+                            renderHeifCrop(image, plan)
                         }
-                        renderEncodedCrop(bytes, metadata, plan)
                     }
-                    else -> throw PrintImageFailure.UnsupportedFormat()
+                } else {
+                    val metadata = withCodec(bytes) { _, metadata -> metadata }
+                    coroutineContext.ensureActive()
+                    validateCropSource(metadata.orientedSize, request)
+                    ensureDesktopRasterCapability(metadata.format, metadata.orientedSize)
+                    val plan = planCrop(request)
+                    when (metadata.format) {
+                        EncodedImageFormat.JPEG,
+                        EncodedImageFormat.PNG -> renderImageIoCrop(bytes, metadata, plan)
+                        EncodedImageFormat.HEIF -> {
+                            if (planDesktopCropRaster(metadata.orientedSize) ==
+                                DesktopRasterStrategy.REJECT_UNSAFE_SOURCE
+                            ) {
+                                throw PrintImageFailure.DesktopRegionDecodeUnavailable
+                            }
+                            renderEncodedCrop(bytes, metadata, plan)
+                        }
+                        else -> throw PrintImageFailure.UnsupportedFormat()
+                    }
                 }
                 handoffDesktopImageBitmap(rendered) {
                     coroutineContext.ensureActive()
@@ -182,16 +194,7 @@ class DesktopPlatformImageCodec : PlatformImageCodec {
                 subsampling = subsampling,
             )
                 .then(metadata.origin.toOrientedAffine(metadata.orientedSize))
-                .then(
-                    AffineTransform(
-                        scaleX = target.width.toDouble() / metadata.orientedSize.width,
-                        skewX = 0.0,
-                        translateX = 0.0,
-                        skewY = 0.0,
-                        scaleY = target.height.toDouble() / metadata.orientedSize.height,
-                        translateY = 0.0,
-                    ),
-                ),
+                .then(previewScale(metadata.orientedSize, target)),
             outputSize = target,
         )
     }
@@ -225,15 +228,23 @@ class DesktopPlatformImageCodec : PlatformImageCodec {
         decoded: BufferedImage,
         localToOutput: AffineTransform,
         outputSize: ImageSize,
-    ): ImageBitmap = decoded.toOwnedSkiaBitmap().use { decodedBitmap ->
+    ): ImageBitmap = decoded.toOwnedSkiaBitmap().use { bitmap ->
+        renderRaster(bitmap, localToOutput, outputSize)
+    }
+
+    private fun renderRaster(
+        bitmap: Bitmap,
+        localToOutput: AffineTransform,
+        outputSize: ImageSize,
+    ): ImageBitmap =
         Surface.makeRasterN32Premul(outputSize.width, outputSize.height).use { surface ->
             surface.canvas.clear(Color.TRANSPARENT)
-            Image.makeFromBitmap(decodedBitmap).use { image ->
+            Image.makeFromBitmap(bitmap).use { image ->
                 surface.canvas.concat(localToOutput.toSkiaMatrix())
                 surface.canvas.drawImageRect(
                     image,
-                    Rect.makeWH(decoded.width.toFloat(), decoded.height.toFloat()),
-                    Rect.makeWH(decoded.width.toFloat(), decoded.height.toFloat()),
+                    Rect.makeWH(bitmap.width.toFloat(), bitmap.height.toFloat()),
+                    Rect.makeWH(bitmap.width.toFloat(), bitmap.height.toFloat()),
                     SamplingMode.CATMULL_ROM,
                     null,
                     true,
@@ -243,7 +254,6 @@ class DesktopPlatformImageCodec : PlatformImageCodec {
                 snapshot.toOwnedComposeImageBitmap()
             }
         }
-    }
 
     private fun readImageIoRegion(
         bytes: ByteArray,
@@ -331,25 +341,29 @@ class DesktopPlatformImageCodec : PlatformImageCodec {
         bytes: ByteArray,
         metadata: ImageMetadata,
         plan: CropRenderPlan,
+    ): ImageBitmap = Image.makeFromEncoded(bytes).use { image ->
+        // Encoded Skia images apply the origin before exposing their dimensions.
+        check(image.width == metadata.orientedSize.width)
+        check(image.height == metadata.orientedSize.height)
+        renderHeifCrop(image, plan)
+    }
+
+    private fun renderHeifCrop(
+        image: Image,
+        plan: CropRenderPlan,
     ): ImageBitmap = Surface.makeRasterN32Premul(
         plan.outputSize.width,
         plan.outputSize.height,
     ).use { surface ->
         surface.canvas.clear(Color.TRANSPARENT)
-        Image.makeFromEncoded(bytes).use { image ->
-            // The source is already origin-normalized, so the shared crop affine consumes it directly.
-            check(image.width == metadata.orientedSize.width)
-            check(image.height == metadata.orientedSize.height)
-            val visible = plan.visibleSourceBounds
-            val anchorX = ((visible.left.toDouble() + visible.right) / 2.0)
-                .coerceIn(0.0, metadata.orientedSize.width.toDouble())
-            val anchorY = ((visible.top.toDouble() + visible.bottom) / 2.0)
-                .coerceIn(0.0, metadata.orientedSize.height.toDouble())
-            val localToOutput = plan.sourceToOutput.rebaseForDesktopSkia(anchorX, anchorY)
-
-            surface.canvas.concat(localToOutput.matrix)
-            surface.canvas.drawImage(image, localToOutput.drawX, localToOutput.drawY)
-        }
+        val visible = plan.visibleSourceBounds
+        val anchorX = ((visible.left.toDouble() + visible.right) / 2.0)
+            .coerceIn(0.0, image.width.toDouble())
+        val anchorY = ((visible.top.toDouble() + visible.bottom) / 2.0)
+            .coerceIn(0.0, image.height.toDouble())
+        val localToOutput = plan.sourceToOutput.rebaseForDesktopSkia(anchorX, anchorY)
+        surface.canvas.concat(localToOutput.matrix)
+        surface.canvas.drawImage(image, localToOutput.drawX, localToOutput.drawY)
         surface.makeImageSnapshot().use { snapshot ->
             snapshot.toOwnedComposeImageBitmap()
         }
@@ -678,6 +692,37 @@ internal fun planDesktopCropRaster(source: ImageSize): DesktopRasterStrategy =
     }
 
 private fun ImageSize.pixelCount(): Long = width.toLong() * height
+
+private fun planPreview(size: ImageSize, request: DecodeRequest): ImageSize =
+    DecodeSizePlanner.plan(size, request).also { target ->
+        check(target.pixelCount() <= PrintImageLimits.MAX_INTERMEDIATE_DECODE_PIXELS) {
+            "Preview target exceeds the bounded raster limit"
+        }
+    }
+
+private fun previewScale(source: ImageSize, target: ImageSize): AffineTransform = AffineTransform(
+    scaleX = target.width.toDouble() / source.width,
+    skewX = 0.0,
+    translateX = 0.0,
+    skewY = 0.0,
+    scaleY = target.height.toDouble() / source.height,
+    translateY = 0.0,
+)
+
+private fun validateCropSource(size: ImageSize, request: CropRenderRequest) {
+    if (size != request.originalSize) {
+        throw PrintImageFailure.RenderFailed(
+            IllegalArgumentException("Original size ${request.originalSize} does not match image size $size"),
+        )
+    }
+}
+
+private fun planCrop(request: CropRenderRequest): CropRenderPlan =
+    CropRenderPlanner().plan(request).also { plan ->
+        check(plan.outputSize.pixelCount() <= PrintImageLimits.MAX_INTERMEDIATE_DECODE_PIXELS) {
+            "Crop target exceeds the bounded raster limit"
+        }
+    }
 
 internal fun ensureDesktopRasterCapability(
     format: EncodedImageFormat,

@@ -40,6 +40,8 @@ class AuthKeyboardNavigationTest {
                         uiState = state,
                         onUsernameChange = { state = state.copy(username = it) },
                         onPasswordChange = { state = state.copy(password = it) },
+                        onBrowserLogin = {},
+                        onQrLogin = {},
                         onClick = {
                             submissions++
                             state = state.copy(btnIsLoading = true)
@@ -87,6 +89,8 @@ class AuthKeyboardNavigationTest {
                         uiState = state,
                         onUsernameChange = { state = state.copy(username = it) },
                         onPasswordChange = { state = state.copy(password = it) },
+                        onBrowserLogin = {},
+                        onQrLogin = {},
                         onClick = { submissions++ },
                     )
                 }

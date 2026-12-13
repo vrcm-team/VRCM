@@ -27,3 +27,6 @@ val LocalAppWindowWidthClass: ProvidableCompositionLocal<AppWindowWidthClass> =
  */
 val LocalAppContentSize: ProvidableCompositionLocal<DpSize> =
     staticCompositionLocalOf { DpSize.Zero }
+
+/** 窗口原生按钮覆盖内容时，左上区域需要保留的高度。 */
+internal val LocalWindowControlsTopInset = staticCompositionLocalOf { 0.dp }

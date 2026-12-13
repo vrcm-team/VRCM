@@ -24,6 +24,10 @@ class OfficialLinkServiceTest {
         val links = mapOf(
             "https://vrchat.com/home/user/usr_abc-123" to
                 OfficialLinkTarget(OfficialLinkType.User, "usr_abc-123"),
+            "https://vrchat.com/home/user/8JoV9XEdpo" to
+                OfficialLinkTarget(OfficialLinkType.User, "8JoV9XEdpo"),
+            "https://$VRCM_LINK_HOST/home/user/8JoV9XEdpo" to
+                OfficialLinkTarget(OfficialLinkType.User, "8JoV9XEdpo"),
             "https://vrchat.com/home/world/wrld_abc-123?ref=clipboard" to
                 OfficialLinkTarget(OfficialLinkType.World, "wrld_abc-123"),
             "https://www.vrchat.com/home/group/grp_abc-123/" to
@@ -111,6 +115,8 @@ class OfficialLinkServiceTest {
             "https://vrchat.com/home/user/wrld_abc-123",
             "https://vrchat.com/home/user/usr_abc-123/extra",
             "https://vrchat.com/home/user/usr_abc_123",
+            "https://vrchat.com/home/world/8JoV9XEdpo",
+            "https://vrchat.com/home/user/8JoV9XEdpo0",
             "not a link",
         )
 

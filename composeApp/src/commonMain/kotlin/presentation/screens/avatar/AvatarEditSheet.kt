@@ -119,33 +119,26 @@ internal fun AvatarEditSheet(
                 isPreparingCover = true
                 coverError = null
                 try {
-                    val bytes = file.readBoundedBytes(AvatarCoverLimits.MAX_FILE_BYTES)
-                    when (val validation = validateAvatarCover(file.name, bytes)) {
-                        AvatarCoverValidation.FileTooLarge -> {
-                            coverError = locale.avatarEditFileTooLarge
+                    val source = readSelectedImage(file.name) {
+                        file.readBoundedBytes(AvatarCoverLimits.MAX_FILE_BYTES)
+                    }.getOrElse { failure ->
+                        coverError = if (failure is PrintImageFailure.FileTooLarge) {
+                            locale.avatarEditFileTooLarge
+                        } else {
+                            locale.avatarEditReadFailed
                         }
-                        AvatarCoverValidation.UnsupportedFormat -> {
-                            coverError = locale.avatarEditUnsupportedFormat
-                        }
-                        is AvatarCoverValidation.Valid -> {
-                            val source = SelectedImage(
-                                fileName = validation.cover.fileName,
-                                bytes = validation.cover.bytes,
-                            )
-                            val prepared = imageProcessor.prepare(source).getOrElse { failure ->
-                                if (failure is CancellationException) throw failure
-                                coverError = (failure as? PrintImageFailure)
-                                    ?.localizedMessage(locale)
-                                    ?: locale.avatarEditReadFailed
-                                return@launch
-                            }
-                            onEditCover(source, prepared)
-                        }
+                        return@launch
                     }
+                    val prepared = imageProcessor.prepare(source).getOrElse { failure ->
+                        if (failure is CancellationException) throw failure
+                        coverError = (failure as? PrintImageFailure)
+                            ?.localizedMessage(locale)
+                            ?: locale.avatarEditReadFailed
+                        return@launch
+                    }
+                    onEditCover(source, prepared)
                 } catch (error: CancellationException) {
                     throw error
-                } catch (_: PrintImageFailure.FileTooLarge) {
-                    coverError = locale.avatarEditFileTooLarge
                 } catch (_: Exception) {
                     coverError = locale.avatarEditReadFailed
                 } finally {

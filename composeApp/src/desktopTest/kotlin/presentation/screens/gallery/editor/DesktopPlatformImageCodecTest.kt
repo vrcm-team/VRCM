@@ -4,6 +4,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asComposeImageBitmap
 import androidx.compose.ui.graphics.asSkiaBitmap
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.asContextElement
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.Color
@@ -17,6 +18,8 @@ import org.jetbrains.skia.impl.Stats
 import java.awt.image.BufferedImage
 import java.awt.image.DataBufferByte
 import java.io.ByteArrayOutputStream
+import java.util.concurrent.ConcurrentHashMap
+import java.util.function.BiFunction
 import javax.imageio.ImageIO
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -193,51 +196,29 @@ class DesktopPlatformImageCodecTest {
     }
 
     @Test
-    fun cancelledImageBitmapHandoffClosesOwnedPixels() {
+    fun cancelledImageBitmapHandoffClosesOwnedPixels() = withSkiaOwnershipStats { allocated ->
         val cancellation = CancellationException("cancelled")
-        val previousEnabled = Stats.enabled
-        Stats.enabled = true
-        Stats.allocated.clear()
-        try {
-            val bitmap = createOwnedImageBitmap()
-
-            val thrown = assertFailsWith<CancellationException> {
-                handoffDesktopImageBitmap(bitmap) { throw cancellation }
-            }
-
-            assertSame(cancellation, thrown)
-            assertEquals(0, Stats.allocated["Bitmap"] ?: 0)
-        } finally {
-            Stats.allocated.clear()
-            Stats.enabled = previousEnabled
+        val bitmap = createOwnedImageBitmap()
+        val thrown = assertFailsWith<CancellationException> {
+            handoffDesktopImageBitmap(bitmap) { throw cancellation }
         }
+        assertSame(cancellation, thrown)
+        assertEquals(0, allocated["Bitmap"] ?: 0)
     }
 
     @Test
-    fun successfulImageBitmapHandoffKeepsOwnedPixelsOpen() {
-        val previousEnabled = Stats.enabled
-        Stats.enabled = true
-        Stats.allocated.clear()
-        try {
-            val bitmap = createOwnedImageBitmap()
-
+    fun successfulImageBitmapHandoffKeepsOwnedPixelsOpen() = withSkiaOwnershipStats { allocated ->
+        val bitmap = createOwnedImageBitmap()
+        bitmap.asSkiaBitmap().use {
             assertSame(bitmap, handoffDesktopImageBitmap(bitmap) {})
-            assertEquals(1, Stats.allocated["Bitmap"] ?: 0)
-
-            bitmap.asSkiaBitmap().close()
-            assertEquals(0, Stats.allocated["Bitmap"] ?: 0)
-        } finally {
-            Stats.allocated.clear()
-            Stats.enabled = previousEnabled
+            assertEquals(1, allocated["Bitmap"] ?: 0)
         }
+        assertEquals(0, allocated["Bitmap"] ?: 0)
     }
 
     @Test
-    fun promptCancellationAfterWorkerCompletionClosesOwnedPixels() {
-        val previousEnabled = Stats.enabled
-        Stats.enabled = true
-        Stats.allocated.clear()
-        try {
+    fun promptCancellationAfterWorkerCompletionClosesOwnedPixels() =
+        withSkiaOwnershipStats { allocated ->
             val workerDispatcher = QueuedTestDispatcher()
             val cancellation = CancellationException("cancelled")
             val bitmap = createOwnedImageBitmap()
@@ -252,12 +233,8 @@ class DesktopPlatformImageCodecTest {
             }
 
             assertIs<CancellationException>(result.exceptionOrNull())
-            assertEquals(0, Stats.allocated["Bitmap"] ?: 0)
-        } finally {
-            Stats.allocated.clear()
-            Stats.enabled = previousEnabled
+            assertEquals(0, allocated["Bitmap"] ?: 0)
         }
-    }
 
     @Test
     fun pngRoundTripPreservesDimensions() = runBlocking {
@@ -511,59 +488,47 @@ class DesktopPlatformImageCodecTest {
     }
 
     @Test
-    fun repeatedDecodeAndRenderCloseTemporarySkiaResources() = runBlocking {
+    fun repeatedDecodeAndRenderCloseTemporarySkiaResources() {
         val source = ImageSize(80, 60)
         val png = createFourColorImage(source, EncodedImageFormat.PNG)
         val request = CropRenderRequest(source, CropTransform(zoom = 1.5f), ImageSize(40, 30))
-        val previousEnabled = Stats.enabled
-        Stats.enabled = true
-        Stats.allocated.clear()
-        try {
+        withSkiaOwnershipStats { allocated ->
             repeat(12) {
                 val preview = codec.decode(
                     png,
                     DecodeRequest(maxDimension = 50, maxPixels = 2_000L),
-                ).bitmap
-                val crop = codec.renderCrop(png, request)
-
-                assertColorNear(Color.RED, preview.asSkiaBitmap().getColor(5, 5), tolerance = 8)
-                assertEquals(request.outputSize.width, crop.width)
-                preview.asSkiaBitmap().close()
-                crop.asSkiaBitmap().close()
+                ).bitmap.asSkiaBitmap()
+                preview.use {
+                    codec.renderCrop(png, request).asSkiaBitmap().use { crop ->
+                        assertColorNear(Color.RED, preview.getColor(5, 5), tolerance = 8)
+                        assertEquals(request.outputSize.width, crop.width)
+                    }
+                }
             }
 
             listOf("Data", "Codec", "Image", "Surface", "Bitmap").forEach { resource ->
-                assertEquals(0, Stats.allocated[resource] ?: 0, "$resource ownership imbalance")
+                assertEquals(0, allocated[resource] ?: 0, "$resource ownership imbalance")
             }
-        } finally {
-            Stats.allocated.clear()
-            Stats.enabled = previousEnabled
         }
     }
 
     @Test
-    fun returnedBitmapOwnsPixelsAfterSnapshotCloses() = runBlocking {
+    fun returnedBitmapOwnsPixelsAfterSnapshotCloses() {
         val source = ImageSize(80, 60)
         val png = createFourColorImage(source, EncodedImageFormat.PNG)
-        val previousEnabled = Stats.enabled
-        Stats.enabled = true
-        Stats.allocated.clear()
-        try {
+        withSkiaOwnershipStats { allocated ->
             val rendered = codec.renderCrop(
                 png,
                 CropRenderRequest(source, CropTransform(), ImageSize(40, 30)),
-            )
+            ).asSkiaBitmap()
 
-            assertColorNear(Color.RED, rendered.asSkiaBitmap().getColor(5, 5), tolerance = 8)
-            assertEquals(0, Stats.allocated["Image"] ?: 0, "snapshot must be closed")
-            assertEquals(0, Stats.allocated["Surface"] ?: 0, "surface must be closed")
-            assertEquals(1, Stats.allocated["Bitmap"] ?: 0, "only returned pixels stay owned")
-
-            rendered.asSkiaBitmap().close()
-            assertEquals(0, Stats.allocated["Bitmap"] ?: 0)
-        } finally {
-            Stats.allocated.clear()
-            Stats.enabled = previousEnabled
+            rendered.use {
+                assertColorNear(Color.RED, rendered.getColor(5, 5), tolerance = 8)
+                assertEquals(0, allocated["Image"] ?: 0, "snapshot must be closed")
+                assertEquals(0, allocated["Surface"] ?: 0, "surface must be closed")
+                assertEquals(1, allocated["Bitmap"] ?: 0, "only returned pixels stay owned")
+            }
+            assertEquals(0, allocated["Bitmap"] ?: 0)
         }
     }
 
@@ -594,6 +559,30 @@ class DesktopPlatformImageCodecTest {
             )
         }
         Unit
+    }
+}
+
+private fun withSkiaOwnershipStats(test: suspend (Map<String, Int>) -> Unit) {
+    val tracking = ThreadLocal<Boolean>()
+    // Skiko counts cleaner callbacks even for objects allocated before statistics were enabled.
+    val allocated = object : ConcurrentHashMap<String, Int>() {
+        override fun merge(
+            key: String,
+            value: Int,
+            remappingFunction: BiFunction<in Int, in Int, out Int?>,
+        ): Int? = if (tracking.get() == true) super.merge(key, value, remappingFunction) else this[key]
+    }
+    val previousEnabled = Stats.enabled
+    val previousAllocated = Stats.allocated
+    val previousNativeCalls = Stats.nativeCalls
+    Stats.allocated = allocated
+    Stats.enabled = true
+    try {
+        runBlocking(tracking.asContextElement(true)) { test(allocated) }
+    } finally {
+        Stats.enabled = previousEnabled
+        Stats.allocated = previousAllocated
+        Stats.nativeCalls = previousNativeCalls
     }
 }
 

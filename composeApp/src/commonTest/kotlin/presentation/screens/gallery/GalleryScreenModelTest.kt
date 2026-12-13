@@ -87,6 +87,50 @@ class GalleryScreenModelTest : MainDispatcherTest() {
         assertFalse(model.hasSelection(FileTagType.Gallery))
     }
 
+    @Test
+    fun emojiRefreshEnrichesAnimatedSpriteMetadataOnceAndSkipsStaticFiles() {
+        val animatedEmoji = file(
+            id = "file_anim",
+            tags = listOf("emoji", "emojianimated"),
+        )
+        val staticEmoji = file(
+            id = "file_static",
+            tags = listOf("emoji"),
+        )
+        val dataSource = FakeGalleryDataSource().apply {
+            filesByTag[FileTagType.Emoji] = listOf(animatedEmoji, staticEmoji)
+            fileInfoById["file_anim"] = io.github.vrcmteam.vrcm.network.api.files.data.FileResponse(
+                id = "file_anim",
+                name = "dance.png",
+                ownerId = "usr_test",
+                mimeType = "image/png",
+                extension = ".png",
+                versions = emptyList(),
+                tags = listOf("emoji", "emojianimated"),
+                frames = 12,
+                framesOverTime = 20,
+                loopStyle = "pingpong",
+            )
+        }
+        val model = createModel(dataSource)
+
+        model.refreshFiles(FileTagType.Emoji)
+        assertEquals(listOf("file_anim"), dataSource.fileInfoRequests)
+        assertEquals(
+            io.github.vrcmteam.vrcm.network.api.files.data.EmojiSpriteSpec(
+                frames = 12,
+                fps = 20,
+                loopStyle = io.github.vrcmteam.vrcm.network.api.files.data.EmojiLoopStyle.PingPong,
+            ),
+            model.spriteSpecOf(animatedEmoji),
+        )
+        assertEquals(null, model.spriteSpecOf(staticEmoji))
+
+        // Second refresh should reuse cached resolution instead of re-fetching /files/{id}.
+        model.refreshFiles(FileTagType.Emoji)
+        assertEquals(listOf("file_anim"), dataSource.fileInfoRequests)
+    }
+
     private fun createModel(
         dataSource: FakeGalleryDataSource = FakeGalleryDataSource(),
     ) = GalleryScreenModel(
@@ -100,8 +144,10 @@ private data class FileRequest(val tagType: FileTagType, val n: Int, val offset:
 
 private class FakeGalleryDataSource : GalleryDataSource {
     val filesByTag = mutableMapOf<FileTagType, List<FileData>>()
+    val fileInfoById = mutableMapOf<String, io.github.vrcmteam.vrcm.network.api.files.data.FileResponse>()
     var prints: List<PrintData> = emptyList()
     val fileRequests = mutableListOf<FileRequest>()
+    val fileInfoRequests = mutableListOf<String>()
     val deletedFileIds = mutableListOf<String>()
     val deletedPrintIds = mutableListOf<String>()
 
@@ -112,6 +158,13 @@ private class FakeGalleryDataSource : GalleryDataSource {
         return filesByTag[tagType].orEmpty()
     }
 
+    override suspend fun getFileInfo(
+        fileId: String,
+    ): Result<io.github.vrcmteam.vrcm.network.api.files.data.FileResponse?> {
+        fileInfoRequests += fileId
+        return Result.success(fileInfoById[fileId])
+    }
+
     override suspend fun getPrints(n: Int, offset: Int): List<PrintData> = prints
 
     override suspend fun uploadImage(
@@ -119,6 +172,7 @@ private class FakeGalleryDataSource : GalleryDataSource {
         fileName: String,
         mimeType: String,
         tagType: FileTagType,
+        emojiOptions: io.github.vrcmteam.vrcm.network.api.files.data.EmojiUploadOptions?,
     ): Result<FileData> = Result.failure(IllegalStateException("upload result not configured"))
 
     override suspend fun deleteFile(id: String) {
@@ -130,13 +184,16 @@ private class FakeGalleryDataSource : GalleryDataSource {
     }
 }
 
-private fun file(id: String) = FileData(
+private fun file(
+    id: String,
+    tags: List<String> = emptyList(),
+) = FileData(
     id = id,
     name = "$id.png",
     ownerId = "usr_test",
     mimeType = "image/png",
     extension = ".png",
     animationStyle = null,
-    tags = emptyList(),
+    tags = tags,
     versions = emptyList(),
 )
