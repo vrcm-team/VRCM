@@ -723,7 +723,7 @@ class OfficialLinkPromptControllerTest {
         runCurrent()
 
         // A link noticed in the clipboard is only a suggestion until the user confirms it.
-        controller.inspectClipboard("https://vrchat.com/home/group/grp_clip")
+        controller.inspectClipboard("https://vrchat.com/home/group/grp_00000000-0000-0000-0000-000000000003")
         runCurrent()
         assertEquals(listOf<Pair<OfficialLinkEntry, String?>>(OfficialLinkEntry.Link to link, OfficialLinkEntry.Scan to scanned), opened)
 

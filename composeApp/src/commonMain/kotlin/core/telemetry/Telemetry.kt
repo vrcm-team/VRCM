@@ -25,8 +25,19 @@ interface Telemetry {
     /** 上报自定义事件。Firebase 限制事件名为字母、数字和下划线，最长 40 个字符。 */
     fun logEvent(name: String, params: Map<String, String> = emptyMap())
 
-    /** 记录一个被捕获、但值得排查的异常，在 Crashlytics 里显示为非致命问题。 */
-    fun recordException(throwable: Throwable)
+    /**
+     * 设置一项上下文：同时写成 Analytics 的用户属性和 Crashlytics 的自定义字段，之后的统计和崩溃报告都会带上。
+     * Analytics 限制 [key] 最长 24 个字符、[value] 最长 36 个字符；取值只能是有限的几种，不能放用户内容。
+     */
+    fun setContext(key: String, value: String)
+
+    /**
+     * 记录一个被捕获、但值得排查的异常，在 Crashlytics 里显示为非致命问题。
+     *
+     * @param stackSource 用谁的堆栈上报。默认是 [throwable] 自己；为了去掉个人信息而重新构造的异常，
+     *   传入原始异常，Crashlytics 就仍按原来的出错位置分组。
+     */
+    fun recordException(throwable: Throwable, stackSource: Throwable = throwable)
 }
 
 object NoOpTelemetry : Telemetry {
@@ -34,5 +45,6 @@ object NoOpTelemetry : Telemetry {
     override fun setUsageAnalyticsEnabled(enabled: Boolean) = Unit
     override fun logScreen(screenName: String) = Unit
     override fun logEvent(name: String, params: Map<String, String>) = Unit
-    override fun recordException(throwable: Throwable) = Unit
+    override fun setContext(key: String, value: String) = Unit
+    override fun recordException(throwable: Throwable, stackSource: Throwable) = Unit
 }

@@ -18,6 +18,8 @@ interface IosTelemetryBridge {
 
     fun logEvent(name: String, params: Map<String, String>)
 
+    fun setContext(key: String, value: String)
+
     /**
      * 把一个 Kotlin 异常记录到 Crashlytics。
      *
@@ -36,14 +38,16 @@ class IosTelemetry(private val bridge: IosTelemetryBridge) : Telemetry {
 
     override fun logEvent(name: String, params: Map<String, String>) = bridge.logEvent(name, params)
 
-    override fun recordException(throwable: Throwable) = record(throwable)
+    override fun setContext(key: String, value: String) = bridge.setContext(key, value)
+
+    override fun recordException(throwable: Throwable, stackSource: Throwable) = record(throwable, stackSource)
 
     @OptIn(ExperimentalNativeApi::class)
-    private fun record(throwable: Throwable) {
+    private fun record(throwable: Throwable, stackSource: Throwable = throwable) {
         bridge.recordException(
             typeName = throwable::class.qualifiedName ?: "Throwable",
             reason = throwable.reasonWithCauses(),
-            stackAddresses = throwable.getStackTraceAddresses(),
+            stackAddresses = stackSource.getStackTraceAddresses(),
         )
     }
 

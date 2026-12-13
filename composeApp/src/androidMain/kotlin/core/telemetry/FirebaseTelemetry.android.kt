@@ -35,7 +35,13 @@ class FirebaseTelemetry(context: Context) : Telemetry {
         analytics.logEvent(name, Bundle().apply { params.forEach { (key, value) -> putString(key, value) } })
     }
 
-    override fun recordException(throwable: Throwable) {
+    override fun setContext(key: String, value: String) {
+        analytics.setUserProperty(key, value)
+        crashlytics.setCustomKey(key, value)
+    }
+
+    override fun recordException(throwable: Throwable, stackSource: Throwable) {
+        if (stackSource !== throwable) throwable.stackTrace = stackSource.stackTrace
         crashlytics.recordException(throwable)
     }
 

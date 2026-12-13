@@ -5,6 +5,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.vrcmteam.vrcm.core.shared.SharedFlowCentre
+import io.github.vrcmteam.vrcm.core.telemetry.NoOpTelemetry
+import io.github.vrcmteam.vrcm.core.telemetry.Telemetry
+import io.github.vrcmteam.vrcm.core.telemetry.TelemetryEvents
 import io.github.vrcmteam.vrcm.network.api.attributes.AuthState
 import io.github.vrcmteam.vrcm.presentation.compoments.ToastText
 import io.github.vrcmteam.vrcm.presentation.extensions.onApiFailure
@@ -31,7 +34,11 @@ import org.koin.core.logger.Logger
 class AuthScreenModel(
     private val authService: AuthService,
     private val logger: Logger,
+    private val telemetry: Telemetry = NoOpTelemetry,
 ) : ViewModel() {
+
+    /** 本次登录使用的方式；登录卡片切到已登录时据此上报一次 login 事件，然后清空。 */
+    private var loginMethod: String? = null
 
     private val _uiState = mutableStateOf(authService.accountDto().run {
         AuthUIState(
@@ -89,6 +96,10 @@ class AuthScreenModel(
     }
 
     fun onCardStateChange(cardState: AuthCardPage) {
+        if (cardState == AuthCardPage.Authed) {
+            loginMethod?.let { telemetry.logEvent(TelemetryEvents.LOGIN, mapOf("method" to it)) }
+            loginMethod = null
+        }
         _uiState.value = when (cardState) {
             AuthCardPage.Login -> {
                 _uiState.value.copy(
@@ -147,6 +158,7 @@ class AuthScreenModel(
             username = account?.username.orEmpty(),
             password = account?.password.orEmpty(),
         )
+        loginMethod = "saved_account"
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 onCardStateChange(authService.beginAccountLogin(userId).toCardPage())
@@ -194,6 +206,7 @@ class AuthScreenModel(
         if (_uiState.value.btnIsLoading) return
         cancelBrowserLogin()
         cancelQrLogin()
+        loginMethod = "password"
         val username = _uiState.value.username.trim()
         val password = _uiState.value.password.trim()
         if (password.isEmpty() || username.isEmpty()) {
@@ -246,6 +259,7 @@ class AuthScreenModel(
         if (_uiState.value.btnIsLoading) return
         cancelBrowserLogin()
         cancelQrLogin()
+        loginMethod = provider.name.lowercase()
         accountAddition?.close()
         val addition = authService.startAccountAddition(canAddAccount ?: { true })
         accountAddition = addition
@@ -307,6 +321,7 @@ class AuthScreenModel(
         if (_uiState.value.btnIsLoading) return
         cancelBrowserLogin()
         cancelQrLogin()
+        loginMethod = "qr"
         accountAddition?.close()
         val addition = authService.startAccountAddition(canAddAccount ?: { true })
         accountAddition = addition

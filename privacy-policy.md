@@ -57,9 +57,9 @@ On Android and iOS, VRCM takes part in a User Experience Improvement Program. It
 
 The program gathers anonymous information of the following kinds:
 
-- **App usage:** which parts of VRCM are opened, how long the app is used, and how content was opened, such as from a shared link, a QR code, the clipboard, or a notification, including which VRCM feature created a shared link. Only the type of screen or content is recorded, never the user, world, group, or other content itself.
-- **Stability:** when the app crashes or meets an unexpected error, technical details of the problem and the part of the app that was open at the time.
-- **Device and app information:** such as device model, operating-system version, app version, language, and an approximate region derived from the network connection.
+- **App usage:** which parts of VRCM are opened, how long the app is used, which main features are used (such as signing in and the sign-in method, sharing, favorites, and exporting or importing statistics), and how content was opened, such as from a shared link, a QR code, the clipboard, or a notification, including which VRCM feature created a shared link. Only the type of screen or content is recorded, never the user, world, group, or other content itself.
+- **Stability:** when the app crashes or meets an unexpected error, technical details of the problem and the part of the app that was open at the time. When VRCM cannot read a response from VRChat, it reports which kind of request failed and a short description of the error, with identifiers and the response content removed.
+- **Device and app information:** such as device model, operating-system version, app version, language, where the app was installed from (GitHub, Google Play, or the App Store), whether you are signed in, whether background monitoring is on, and an approximate region derived from the network connection.
 - **Random identifiers:** created by the app or the operating system, used only to count devices and sessions. They are reset when the app is reinstalled or its data is cleared.
 
 The program does not gather your VRChat account, user name, friends, messages, login credentials, or the content you view. It does not use advertising identifiers and does not track you across other companies' apps or websites.

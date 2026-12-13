@@ -21,6 +21,7 @@ private const val RATE_LIMIT_MAX_DELAY_MILLIS = 60_000L
 internal fun HttpClientConfig<*>.configureApiClient(
     apiNoticeCenter: ApiNoticeCenter,
     webSocketJson: Json = Json,
+    onResponseParseError: (sanitized: Throwable, original: Throwable) -> Unit = { _, _ -> },
     retryDelay: (suspend (Long) -> Unit)? = null,
 ) {
     defaultRequest { url.takeFrom(VRC_API_URL) }
@@ -48,6 +49,12 @@ internal fun HttpClientConfig<*>.configureApiClient(
         validateResponse { response ->
             if (response.status == HttpStatusCode.TooManyRequests) {
                 apiNoticeCenter.publish(ApiNotice.RateLimited)
+            }
+        }
+        // 只上报响应解析失败：它通常说明 VRChat 改了接口格式。断网、超时、HTTP 错误码属于正常情况，不上报
+        handleResponseExceptionWithRequest { cause, request ->
+            apiResponseParseError(cause, request.url.encodedPath)?.let { (sanitized, original) ->
+                onResponseParseError(sanitized, original)
             }
         }
     }

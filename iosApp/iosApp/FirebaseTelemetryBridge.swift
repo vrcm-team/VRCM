@@ -32,6 +32,11 @@ final class FirebaseTelemetryBridge: NSObject, IosTelemetryBridge {
         Analytics.logEvent(name, parameters: params)
     }
 
+    func setContext(key: String, value: String) {
+        Analytics.setUserProperty(value, forName: key)
+        Crashlytics.crashlytics().setCustomValue(value, forKey: key)
+    }
+
     func recordException(typeName: String, reason: String, stackAddresses: [KotlinLong]) {
         let model = ExceptionModel(name: typeName, reason: reason)
         model.stackTrace = stackAddresses.map { StackFrame(address: UInt(truncatingIfNeeded: $0.int64Value)) }
