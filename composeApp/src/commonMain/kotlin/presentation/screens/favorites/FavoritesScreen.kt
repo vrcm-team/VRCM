@@ -54,7 +54,7 @@ import io.github.vrcmteam.vrcm.presentation.designsystem.AppTabRow
 import io.github.vrcmteam.vrcm.presentation.designsystem.AppText
 import io.github.vrcmteam.vrcm.presentation.extensions.animateScrollToFirst
 import io.github.vrcmteam.vrcm.presentation.extensions.currentNavigator
-import io.github.vrcmteam.vrcm.presentation.navigation.AppRoute
+import io.github.vrcmteam.vrcm.presentation.navigation.AppListRoute
 import io.github.vrcmteam.vrcm.presentation.navigation.HandleBackNavigation
 import io.github.vrcmteam.vrcm.presentation.screens.avatar.AvatarProfileScreen
 import io.github.vrcmteam.vrcm.presentation.screens.avatar.currentSessionDeletedAvatarIds
@@ -78,7 +78,7 @@ import kotlinx.serialization.Serializable
 import org.koin.compose.viewmodel.koinViewModel
 
 @Serializable
-object FavoritesScreen : AppRoute {
+object FavoritesScreen : AppListRoute {
         @Composable
     override fun Content() {
         val navigator = currentNavigator

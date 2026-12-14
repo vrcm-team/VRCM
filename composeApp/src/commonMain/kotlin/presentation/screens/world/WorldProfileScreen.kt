@@ -191,9 +191,7 @@ class WorldProfileScreen(
                                 ToastText.Success(localeStrings.worldDeleteSuccess)
                             }
                         )
-                        if (currentNavigator.lastItem == this@WorldProfileScreen) {
-                            currentNavigator.pop()
-                        }
+                        currentNavigator.popIfCurrent(this@WorldProfileScreen)
                     }
                     WorldDeletionNotice.Failed -> SharedFlowCentre.toastText.emit(
                         ToastText.Error(localeStrings.worldDeleteFailed)
