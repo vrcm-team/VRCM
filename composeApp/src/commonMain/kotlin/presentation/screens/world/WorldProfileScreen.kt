@@ -1022,7 +1022,7 @@ private fun ColumnScope.InfoArea(
         // 发布时间
         worldProfileVo.publicationDate.toWorldDisplayDate()?.let { add(Triple(AppIcons.Publish, it, strings.worldProfilePublishDate)) }
         // 更新时间
-        worldProfileVo.updatedAt.toWorldDisplayDate()?.let { add(Triple(AppIcons.DateRange, it, strings.worldProfileUpdateDate)) }
+        worldProfileVo.updatedAt.toWorldDisplayDate()?.let { add(Triple(AppIcons.Refresh, it, strings.worldProfileUpdateDate)) }
         // 创建时间
         worldProfileVo.createdAt.toWorldDisplayDate()?.let { add(Triple(AppIcons.DateRange, it, strings.worldProfileCreatedDate)) }
         // 实验室发布日期
