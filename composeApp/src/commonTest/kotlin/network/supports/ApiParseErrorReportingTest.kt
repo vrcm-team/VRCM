@@ -12,6 +12,7 @@ import io.ktor.http.headersOf
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -54,6 +55,28 @@ class ApiParseErrorReportingTest {
         assertFalse("many" in message, message)
         assertFalse("JSON input" in message, message)
         client.close()
+    }
+
+    @Test
+    fun legacyUserIdsWithoutPrefixAreRemovedFromTheEndpoint() {
+        // Old VRChat accounts use a 10-character ID with no `usr_` prefix.
+        val cases = mapOf(
+            "/api/1/users/8JoV9XEdpo/groups" to "/api/1/users/:id/groups",
+            "/api/1/profile/8JoV9XEdpo" to "/api/1/profile/:id",
+            "/api/1/message/8JoV9XEdpo/message/3" to "/api/1/message/:id/message/3",
+            "/api/1/user/8JoV9XEdpo/economy/balance" to "/api/1/user/:id/economy/balance",
+            "/api/1/prints/user/8JoV9XEdpo" to "/api/1/prints/user/:id",
+            "/api/1/invite/8JoV9XEdpo" to "/api/1/invite/:id",
+            "/api/1/requestInvite/8JoV9XEdpo" to "/api/1/requestInvite/:id",
+            "/api/1/groups/grp_0123abcd-4567/members/8JoV9XEdpo" to "/api/1/groups/:id/members/:id",
+            // Fixed endpoints under the same words keep their name.
+            "/api/1/auth/user/favoritelimits" to "/api/1/auth/user/favoritelimits",
+        )
+        cases.forEach { (path, expected) ->
+            val (sanitized, _) = apiResponseParseError(SerializationException("broken"), path)
+                ?: fail("A serialization error should be reported")
+            assertEquals("$expected: broken", sanitized.message, path)
+        }
     }
 
     @Test

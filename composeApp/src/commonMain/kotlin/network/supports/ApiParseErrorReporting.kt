@@ -25,7 +25,9 @@ internal fun apiResponseParseError(cause: Throwable, path: String): Pair<ApiResp
         .replace(CONTENT_ID, ":id")
         .trim()
         .take(MAX_DESCRIPTION_LENGTH)
-    val endpoint = path.substringBefore('?').replace(CONTENT_ID, ":id")
+    val endpoint = path.substringBefore('?')
+        .replace(USER_ID_SEGMENT, "$1:id")
+        .replace(CONTENT_ID, ":id")
     return ApiResponseParseException("$endpoint: $description") to serializationError
 }
 
@@ -42,6 +44,15 @@ private fun Throwable.findSerializationError(): SerializationException? {
 
 /** VRChat 的各类 ID：`usr_…`、`wrld_…`、`avtr_…`、`file_…`、`grp_…` 等前缀加一段字母数字。 */
 private val CONTENT_ID = Regex("""\b[a-z]{2,6}_[A-Za-z0-9-]{6,}""")
+
+/**
+ * 接口路径里放用户 ID 的那一段。老账号的用户 ID 是 10 位字母数字、没有 `usr_` 前缀，[CONTENT_ID] 认不出来，
+ * 所以按位置替换：从接口根路径开始的 `users/`、`user/`、`prints/user/`、`profile/`、`message/`、`invite/`、`requestInvite/`，
+ * 以及 `groups/…/members/` 后面的那一段。只从根路径匹配，`auth/user/favoritelimits` 这类固定接口名不受影响。
+ */
+private val USER_ID_SEGMENT = Regex(
+    """^((?:/api/1)?/(?:users|user|prints/user|profile|message|invite|requestInvite|groups/[^/]+/members)/)[^/]+"""
+)
 
 /** 错误消息里用单引号括起来的实际取值。 */
 private val QUOTED_LITERAL = Regex("""'[^']*'""")

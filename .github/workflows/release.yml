@@ -149,7 +149,7 @@ jobs:
           [[ "$actual" == "$ANDROID_SIGNING_CERT_SHA256" ]] || { echo 'The keystore is not the formal VRCM signing key.'; exit 1; }
           printf 'store_file=%s\nstore_pass=%s\nkey_alias=%s\nkey_pass=%s\n' \
             "$RUNNER_TEMP/vrcm-release.jks" "$ANDROID_STORE_PASSWORD" "$ANDROID_KEY_ALIAS" "$ANDROID_KEY_PASSWORD" > local.properties
-      # 遥测默认开启且不可关闭，正式包必须带上 Firebase 配置，缺 Secret 时直接失败而不是发出不上报的包
+      # 正式包必须带上 Firebase 配置（崩溃报告始终开启，使用统计可在设置里关闭），缺 Secret 时直接失败而不是发出不上报的包
       - name: Write the Firebase config
         env:
           FIREBASE_ANDROID_CONFIG_BASE64: ${{ secrets.FIREBASE_ANDROID_CONFIG_BASE64 }}
