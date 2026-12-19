@@ -8,17 +8,18 @@ import kotlin.test.assertFalse
 
 class WebSocketMessageTest {
     @Test
-    fun sessionRejectionFrameIsClassifiedWithoutExposingCredentials() {
+    fun tokenRejectionFrameDoesNotClaimTheSessionExpired() {
         val credential = "authcookie_sensitive"
         val message = Json { ignoreUnknownKeys = true }.decodeFromString<WebSocketMessage>(
             """{"err":"authToken doesn't correspond with an active session","authToken":"$credential","ip":"127.0.0.1"}"""
         )
 
-        val error = assertFailsWith<WebSocketSessionRejectedException> {
+        // The pipeline sends this for a valid session reached from another IP; treating it as an expired
+        // session logs in again in a loop and finally signs the user out.
+        val error = assertFailsWith<WebSocketTokenRejectedException> {
             message.requireEvent()
         }
 
-        assertEquals("Pipeline rejected the authenticated session", error.message)
         assertFalse(error.message.orEmpty().contains(credential))
     }
 

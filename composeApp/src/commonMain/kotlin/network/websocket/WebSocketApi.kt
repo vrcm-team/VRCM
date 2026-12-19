@@ -100,10 +100,12 @@ class WebSocketApi(
                     parameter("auth", token)
                 }) {
                 connectedSessionToken.value = sessionToken
-                markConnected()
                 try {
                     while (true) {
                         val othersMessage = receiveDeserialized<WebSocketMessage>().requireEvent()
+                        // The pipeline accepts the handshake and only then sends a rejection frame, so the
+                        // connection counts as established once a real event arrives, not at the handshake.
+                        markConnected()
                         SharedFlowCentre.emitWebSocket(
                             AccountWebSocketEvent(sessionToken, othersMessage)
                         )
