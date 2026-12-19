@@ -1,5 +1,6 @@
 package io.github.vrcmteam.vrcm.presentation.compoments
 
+import io.github.vrcmteam.vrcm.service.OfficialLinkEntry
 import io.github.vrcmteam.vrcm.service.OfficialLinkRequest
 import io.github.vrcmteam.vrcm.service.OfficialLinkTarget
 import io.github.vrcmteam.vrcm.service.parseOfficialClipboardTarget
@@ -39,6 +40,8 @@ internal class OfficialLinkPromptController<T>(
     private val onResolved: (T) -> Unit,
     private val onExternalConsumed: (OfficialLinkRequest) -> Unit,
     private val isOperationCurrent: (OfficialLinkOperation) -> Boolean = { true },
+    /** Called once when a link is accepted for opening, before it is resolved; used for attribution. */
+    private val onOpened: (OfficialLinkTarget, OfficialLinkEntry, String?) -> Unit = { _, _, _ -> },
     initialSnapshot: OfficialLinkPromptSnapshot? = null,
 ) {
     private val _state = MutableStateFlow(
@@ -119,6 +122,7 @@ internal class OfficialLinkPromptController<T>(
         }
 
         markInspected(target.key())
+        onOpened(target, request.entry, request.url)
         startResolution(newOperation(target = target, externalRequest = request))
     }
 
@@ -126,6 +130,7 @@ internal class OfficialLinkPromptController<T>(
         val operation = (_state.value as? OfficialLinkPromptState.ClipboardConfirmation)
             ?.operation
             ?: return
+        onOpened(operation.target, OfficialLinkEntry.Clipboard, null)
         startResolution(operation)
     }
 

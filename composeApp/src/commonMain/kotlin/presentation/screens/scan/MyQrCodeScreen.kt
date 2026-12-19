@@ -36,6 +36,7 @@ import io.github.vrcmteam.vrcm.presentation.supports.AppIcons
 import io.github.vrcmteam.vrcm.presentation.compoments.currentContentShareUrl
 import io.github.vrcmteam.vrcm.service.AuthService
 import io.github.vrcmteam.vrcm.service.OfficialLinkType
+import io.github.vrcmteam.vrcm.service.ShareLinkSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
@@ -164,7 +165,7 @@ internal fun MyQrCodeCard(
 ) {
     val qrColors = AppTheme.colors
     val gradient = if (qrColors.isDark) MyQrCodeGradientDark else MyQrCodeGradientLight
-    val qrPainter = rememberQrCodePainter(currentContentShareUrl(OfficialLinkType.User, userId), colored, gradient, qrColors.label) {
+    val qrPainter = rememberQrCodePainter(currentContentShareUrl(OfficialLinkType.User, userId, ShareLinkSource.MyQrCode), colored, gradient, qrColors.label) {
         shapes {
             darkPixel = if (colored) QrPixelShape.circle() else QrPixelShape.square()
             frame = QrFrameShape.roundCorners(.25f)

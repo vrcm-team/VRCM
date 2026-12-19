@@ -1,5 +1,6 @@
 package io.github.vrcmteam.vrcm.di.modules
 
+import io.github.vrcmteam.vrcm.core.telemetry.Telemetry
 import io.github.vrcmteam.vrcm.network.api.appstore.AppStoreApi
 import io.github.vrcmteam.vrcm.network.api.avatars.AvatarModerationApi
 import io.github.vrcmteam.vrcm.network.api.avatars.AvatarsApi
@@ -76,10 +77,12 @@ internal fun createNetworkJson() = Json {
 }
 
 private val apiClientDefinition: Definition<HttpClient> = {
+    val telemetry = get<Telemetry>()
     HttpClient {
         configureApiClient(
             apiNoticeCenter = get(),
             webSocketJson = get(),
+            onResponseParseError = telemetry::recordException,
         )
         // api的json序列化器
         install(ContentNegotiation) {

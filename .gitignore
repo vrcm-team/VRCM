@@ -22,3 +22,7 @@ captures
 **/xcshareddata/WorkspaceSettings.xcsettings
 .vscode
 .hotswan/
+
+# Firebase 配置文件由 CI 从 Secrets 写出，不进仓库
+composeApp/google-services.json
+iosApp/iosApp/GoogleService-Info.plist

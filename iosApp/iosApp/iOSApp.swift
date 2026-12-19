@@ -4,7 +4,7 @@ import ComposeApp
 struct iOSApp: App {
     @UIApplicationDelegateAdaptor(ScanAppDelegate.self) private var appDelegate
     init(){
-        MainViewControllerKt.StartKoin()
+        MainViewControllerKt.StartKoin(telemetryBridge: FirebaseTelemetryBridge.configureIfAvailable())
     }
     var body: some Scene {
         WindowGroup {

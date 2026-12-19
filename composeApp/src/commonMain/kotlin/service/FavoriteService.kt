@@ -2,6 +2,9 @@ package io.github.vrcmteam.vrcm.service
 
 import io.github.vrcmteam.vrcm.core.shared.AccountSessionToken
 import io.github.vrcmteam.vrcm.core.shared.SharedFlowCentre
+import io.github.vrcmteam.vrcm.core.telemetry.NoOpTelemetry
+import io.github.vrcmteam.vrcm.core.telemetry.Telemetry
+import io.github.vrcmteam.vrcm.core.telemetry.TelemetryEvents
 import io.github.vrcmteam.vrcm.network.api.attributes.FavoriteGroupVisibility
 import io.github.vrcmteam.vrcm.network.api.attributes.FavoriteType
 import io.github.vrcmteam.vrcm.network.api.favorite.FavoriteApi
@@ -127,6 +130,7 @@ class FavoriteService(
     private val favoriteApi: FavoriteApi,
     private val favoriteLocalDao: FavoriteLocalDao,
     private val logger: Logger? = null,
+    private val telemetry: Telemetry = NoOpTelemetry,
 ) {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -307,7 +311,7 @@ class FavoriteService(
         groupName: String,
     ): FavoriteData {
         val localName = localGroupName(favoriteType)
-        return if (groupName == localName) {
+        val added = if (groupName == localName) {
             val current = favoriteLocalDao.load(favoriteType)
             if (!current.contains(favoriteId)) {
                 favoriteLocalDao.save(favoriteType, current + favoriteId)
@@ -325,6 +329,8 @@ class FavoriteService(
                 tag = groupName
             )
         }
+        telemetry.logEvent(TelemetryEvents.FAVORITE_ADD, mapOf("content_type" to favoriteType.value))
+        return added
     }
 
 
@@ -343,6 +349,7 @@ class FavoriteService(
         } else {
             favoriteApi.deleteFavorite(favorite.id)
         }
+        telemetry.logEvent(TelemetryEvents.FAVORITE_REMOVE, mapOf("content_type" to (type?.value ?: favorite.type)))
     }
 
     internal suspend fun commitFavoriteRemoval(

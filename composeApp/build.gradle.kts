@@ -13,6 +13,13 @@ plugins {
     alias(libs.plugins.androidxRoom)
 }
 
+// Firebase 配置文件不进仓库：正式发版由 CI 从 Secrets 写出 composeApp/google-services.json。
+// 文件不存在时（fork 或本地开发）不应用这两个插件，应用照常编译，运行时遥测退回空实现。
+if (file("google-services.json").isFile) {
+    apply(plugin = libs.plugins.googleServices.get().pluginId)
+    apply(plugin = libs.plugins.firebaseCrashlytics.get().pluginId)
+}
+
 kotlin {
 
     jvm("desktop")
@@ -45,6 +52,10 @@ kotlin {
             implementation(libs.awebp)
 
             implementation(libs.ktor.client.okhttp)
+
+            implementation(project.dependencies.platform(libs.firebase.bom))
+            implementation(libs.firebase.analytics)
+            implementation(libs.firebase.crashlytics)
         }
 
         androidUnitTest.dependencies {

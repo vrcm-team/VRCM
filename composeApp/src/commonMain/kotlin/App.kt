@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.lifecycle.Lifecycle
@@ -25,6 +26,8 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.navigation3.scene.Scene
 import io.github.vrcmteam.vrcm.core.shared.SharedFlowCentre
+import io.github.vrcmteam.vrcm.core.telemetry.Telemetry
+import io.github.vrcmteam.vrcm.core.telemetry.TelemetryContext
 import io.github.vrcmteam.vrcm.presentation.animations.AuthAnimeToHomeTransition
 import io.github.vrcmteam.vrcm.presentation.animations.HomeToAuthAnimeTransition
 import io.github.vrcmteam.vrcm.presentation.animations.fadeScreenTransition
@@ -49,6 +52,7 @@ import io.github.vrcmteam.vrcm.presentation.navigation.HandleBackNavigation
 import io.github.vrcmteam.vrcm.presentation.navigation.LocalBackNavigationPolicy
 import io.github.vrcmteam.vrcm.presentation.navigation.LocalNavigator
 import io.github.vrcmteam.vrcm.presentation.navigation.rememberAppNavigator
+import io.github.vrcmteam.vrcm.presentation.navigation.telemetryScreenName
 import io.github.vrcmteam.vrcm.presentation.adaptive.LocalAppContentSize
 import io.github.vrcmteam.vrcm.presentation.adaptive.LocalAppWindowWidthClass
 import io.github.vrcmteam.vrcm.presentation.adaptive.LocalWindowControlsTopInset
@@ -105,7 +109,19 @@ fun App(
         val friendLocationPagerModel = koinInject<FriendLocationPagerModel>()
         val friendActivityService = koinInject<FriendActivityService>()
         val platform = koinInject<AppPlatform>()
+        val telemetry = koinInject<Telemetry>()
+        // 只在栈顶页面类型变化时上报；同一类型换参数（例如从一个用户页跳到另一个用户页）不重复计数
+        val currentScreenName = navigator.lastItem.telemetryScreenName
+        LaunchedEffect(currentScreenName) {
+            telemetry.logScreen(currentScreenName)
+        }
         SettingsProvider {
+            // 设置是使用统计开关的唯一来源：启动时和每次修改后同步给 Firebase
+            val usageAnalyticsEnabled = LocalSettingsState.current.value.usageAnalyticsEnabled
+            LaunchedEffect(usageAnalyticsEnabled) {
+                telemetry.setUsageAnalyticsEnabled(usageAnalyticsEnabled)
+            }
+            TelemetryContextSync(telemetry, platform)
             val backgroundMonitoringEnabled = rememberUpdatedState(
                 LocalSettingsState.current.value.backgroundFriendMonitoringEnabled
             )
@@ -189,6 +205,31 @@ fun App(
                 }
             }
         }
+    }
+}
+
+/** 把分发渠道、界面语言、登录状态等上下文同步给遥测，之后的统计和崩溃报告都会带上；变化时重新设置。 */
+@Composable
+private fun TelemetryContextSync(telemetry: Telemetry, platform: AppPlatform) {
+    val settings = LocalSettingsState.current.value
+    val loggedIn = SharedFlowCentre.currentSession.collectAsState().value != null
+    LaunchedEffect(platform) {
+        val channel = when (platform.updateSource) {
+            AppUpdateSource.GitHub -> "github"
+            is AppUpdateSource.GooglePlay -> "google_play"
+            is AppUpdateSource.AppStore -> "app_store"
+            null -> return@LaunchedEffect
+        }
+        telemetry.setContext(TelemetryContext.DISTRIBUTION_CHANNEL, channel)
+    }
+    LaunchedEffect(settings.languageTag) {
+        telemetry.setContext(TelemetryContext.APP_LANGUAGE, settings.languageTag.tag)
+    }
+    LaunchedEffect(settings.backgroundFriendMonitoringEnabled) {
+        telemetry.setContext(TelemetryContext.BACKGROUND_MONITORING, settings.backgroundFriendMonitoringEnabled.toString())
+    }
+    LaunchedEffect(loggedIn) {
+        telemetry.setContext(TelemetryContext.LOGGED_IN, loggedIn.toString())
     }
 }
 
