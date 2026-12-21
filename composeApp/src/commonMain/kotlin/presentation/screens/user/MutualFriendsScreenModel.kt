@@ -1,5 +1,6 @@
 package io.github.vrcmteam.vrcm.presentation.screens.user
 
+import io.github.vrcmteam.vrcm.network.supports.displayMessage
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -50,7 +51,7 @@ class MutualFriendsScreenModel(
                         hasLoadedSuccessfully = true
                     }
                     .onFailure { error ->
-                        val message = error.message.orEmpty()
+                        val message = error.displayMessage.orEmpty()
                         logger.error(message)
                         SharedFlowCentre.toastText.emit(ToastText.Error(message))
                         errorMessage = message

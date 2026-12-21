@@ -1,5 +1,6 @@
 package io.github.vrcmteam.vrcm.presentation.screens.user
 
+import io.github.vrcmteam.vrcm.network.supports.displayMessage
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -98,9 +99,9 @@ internal fun ImageInviteDialog(
                 ) {
                     val error = state.error
                     val reason = if (error is VRCApiException && error.code > 0) {
-                        "[${error.code}] ${error.message.orEmpty()}".trimEnd()
+                        "[${error.code}] ${error.displayMessage.orEmpty()}".trimEnd()
                     } else {
-                        error.message
+                        error.displayMessage
                     }
                     if (!reason.isNullOrBlank()) {
                         SelectionContainer {

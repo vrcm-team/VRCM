@@ -40,7 +40,10 @@ internal class OfficialLinkPromptController<T>(
     private val onResolved: (T) -> Unit,
     private val onExternalConsumed: (OfficialLinkRequest) -> Unit,
     private val isOperationCurrent: (OfficialLinkOperation) -> Boolean = { true },
-    /** Called once when a link is accepted for opening, before it is resolved; used for attribution. */
+    /**
+     * Called once per link the user opens, before it is resolved; used for attribution.
+     * An external request resumed after [pause] keeps its ID and is not reported again.
+     */
     private val onOpened: (OfficialLinkTarget, OfficialLinkEntry, String?) -> Unit = { _, _, _ -> },
     initialSnapshot: OfficialLinkPromptSnapshot? = null,
 ) {
@@ -53,6 +56,8 @@ internal class OfficialLinkPromptController<T>(
     private var isAuthenticated = false
     private var nextOperationId = initialSnapshot?.nextOperationId ?: 0L
     private var lastInspectedTargetKey = initialSnapshot?.lastInspectedTargetKey
+    /** ID of the last external request passed to [onOpened], so resuming the same request does not count twice. */
+    private var lastOpenedExternalRequestId: Long? = null
     private var pendingRestoredExternalFailure = (initialSnapshot?.state as? OfficialLinkPromptState.Failure)
         ?.operation
         ?.takeIf { it.externalRequest != null }
@@ -122,7 +127,10 @@ internal class OfficialLinkPromptController<T>(
         }
 
         markInspected(target.key())
-        onOpened(target, request.entry, request.url)
+        if (request.id != lastOpenedExternalRequestId) {
+            lastOpenedExternalRequestId = request.id
+            onOpened(target, request.entry, request.url)
+        }
         startResolution(newOperation(target = target, externalRequest = request))
     }
 

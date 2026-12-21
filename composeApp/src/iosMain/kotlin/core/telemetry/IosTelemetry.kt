@@ -1,5 +1,6 @@
 package io.github.vrcmteam.vrcm.core.telemetry
 
+import io.github.vrcmteam.vrcm.network.supports.ApiResponseParseException
 import kotlin.experimental.ExperimentalNativeApi
 import kotlin.native.ReportUnhandledExceptionHook
 import kotlin.native.getStackTraceAddresses
@@ -66,16 +67,24 @@ class IosTelemetry(private val bridge: IosTelemetryBridge) : Telemetry {
     }
 }
 
-/** 异常消息加上整条 cause 链的类型和消息；Crashlytics 的 ExceptionModel 没有 cause 字段，只能拼进 reason。 */
+/**
+ * 异常和整条 cause 链的类型名；Crashlytics 的 ExceptionModel 没有 cause 字段，只能拼进 reason。
+ *
+ * 不拼异常消息：消息可能带出接口返回的内容、用户名或 ID，而崩溃报告在用户退出体验改进计划后仍会发送。
+ * 定位问题靠类型和堆栈。唯一的例外是 [ApiResponseParseException]，它的消息是专门去掉个人信息后构造的。
+ */
 private fun Throwable.reasonWithCauses(): String = buildString {
-    append(message.orEmpty())
+    if (this@reasonWithCauses is ApiResponseParseException) {
+        append(message.orEmpty())
+    } else {
+        append(this@reasonWithCauses::class.qualifiedName ?: "Throwable")
+    }
     var cause = cause
     // cause 链理论上可能成环，限制层数避免死循环
     var depth = 0
     while (cause != null && depth < MAX_CAUSE_DEPTH) {
         append("\nCaused by: ")
         append(cause::class.qualifiedName ?: "Throwable")
-        cause.message?.let { append(": ").append(it) }
         cause = cause.cause
         depth++
     }

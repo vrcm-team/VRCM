@@ -1,5 +1,6 @@
 package io.github.vrcmteam.vrcm.presentation.screens.home.pager
 
+import io.github.vrcmteam.vrcm.network.supports.displayMessage
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -1101,7 +1102,7 @@ class FriendListPagerModel(
                 throw cancelled
             } catch (e: Exception) {
                 if (acceptsAccount(sessionToken, generation)) {
-                    _refreshErrors.update { it + (tabIndex to e.message.orEmpty()) }
+                    _refreshErrors.update { it + (tabIndex to e.displayMessage.orEmpty()) }
                     showFavoriteError(favoriteLocale?.favoritesGroupLoadFailed, e)
                 }
             } finally {
@@ -1127,7 +1128,7 @@ class FriendListPagerModel(
             return
         }
         if (acceptsAccount(sessionToken, generation)) {
-            _refreshErrors.update { it + (favoriteType.tabIndex to error.message.orEmpty()) }
+            _refreshErrors.update { it + (favoriteType.tabIndex to error.displayMessage.orEmpty()) }
             showFavoriteError(favoriteLocale?.favoritesGroupLoadFailed, error)
         }
     }
@@ -1930,7 +1931,7 @@ class FriendListPagerModel(
         }.onFailure { error ->
             if (error is CancellationException) throw error
             if (acceptsAccount(sessionToken, generation)) {
-                _refreshErrors.update { it + (1 to error.message.orEmpty()) }
+                _refreshErrors.update { it + (1 to error.displayMessage.orEmpty()) }
                 showFavoriteError(favoriteLocale?.favoritesLoadFailed, error)
             }
         }
@@ -1956,7 +1957,7 @@ class FriendListPagerModel(
         }.onFailure { error ->
             if (error is CancellationException) throw error
             if (acceptsAccount(sessionToken, generation)) {
-                _refreshErrors.update { it + (2 to error.message.orEmpty()) }
+                _refreshErrors.update { it + (2 to error.displayMessage.orEmpty()) }
                 showFavoriteError(favoriteLocale?.favoritesLoadFailed, error)
             }
         }
@@ -1995,7 +1996,7 @@ class FriendListPagerModel(
         }.onFailure {
             if (it is CancellationException) throw it
             if (acceptsAccount(sessionToken, generation)) {
-                _refreshErrors.update { errors -> errors + (2 to it.message.orEmpty()) }
+                _refreshErrors.update { errors -> errors + (2 to it.displayMessage.orEmpty()) }
                 showFavoriteError(favoriteLocale?.favoriteAvatarsLoadFailed, it)
             }
         }
@@ -2019,7 +2020,7 @@ class FriendListPagerModel(
             if (!acceptsAccount(sessionToken, generation)) return
             result.onSuccess { avatar -> favoritedAvatarMap[avatar.id] = avatar }
                 .onFailure { error ->
-                    _refreshErrors.update { it + (2 to error.message.orEmpty()) }
+                    _refreshErrors.update { it + (2 to error.displayMessage.orEmpty()) }
                     showFavoriteError(favoriteLocale?.favoriteAvatarsLoadFailed, error)
                 }
         }
@@ -2091,7 +2092,7 @@ class FriendListPagerModel(
             throw e
         } catch (e: Exception) {
             if (acceptsAccount(sessionToken, generation)) {
-                _refreshErrors.update { errors -> errors + (1 to e.message.orEmpty()) }
+                _refreshErrors.update { errors -> errors + (1 to e.displayMessage.orEmpty()) }
                 showFavoriteError(favoriteLocale?.favoriteWorldsLoadFailed, e)
             }
         }
@@ -2119,7 +2120,7 @@ class FriendListPagerModel(
             if (!acceptsAccount(sessionToken, generation)) return
             result.onSuccess { world -> favoritedWorldMap[key] = world }
                 .onFailure { error ->
-                    _refreshErrors.update { it + (1 to error.message.orEmpty()) }
+                    _refreshErrors.update { it + (1 to error.displayMessage.orEmpty()) }
                     showFavoriteError(favoriteLocale?.favoriteWorldsLoadFailed, error)
                 }
         }

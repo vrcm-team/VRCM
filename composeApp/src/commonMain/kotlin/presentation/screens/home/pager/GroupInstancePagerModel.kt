@@ -1,5 +1,6 @@
 package io.github.vrcmteam.vrcm.presentation.screens.home.pager
 
+import io.github.vrcmteam.vrcm.network.supports.displayMessage
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.vrcmteam.vrcm.core.shared.AccountSessionToken
@@ -100,7 +101,7 @@ class GroupInstancePagerModel(
                 _state.value = _state.value.copy(
                     isLoading = false,
                     hasLoaded = true,
-                    error = error.message.orEmpty(),
+                    error = error.displayMessage.orEmpty(),
                 )
             }
         }

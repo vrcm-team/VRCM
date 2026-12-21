@@ -1,5 +1,6 @@
 package io.github.vrcmteam.vrcm.presentation.screens.world
 
+import io.github.vrcmteam.vrcm.network.supports.displayMessage
 import io.github.vrcmteam.vrcm.core.shared.AccountSessionToken
 import io.github.vrcmteam.vrcm.core.shared.AuthenticatedAccount
 import io.github.vrcmteam.vrcm.core.shared.SharedFlowCentre
@@ -289,7 +290,7 @@ internal class WorldPublicationStateModel(
                     isChanging = false,
                     blockReason = WorldPublicationBlockReason.RefreshRequired,
                 )
-                _notices.emit(WorldPublicationNotice.RefreshFailed(error.message))
+                _notices.emit(WorldPublicationNotice.RefreshFailed(error.displayMessage))
                 return@launch
             }
             if (refreshedWorld.id != verified.worldId) {

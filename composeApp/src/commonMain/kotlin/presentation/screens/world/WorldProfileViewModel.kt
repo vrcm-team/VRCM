@@ -1,5 +1,6 @@
 package io.github.vrcmteam.vrcm.presentation.screens.world
 
+import io.github.vrcmteam.vrcm.network.supports.displayMessage
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.vrcmteam.vrcm.core.shared.SharedFlowCentre
@@ -584,7 +585,7 @@ class WorldProfileScreenModel internal constructor(
     }
 
     private suspend fun emitInstanceCloseFailure(error: Throwable, strings: LocaleStrings) {
-        val message = error.message
+        val message = error.displayMessage
             ?.takeIf { it.isNotBlank() }
             ?.let { "${strings.instanceCloseFailed}: $it" }
             ?: strings.instanceCloseFailed
@@ -1017,7 +1018,7 @@ class WorldProfileScreenModel internal constructor(
                             onFailure = {
                                 SharedFlowCentre.toastText.emit(
                                     ToastText.Error(
-                                        strings.instanceCreateSuccessButInviteFailed + ": ${it.message}"
+                                        strings.instanceCreateSuccessButInviteFailed + ": ${it.displayMessage}"
                                     )
                                 )
                             },

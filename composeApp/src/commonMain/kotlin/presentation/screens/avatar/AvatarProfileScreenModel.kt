@@ -1,5 +1,6 @@
 package io.github.vrcmteam.vrcm.presentation.screens.avatar
 
+import io.github.vrcmteam.vrcm.network.supports.displayMessage
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.vrcmteam.vrcm.core.shared.AccountSessionToken
@@ -977,7 +978,7 @@ class AvatarProfileScreenModel internal constructor(
                         validation.value = AvatarValidation.Banned
                         _notices.emit(AvatarProfileNotice.Banned)
                     } else {
-                        _notices.emit(AvatarProfileNotice.SelectionFailed(error.message))
+                        _notices.emit(AvatarProfileNotice.SelectionFailed(error.displayMessage))
                     }
                 }
             isSelecting.value = false
@@ -1108,7 +1109,7 @@ class AvatarProfileScreenModel internal constructor(
                     onFailure = { error ->
                         if (error is CancellationException) throw error
                         if (acceptsStylesResponse(response.sessionToken, avatarId, generation)) {
-                            stylesLoadState.value = AvatarStylesLoadState.Failed(error.message)
+                            stylesLoadState.value = AvatarStylesLoadState.Failed(error.displayMessage)
                         }
                     },
                 )
@@ -1184,7 +1185,7 @@ class AvatarProfileScreenModel internal constructor(
                                     )
                                 ) {
                                     _notices.emit(
-                                        AvatarProfileNotice.MetadataSaveFailed(error.message)
+                                        AvatarProfileNotice.MetadataSaveFailed(error.displayMessage)
                                     )
                                 }
                             },

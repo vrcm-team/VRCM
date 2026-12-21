@@ -1,5 +1,6 @@
 package io.github.vrcmteam.vrcm.presentation.screens.world
 
+import io.github.vrcmteam.vrcm.network.supports.displayMessage
 import io.github.vrcmteam.vrcm.core.shared.AccountSessionToken
 import io.github.vrcmteam.vrcm.core.shared.AuthenticatedAccount
 import io.github.vrcmteam.vrcm.network.api.worlds.WorldsApi
@@ -222,7 +223,7 @@ internal class WorldMetadataEditStateModel(
                     onFailure = { error ->
                         if (error is CancellationException) throw error
                         if (accepts(response.sessionToken, worldId)) {
-                            _notices.tryEmit(WorldMetadataEditNotice.SaveFailed(error.message))
+                            _notices.tryEmit(WorldMetadataEditNotice.SaveFailed(error.displayMessage))
                         }
                     },
                 )

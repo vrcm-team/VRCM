@@ -732,4 +732,35 @@ class OfficialLinkPromptControllerTest {
         assertEquals(OfficialLinkEntry.Clipboard to null, opened.last())
         assertEquals(3, opened.size)
     }
+
+    @Test
+    fun anExternalRequestResumedAfterTheScannerIsAttributedOnlyOnce() = runTest {
+        val completion = CompletableDeferred<Result<String>>()
+        val resolved = mutableListOf<String>()
+        var openedCount = 0
+        val controller = OfficialLinkPromptController(
+            scope = this,
+            resolve = { completion.await() },
+            onResolved = resolved::add,
+            onExternalConsumed = {},
+            onOpened = { _, _, _ -> openedCount++ },
+        )
+        controller.updateAuthentication(true)
+        val request = OfficialLinkRequest(1, "https://vrchat.com/home/user/usr_waiting")
+
+        controller.openExternal(request)
+        runCurrent()
+        // Opening the scanner mid-resolution pauses the request; returning resumes the same one.
+        controller.pause()
+        controller.openExternal(request)
+        completion.complete(Result.success("profile"))
+        runCurrent()
+        assertEquals(listOf("profile"), resolved)
+        assertEquals(1, openedCount)
+
+        // The same URL opened again from outside is a new request and counts again.
+        controller.openExternal(OfficialLinkRequest(2, request.url))
+        runCurrent()
+        assertEquals(2, openedCount)
+    }
 }
