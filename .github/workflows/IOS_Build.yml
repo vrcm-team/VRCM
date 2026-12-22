@@ -16,7 +16,8 @@ concurrency:
 
 jobs:
   build:
-    runs-on: macos-latest
+    # 与正式 IPA 构建使用同一 Intel 镜像，避开 ARM64 运行器排队，目标仍为 iOS ARM64。
+    runs-on: macos-26-intel
 
     steps:
       - uses: actions/checkout@v6
@@ -33,6 +34,7 @@ jobs:
       - name: Build iOS Framework with Gradle
         # 验证 Kotlin/Native 编译与 Framework 链接，不生成或签名 IPA。
         run: |
+          xcodebuild -version
           ./gradlew :composeApp:linkDebugFrameworkIosArm64 --stacktrace --max-workers=1 \
             -Dorg.gradle.jvmargs="-Xmx2048M -Dfile.encoding=UTF-8" \
             -Pkotlin.daemon.jvmargs=-Xmx4096M

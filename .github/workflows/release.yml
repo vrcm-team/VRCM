@@ -293,9 +293,9 @@ jobs:
   ios:
     if: ${{ !inputs.build_run && (!inputs.platform || inputs.platform == 'all' || inputs.platform == 'apple') }}
     needs: prepare
-    # The standard Intel runner has 14 GB RAM; the ARM runner has only 7 GB.
+    # Firebase 13 requires Xcode 26.2+. The Intel runner provides 14 GB for Kotlin/Native.
     # iphoneos still targets ARM64, independently of the host architecture.
-    runs-on: macos-15-intel
+    runs-on: macos-26-intel
     timeout-minutes: 120
     env:
       VERSION: ${{ needs.prepare.outputs.version }}
@@ -325,6 +325,7 @@ jobs:
         run: |
           set -euo pipefail
           echo "Runner memory: $(sysctl -n hw.memsize) bytes"
+          xcodebuild -version
           chmod +x gradlew
           xcodebuild -project iosApp/iosApp.xcodeproj -scheme iosApp \
             -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
