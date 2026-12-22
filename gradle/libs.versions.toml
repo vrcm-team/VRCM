@@ -1,6 +1,6 @@
 [versions]
-app-code = "11"
-app-version = "1.1.6"
+app-code = "12"
+app-version = "1.1.7"
 app-name = "VRCM"
 app-packageName = "io.github.vrcmteam.vrcm"
 agp = "8.10.1"
