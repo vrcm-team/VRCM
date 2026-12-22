@@ -857,7 +857,7 @@ class FriendListPagerModel(
         return favoriteService.favoritesByGroup(favoriteType).value.values
             .flatten()
             .asSequence()
-            .filter { it.type == favoriteType.value }
+            .filter { FavoriteType.fromApiValue(it.type) == favoriteType }
             .map { favorite ->
                 val selectionId = when (favoriteType) {
                     World -> favorite.id
@@ -1315,7 +1315,7 @@ class FriendListPagerModel(
     }
 
     fun canClearFavoriteGroup(group: FavoriteGroupData): Boolean {
-        val favoriteType = group.favoriteTypeOrNull() ?: return false
+        val favoriteType = group.favoriteType ?: return false
         val sessionToken = activeSessionToken?.takeIf(SharedFlowCentre::isCurrentSession) ?: return false
         if (group.ownerId == "local" || group.ownerId != sessionToken.userId) return false
         if (group.clearKey() in unresolvedFavoriteGroupClears.value) return false
@@ -1326,7 +1326,7 @@ class FriendListPagerModel(
 
     fun openFavoriteGroupClearConfirmation(group: FavoriteGroupData) {
         if (_favoriteGroupClearState.value.isClearing || !canClearFavoriteGroup(group)) return
-        val favoriteType = group.favoriteTypeOrNull() ?: return
+        val favoriteType = group.favoriteType ?: return
         val sessionToken = activeSessionToken ?: return
         val target = favoriteService.favoritesByGroup(favoriteType).value.entries.firstOrNull {
             (currentGroup, favorites) ->
@@ -1376,7 +1376,7 @@ class FriendListPagerModel(
         val state = _favoriteGroupClearState.value
         val group = state.group ?: return
         if (state.isClearing || favoriteGroupClearJob?.isActive == true) return
-        val favoriteType = group.favoriteTypeOrNull() ?: return
+        val favoriteType = group.favoriteType ?: return
         val requestToken = activeSessionToken?.takeIf(SharedFlowCentre::isCurrentSession) ?: return
         if (group.ownerId != requestToken.userId || group.ownerId == "local") return
 
@@ -1450,8 +1450,8 @@ class FriendListPagerModel(
 
     private fun applyFavoriteGroupClearToLists(
         commit: FavoriteGroupClearCommit,
-    ): FavoriteGroupClearPersistence = when (commit.group.type) {
-        World.value -> {
+    ): FavoriteGroupClearPersistence = when (commit.group.favoriteType) {
+        World -> {
             favoritedWorldMap.entries.removeAll { (_, world) ->
                 world.favoriteGroup == commit.group.name
             }
@@ -1465,7 +1465,7 @@ class FriendListPagerModel(
             )
         }
 
-        Avatar.value -> {
+        Avatar -> {
             val remainingFavoriteIds = avatarFavoriteGroupsFlow.value.values
                 .flatten()
                 .mapTo(mutableSetOf()) { it.favoriteId }
@@ -1479,8 +1479,7 @@ class FriendListPagerModel(
             FavoriteGroupClearPersistence.Avatars(currentFavoritedAvatars())
         }
 
-        Friend.value -> FavoriteGroupClearPersistence.None
-        else -> FavoriteGroupClearPersistence.None
+        Friend, null -> FavoriteGroupClearPersistence.None
     }
 
     private suspend fun persistFavoriteGroupClear(
@@ -1543,14 +1542,14 @@ class FriendListPagerModel(
         unresolvedFavoriteGroupClears.update { pending ->
             pending.filterNotTo(mutableSetOf()) { key ->
                 key.ownerId == ownerId &&
-                    key.type == favoriteType.value &&
+                    FavoriteType.fromApiValue(key.type) == favoriteType &&
                     isFavoriteGroupClearReconciled(key)
             }
         }
     }
 
     private fun isFavoriteGroupClearReconciled(key: FavoriteGroupClearKey): Boolean {
-        val favoriteType = FavoriteType.entries.firstOrNull { it.value == key.type } ?: return false
+        val favoriteType = FavoriteType.fromApiValue(key.type) ?: return false
         return favoriteService.favoritesByGroup(favoriteType).value.entries.none { (group, favorites) ->
             group.ownerId == key.ownerId &&
                 group.type == key.type &&
@@ -1617,7 +1616,7 @@ class FriendListPagerModel(
 
     fun openFavoriteGroupEditor(group: FavoriteGroupData) {
         if (_favoriteGroupEditState.value.isSaving) return
-        val type = group.editableFavoriteType() ?: return
+        val type = group.favoriteType ?: return
         val sessionToken = activeSessionToken ?: return
         if (!SharedFlowCentre.isCurrentSession(sessionToken) || group.ownerId != sessionToken.userId) return
         val currentGroup = favoriteService.favoritesByGroup(type).value.keys.firstOrNull {
@@ -1649,7 +1648,7 @@ class FriendListPagerModel(
         }
         if (normalizedDisplayName == group.displayName && visibility.value == group.visibility) return
 
-        val type = group.editableFavoriteType() ?: return
+        val type = group.favoriteType ?: return
         val requestToken = activeSessionToken?.takeIf(SharedFlowCentre::isCurrentSession) ?: return
         if (group.ownerId != requestToken.userId) return
         val request = ++favoriteGroupEditRequest
@@ -1746,38 +1745,32 @@ class FriendListPagerModel(
         publishFavoriteGroupEditFailure()
     }
 
-    private fun FavoriteGroupData.editableFavoriteType(): FavoriteType? = when (type) {
-        World.value -> World
-        Avatar.value -> Avatar
-        Friend.value -> Friend
-        else -> null
-    }
-
     private fun acceptsFavoriteGroupEdit(sessionToken: AccountSessionToken, request: Long): Boolean =
         favoriteGroupEditRequest == request &&
             SharedFlowCentre.isCurrentSession(sessionToken)
 
     private fun updateSelectedFavoriteGroup(updatedGroup: FavoriteGroupData) {
-        when (updatedGroup.type) {
-            Friend.value -> {
+        when (updatedGroup.favoriteType) {
+            Friend -> {
                 if (_friendGroupOptions.value.selectedGroup?.sameFavoriteGroup(updatedGroup) == true) {
                     _friendGroupOptions.value = FriendGroupOptions(updatedGroup)
                 }
             }
 
-            World.value -> {
+            World -> {
                 if (_worldGroupOptions.value.selectedGroup?.sameFavoriteGroup(updatedGroup) == true) {
                     _worldGroupOptions.value = WorldGroupOptions(updatedGroup)
                     findWorldList(searchTexts[1])
                 }
             }
 
-            Avatar.value -> {
+            Avatar -> {
                 if (_avatarGroupOptions.value.selectedGroup?.sameFavoriteGroup(updatedGroup) == true) {
                     _avatarGroupOptions.value = AvatarGroupOptions(updatedGroup)
                     findAvatarList(searchTexts[2])
                 }
             }
+            null -> Unit
         }
     }
 
@@ -2179,13 +2172,6 @@ class FriendListPagerModel(
     }
 }
 
-private fun FavoriteGroupData.favoriteTypeOrNull(): FavoriteType? = when (type) {
-    World.value -> World
-    Avatar.value -> Avatar
-    Friend.value -> Friend
-    else -> null
-}
-
 private fun FavoriteGroupData.sameFavoriteGroup(other: FavoriteGroupData): Boolean =
     ownerId == other.ownerId && type == other.type && name == other.name
 
@@ -2339,12 +2325,12 @@ internal fun groupFavoritedWorlds(
 ): List<FavoritedWorldGroup> {
     val worldsByGroup = reconcileFavoritedWorlds(worlds, favoriteGroups).groupBy { it.favoriteGroup }
     val groups = favoriteGroups.keys
-        .filter { it.type == World.value }
+        .filter { it.favoriteType == World }
         .distinctBy { it.name }
     val knownGroupKeys = groups.mapTo(mutableSetOf()) { it.name }
     return groups.map { group ->
         FavoritedWorldGroup(
-            name = group.displayName,
+            name = group.displayName.ifBlank { group.name },
             worlds = worldsByGroup[group.name].orEmpty(),
             groupKey = group.name,
         )

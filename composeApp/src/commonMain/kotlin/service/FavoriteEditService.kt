@@ -60,7 +60,7 @@ internal class FavoriteEditService(
             suspend fun add() {
                 if (target == null || alreadyInTarget) return
                 val response = authService.runSessionBoundCatching(token) {
-                    favoriteService.addFavorite(request.favoriteId, request.type, target.name)
+                    favoriteService.addFavorite(request.favoriteId, target)
                 } ?: error("Authenticated session changed")
                 token = response.sessionToken
                 added = response.result.getOrThrow()

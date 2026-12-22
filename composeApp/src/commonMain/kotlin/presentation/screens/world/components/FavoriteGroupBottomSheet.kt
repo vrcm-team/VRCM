@@ -22,6 +22,7 @@ import io.github.vrcmteam.vrcm.network.api.favorite.data.FavoriteGroupData
 import io.github.vrcmteam.vrcm.presentation.compoments.ABottomSheet
 import io.github.vrcmteam.vrcm.presentation.compoments.ToastText
 import io.github.vrcmteam.vrcm.presentation.designsystem.*
+import io.github.vrcmteam.vrcm.presentation.favorites.label
 import io.github.vrcmteam.vrcm.presentation.settings.locale.strings
 import io.github.vrcmteam.vrcm.presentation.supports.AppIcons
 import io.github.vrcmteam.vrcm.service.AuthService
@@ -189,9 +190,9 @@ fun FavoriteGroupBottomSheet(
                             }
                         }
                     } else {
-                        val maxFavoritesPerGroup = favoriteService.getMaxFavoritesPerGroup(favoriteType)
                         val entries = favoritesByGroup.entries
                         entries.forEachIndexed { index, (group, favorites) ->
+                            val maxFavoritesPerGroup = favoriteService.getMaxFavoritesPerGroup(group)
                             val isCurrentGroup = group.name == currentGroupName
                             val isLocal = group.ownerId == "local"
                             val isFull = !isLocal && favorites.size >= maxFavoritesPerGroup
@@ -228,7 +229,7 @@ fun FavoriteGroupBottomSheet(
                                     }
                                     Column(Modifier.weight(1f)) {
                                         AppText(
-                                            text = if (isLocal) strings.favoriteLocalGroup else group.displayName,
+                                            text = if (isLocal) strings.favoriteLocalGroup else group.label(strings),
                                             style = AppTheme.type.headline.copy(
                                                 fontWeight = if (isCurrentGroup) FontWeight.Bold else FontWeight.Normal
                                             ),

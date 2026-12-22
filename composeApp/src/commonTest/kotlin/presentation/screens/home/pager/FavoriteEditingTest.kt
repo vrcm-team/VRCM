@@ -44,6 +44,34 @@ import kotlin.test.*
 
 class FavoriteEditingTest : MainDispatcherTest() {
     @Test
+    fun worldFavoritesIncludePlusGroupsAndKeepTheirMembershipAfterMovingAndReloading() = runBlocking {
+        val fixture = editingFixture()
+        try {
+            val groups = fixture.favoriteService.favoritesByGroup(FavoriteType.World)
+            assertEquals(
+                setOf("worlds1", "worlds2", "vrcPlusWorlds1", "__local_world__"),
+                groups.value.keys.map { it.name }.toSet(),
+            )
+            val plus = groups.value.keys.single { it.name == "vrcPlusWorlds1" }
+            assertEquals("Extra worlds", plus.displayName)
+            assertTrue(groups.value.getValue(plus).isEmpty())
+
+            fixture.edit(FavoriteEditRequest(FavoriteType.World, "wrld_one", "fvrt_old", plus.name)).getOrThrow()
+            assertEquals("vrcPlusWorld", fixture.records.value.single().type)
+            fixture.favoriteService.loadFavoriteByGroup(FavoriteType.World).getOrThrow()
+            assertEquals("wrld_one", groups.value.getValue(plus).single().favoriteId)
+            fixture.model.updateWorldGroupOptions(WorldGroupOptions(plus))
+            assertEquals(listOf("wrld_one"), fixture.model.worldList.value.map { it.id })
+            assertTrue(fixture.model.canClearFavoriteGroup(plus))
+            awaitEditing {
+                fixture.cache.load("usr_editor")?.favoritedWorlds?.any {
+                    it.groupKey == plus.name && it.name == "Extra worlds" && it.worlds.singleOrNull()?.id == "wrld_one"
+                } == true
+            }
+        } finally { fixture.close() }
+    }
+
+    @Test
     fun movingUpdatesBothGroupFiltersAndPersistentCacheWithoutReloadingTheWholeList() = runBlocking {
         val fixture = editingFixture()
         try {
@@ -143,7 +171,8 @@ class FavoriteEditingTest : MainDispatcherTest() {
     fun failedMoveFromLocalKeepsTheLocalFavoriteAvailableForRetry() = runBlocking {
         val fixture = editingFixture()
         try {
-            fixture.favoriteService.addFavorite("wrld_local", FavoriteType.World, "__local_world__")
+            val local = fixture.favoriteService.favoritesByGroup(FavoriteType.World).value.keys.single { it.ownerId == "local" }
+            fixture.favoriteService.addFavorite("wrld_local", local)
             fixture.favoriteService.loadFavoriteByGroup(FavoriteType.World).getOrThrow()
             val request = FavoriteEditRequest(FavoriteType.World, "wrld_local", "local|world|wrld_local", "worlds2")
             fixture.failNextAdd.value = true
@@ -269,9 +298,18 @@ private class EditingFixture(val type: FavoriteType) {
                         it.type == "avatar" && (tag == null || tag in it.tags)
                     }.map { AvatarData(id = it.favoriteId, name = it.favoriteId) }))
                 }
-                "/favorite/groups" -> editingJson(json.encodeToString(
-                    if (request.url.parameters["type"] == type.value) listOf(group(firstGroup), group(secondGroup)) else emptyList(),
-                ))
+                "/favorite/groups" -> {
+                    val requestedType = request.url.parameters["type"]
+                    val groups = buildList {
+                        add(group(firstGroup))
+                        add(group(secondGroup))
+                        if (type == FavoriteType.World) {
+                            add(group("vrcPlusWorlds1").copy(type = "vrcPlusWorld", displayName = "Extra worlds"))
+                            add(group("avatars1").copy(type = "avatar"))
+                        }
+                    }
+                    editingJson(json.encodeToString(groups.filter { requestedType == null || it.type == requestedType }))
+                }
                 "/favorites" -> if (request.method == HttpMethod.Post) {
                     when {
                         failNextAdd.compareAndSet(true, false) -> respond("failed", HttpStatusCode.InternalServerError)
@@ -286,11 +324,11 @@ private class EditingFixture(val type: FavoriteType) {
                 } else {
                     val requestedType = request.url.parameters["type"]
                     recordListRead(requestedType)
-                    editingJson(json.encodeToString(records.value.filter { it.type == requestedType }))
+                    editingJson(json.encodeToString(records.value.filter { requestedType == null || it.type == requestedType }))
                 }
                 "/worlds/favorites" -> {
                     recordListRead(FavoriteType.World.value)
-                    val snapshot = records.value.filter { it.type == "world" }.map { FavoritedWorld(
+                    val snapshot = records.value.filter { it.type == "world" || it.type == "vrcPlusWorld" }.map { FavoritedWorld(
                         id = it.favoriteId, name = it.favoriteId, favoriteId = it.id, favoriteGroup = it.tags.single(),
                     ) }
                     if (holdWorldList.compareAndSet(true, false)) {
@@ -332,7 +370,7 @@ private class EditingFixture(val type: FavoriteType) {
     )
 
     private fun recordListRead(requestedType: String?) {
-        if (requestedType == type.value) listReads.incrementAndGet()
+        if (requestedType == null || requestedType == type.value) listReads.incrementAndGet()
     }
 
     fun group(name: String) = FavoriteGroupData(

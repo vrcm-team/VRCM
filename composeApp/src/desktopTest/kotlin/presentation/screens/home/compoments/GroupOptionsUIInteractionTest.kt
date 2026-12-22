@@ -84,7 +84,7 @@ class GroupOptionsUIInteractionTest {
                     clearGroupContentDescription = "Clear group",
                     onEditGroup = { editedGroup = it },
                     editGroupContentDescription = "Edit group",
-                    maxFavoritesPerGroup = 150,
+                    maxFavoritesPerGroup = { 150 },
                 )
             }
         }
@@ -129,7 +129,7 @@ class GroupOptionsUIInteractionTest {
                     clearGroupContentDescription = "Clear group",
                     onEditGroup = { editedGroup = it },
                     editGroupContentDescription = "Edit group",
-                    maxFavoritesPerGroup = 150,
+                    maxFavoritesPerGroup = { 150 },
                 )
             }
         }
@@ -170,7 +170,7 @@ class GroupOptionsUIInteractionTest {
                     clearGroupContentDescription = "Clear group",
                     onEditGroup = { editCalls++ },
                     editGroupContentDescription = "Edit group",
-                    maxFavoritesPerGroup = 150,
+                    maxFavoritesPerGroup = { 150 },
                 )
             }
         }
@@ -214,7 +214,7 @@ class GroupOptionsUIInteractionTest {
                     clearGroupContentDescription = "Clear group",
                     onEditGroup = { editCalls++ },
                     editGroupContentDescription = "Edit group",
-                    maxFavoritesPerGroup = 150,
+                    maxFavoritesPerGroup = { 150 },
                 )
             }
         }
@@ -255,7 +255,7 @@ class GroupOptionsUIInteractionTest {
                     clearGroupContentDescription = "Clear group",
                     onEditGroup = { editedGroup = it },
                     editGroupContentDescription = "Edit group",
-                    maxFavoritesPerGroup = 150,
+                    maxFavoritesPerGroup = { 150 },
                 )
             }
         }
@@ -300,7 +300,7 @@ class GroupOptionsUIInteractionTest {
                     clearGroupContentDescription = "Clear group",
                     onEditGroup = { editCalls++ },
                     editGroupContentDescription = "Edit group",
-                    maxFavoritesPerGroup = 150,
+                    maxFavoritesPerGroup = { 150 },
                 )
             }
         }
@@ -339,7 +339,7 @@ class GroupOptionsUIInteractionTest {
                     clearGroupContentDescription = "Clear group",
                     onEditGroup = {},
                     editGroupContentDescription = "Edit group",
-                    maxFavoritesPerGroup = 150,
+                    maxFavoritesPerGroup = { 150 },
                 )
             }
         }
@@ -379,7 +379,7 @@ class GroupOptionsUIInteractionTest {
                         updateOptions = { _, selected -> selected },
                         onEditGroup = {},
                         editGroupContentDescription = "Edit group",
-                        maxFavoritesPerGroup = 100,
+                        maxFavoritesPerGroup = { 100 },
                         createdContent = CreatedContentOption("Created Worlds", 2, showCreated) {
                             options = null
                             showCreated = true
@@ -430,7 +430,7 @@ class GroupOptionsUIInteractionTest {
                         clearGroupContentDescription = "Clear group",
                         onEditGroup = {},
                         editGroupContentDescription = "Edit group",
-                        maxFavoritesPerGroup = 150,
+                        maxFavoritesPerGroup = { 150 },
                     )
                 }
             }

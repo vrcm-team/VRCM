@@ -463,6 +463,7 @@ sealed class LocaleStrings {
     open val favoriteMoveFailed: String = "Move Favorite Failed"
     open val favoriteUpdating = "Updating favorite…"
     open val favoriteLocalGroup = "Local favorites"
+    open val favoriteVrcPlusWorldGroup = "VRC+ Group %d"
     open val favoriteMoveSuccess: String = "Move Favorite Success"
     open val favoriteMoveToAnotherGroup: String = "Move Favorite"
     open val selectFavoriteGroup: String = "Select Favorite Group"

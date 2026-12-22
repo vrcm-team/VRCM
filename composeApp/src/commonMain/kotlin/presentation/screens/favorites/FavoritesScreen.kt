@@ -54,6 +54,7 @@ import io.github.vrcmteam.vrcm.presentation.designsystem.AppTabRow
 import io.github.vrcmteam.vrcm.presentation.designsystem.AppText
 import io.github.vrcmteam.vrcm.presentation.extensions.animateScrollToFirst
 import io.github.vrcmteam.vrcm.presentation.extensions.currentNavigator
+import io.github.vrcmteam.vrcm.presentation.favorites.label
 import io.github.vrcmteam.vrcm.presentation.navigation.AppListRoute
 import io.github.vrcmteam.vrcm.presentation.navigation.HandleBackNavigation
 import io.github.vrcmteam.vrcm.presentation.screens.avatar.AvatarProfileScreen
@@ -219,7 +220,7 @@ internal fun FavoritesHubContent(
 
     clearState.group?.let { group ->
         FavoriteGroupClearDialog(
-            groupDisplayName = group.displayName,
+            groupDisplayName = group.label(favoriteLocale),
             itemCount = clearState.itemCount,
             isClearing = clearState.isClearing,
             hasFailure = clearState.failure != null,
