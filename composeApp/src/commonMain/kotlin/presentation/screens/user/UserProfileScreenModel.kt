@@ -41,6 +41,7 @@ import io.github.vrcmteam.vrcm.network.api.users.data.PlayerInteractionOverride
 import io.github.vrcmteam.vrcm.network.api.worlds.WorldsApi
 import io.github.vrcmteam.vrcm.network.api.worlds.data.FavoritedWorld
 import io.github.vrcmteam.vrcm.network.api.worlds.data.WorldData
+import io.github.vrcmteam.vrcm.network.supports.displayMessage
 import io.github.vrcmteam.vrcm.presentation.compoments.ToastText
 import io.github.vrcmteam.vrcm.presentation.screens.gallery.GallerySelectionSessionStore
 import io.github.vrcmteam.vrcm.presentation.screens.home.data.FriendLocation
@@ -1564,7 +1565,7 @@ class UserProfileScreenModel internal constructor(
 
     private suspend fun handleError(it: Throwable) {
         logger.error(it.message.toString())
-        SharedFlowCentre.toastText.emit(ToastText.Error(it.message.toString()))
+        SharedFlowCentre.toastText.emit(ToastText.Error(it.displayMessage.orEmpty()))
     }
 
     private suspend fun loadUserGroups(userId: String): Boolean {
@@ -1998,7 +1999,7 @@ class UserProfileScreenModel internal constructor(
         }.onSuccess {
             instantsVo.owner = it
         }.onFailure {
-            SharedFlowCentre.toastText.emit(ToastText.Error(it.message.toString()))
+            SharedFlowCentre.toastText.emit(ToastText.Error(it.displayMessage.orEmpty()))
         }
     }
 }

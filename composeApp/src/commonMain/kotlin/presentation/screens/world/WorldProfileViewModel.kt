@@ -441,7 +441,7 @@ class WorldProfileScreenModel internal constructor(
             } catch (error: Throwable) {
                 if (error is CancellationException) throw error
                 SharedFlowCentre.toastText.emit(
-                    ToastText.Error(error.message ?: "Failed to load world data")
+                    ToastText.Error(error.displayMessage ?: "Failed to load world data")
                 )
             } finally {
                 if (isCurrentWorldLoad(loadGeneration, worldId)) {
@@ -619,7 +619,7 @@ class WorldProfileScreenModel internal constructor(
             } catch (error: Throwable) {
                 if (error is CancellationException) throw error
                 SharedFlowCentre.toastText.emit(
-                    ToastText.Error(error.message ?: "Failed to load world data")
+                    ToastText.Error(error.displayMessage ?: "Failed to load world data")
                 )
             } finally {
                 if (isCurrentWorldLoad(loadGeneration, worldId)) {
@@ -692,7 +692,7 @@ class WorldProfileScreenModel internal constructor(
             if (SharedFlowCentre.isCurrentSession(response.sessionToken) &&
                 isCurrentWorldLoad(loadGeneration, worldId)
             ) {
-                SharedFlowCentre.toastText.emit(ToastText.Error(it.message ?: "Failed to load world data"))
+                SharedFlowCentre.toastText.emit(ToastText.Error(it.displayMessage ?: "Failed to load world data"))
             }
         }
     }
@@ -821,12 +821,12 @@ class WorldProfileScreenModel internal constructor(
                 } catch (error: Throwable) {
                     if (error is CancellationException) throw error
                     SharedFlowCentre.toastText.emit(
-                        ToastText.Error(error.message ?: "Failed to load instance data")
+                        ToastText.Error(error.displayMessage ?: "Failed to load instance data")
                     )
                     null
                 }
             }.catch {
-                SharedFlowCentre.toastText.emit(ToastText.Error(it.message ?: "Failed to load instance data"))
+                SharedFlowCentre.toastText.emit(ToastText.Error(it.displayMessage ?: "Failed to load instance data"))
             }.collect { (ownerId, owner) ->
                 // 如果实例是活跃的，则获取实例的拥有者名称
                 if (loadGeneration != null && !isCurrentWorldLoad(loadGeneration, currentProfile.worldId)) return@collect
@@ -838,7 +838,7 @@ class WorldProfileScreenModel internal constructor(
                             owner.value = it
                         }
                     }
-                    .onFailure { SharedFlowCentre.toastText.emit(ToastText.Error(it.message ?: "Failed to load instance Owner")) }
+                    .onFailure { SharedFlowCentre.toastText.emit(ToastText.Error(it.displayMessage ?: "Failed to load instance Owner")) }
             }
         }
     }
@@ -1056,7 +1056,7 @@ class WorldProfileScreenModel internal constructor(
                     if (generation == instanceCreationGeneration) {
                         _instanceCreationState.value = InstanceCreationSubmissionState.Failed
                         SharedFlowCentre.toastText.emit(
-                            ToastText.Error(strings.instanceCreateFailed + ": ${result.error.message}")
+                            ToastText.Error(strings.instanceCreateFailed + ": ${result.error.displayMessage}")
                         )
                     }
                 }

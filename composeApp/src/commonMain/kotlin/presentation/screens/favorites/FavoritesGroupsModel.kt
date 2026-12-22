@@ -264,7 +264,7 @@ class FavoritesGroupsModel(
                     val error = response.result.exceptionOrNull()
                     val result = SelectionRemovalResult(
                         itemId = groupId,
-                        errorMessage = error?.message?.ifBlank { "Request failed" }
+                        errorMessage = error?.displayMessage?.ifBlank { "Request failed" }
                             ?: if (response.result.isFailure) "Request failed" else null,
                     )
                     if (result.succeeded) {

@@ -42,7 +42,7 @@ internal class OfficialLinkPromptController<T>(
     private val isOperationCurrent: (OfficialLinkOperation) -> Boolean = { true },
     /**
      * Called once per link the user opens, before it is resolved; used for attribution.
-     * An external request resumed after [pause] keeps its ID and is not reported again.
+     * An external request resumed after [pause] or recreation is not reported again.
      */
     private val onOpened: (OfficialLinkTarget, OfficialLinkEntry, String?) -> Unit = { _, _, _ -> },
     initialSnapshot: OfficialLinkPromptSnapshot? = null,
@@ -56,11 +56,11 @@ internal class OfficialLinkPromptController<T>(
     private var isAuthenticated = false
     private var nextOperationId = initialSnapshot?.nextOperationId ?: 0L
     private var lastInspectedTargetKey = initialSnapshot?.lastInspectedTargetKey
-    /** ID of the last external request passed to [onOpened], so resuming the same request does not count twice. */
-    private var lastOpenedExternalRequestId: Long? = null
-    private var pendingRestoredExternalFailure = (initialSnapshot?.state as? OfficialLinkPromptState.Failure)
-        ?.operation
-        ?.takeIf { it.externalRequest != null }
+    private var pendingRestoredExternal = when (val saved = initialSnapshot?.state) {
+        is OfficialLinkPromptState.Failure -> saved.operation
+        is OfficialLinkPromptState.Resolving -> saved.operation
+        else -> null
+    }?.takeIf { it.externalRequest != null }
 
     fun snapshot() = OfficialLinkPromptSnapshot(
         state = _state.value,
@@ -103,8 +103,8 @@ internal class OfficialLinkPromptController<T>(
 
     fun openExternal(request: OfficialLinkRequest) {
         if (!isAuthenticated) return
-        val restoredFailure = pendingRestoredExternalFailure
-        pendingRestoredExternalFailure = null
+        val restored = pendingRestoredExternal?.takeIf { it.externalRequest?.url == request.url }
+        pendingRestoredExternal = null
         val target = parseOfficialLink(request.url)
         if (target == null) {
             cancelActiveResolution()
@@ -113,22 +113,15 @@ internal class OfficialLinkPromptController<T>(
             return
         }
 
-        if (
-            restoredFailure != null &&
-            _state.value == OfficialLinkPromptState.Failure(restoredFailure) &&
-            restoredFailure.externalRequest?.url == request.url &&
-            restoredFailure.target == target
-        ) {
-            markInspected(target.key())
-            _state.value = OfficialLinkPromptState.Failure(
-                restoredFailure.copy(externalRequest = request),
-            )
-            return
-        }
-
         markInspected(target.key())
-        if (request.id != lastOpenedExternalRequestId) {
-            lastOpenedExternalRequestId = request.id
+        if (restored?.target == target && request.wasOpened != false) {
+            // A matching legacy prompt is evidence of a prior open. A fresh request may have the same URL.
+            request.markOpened()
+            if (_state.value == OfficialLinkPromptState.Failure(restored)) {
+                _state.value = OfficialLinkPromptState.Failure(restored.copy(externalRequest = request))
+                return
+            }
+        } else if (request.markOpened()) {
             onOpened(target, request.entry, request.url)
         }
         startResolution(newOperation(target = target, externalRequest = request))

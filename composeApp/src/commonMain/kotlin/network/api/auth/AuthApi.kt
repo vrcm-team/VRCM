@@ -10,10 +10,10 @@ import io.github.vrcmteam.vrcm.network.api.auth.data.CurrentUserData
 import io.github.vrcmteam.vrcm.network.api.auth.data.DeviceAuthInfoData
 import io.github.vrcmteam.vrcm.network.api.auth.data.DeviceCodeData
 import io.github.vrcmteam.vrcm.network.api.auth.data.DeviceCodeStatus
+import io.github.vrcmteam.vrcm.network.extensions.apiException
 import io.github.vrcmteam.vrcm.network.extensions.checkSuccess
 import io.github.vrcmteam.vrcm.network.extensions.checkSuccessResult
 import io.github.vrcmteam.vrcm.network.extensions.urlEncode
-import io.github.vrcmteam.vrcm.network.supports.VRCApiException
 import io.ktor.client.*
 import io.ktor.client.call.*
 import io.ktor.client.plugins.cookies.CookiesStorage
@@ -119,7 +119,7 @@ class AuthApi(
     suspend fun loginWithMeta(oauthPayload: String): JsonObject =
         externalAuth("$AUTH_API_PREFIX/oculus/web", buildJsonObject { put("oauthPayload", oauthPayload) })
 
-    /** GET when [body] is null, otherwise POST it as JSON. Non-2xx responses throw [VRCApiException]. */
+    /** GET when [body] is null, otherwise POST it as JSON. Validate the response via [checkSuccess]. */
     private suspend fun externalAuth(
         path: String,
         body: JsonObject? = null,
@@ -177,11 +177,7 @@ class AuthApi(
 
             HttpStatusCode.Unauthorized -> AuthState.Unauthorized(response.bodyAsText())
 
-            else -> throw VRCApiException(
-                description = response.status.description,
-                code = response.status.value,
-                bodyText = response.bodyAsText(),
-            )
+            else -> throw response.apiException()
 
         }
     }

@@ -21,7 +21,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 
@@ -49,9 +49,10 @@ internal sealed interface WorldPublicationNotice {
     data class ChangeFailed(
         val action: WorldPublicationAction,
         val message: String?,
+        val sessionGeneration: Long,
     ) : WorldPublicationNotice
 
-    data class RefreshFailed(val message: String?) : WorldPublicationNotice
+    data class RefreshFailed(val message: String?, val sessionGeneration: Long) : WorldPublicationNotice
 
     data class CacheSyncFailed(val message: String?) : WorldPublicationNotice
 }
@@ -164,10 +165,16 @@ internal class WorldPublicationStateModel(
 
     init {
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            sessionFlow.collect { session ->
+            sessionFlow.collectLatest { session ->
                 val nextToken = session?.token
-                if (nextToken == observedSessionToken) return@collect
+                val previousToken = observedSessionToken
+                if (nextToken == previousToken) return@collectLatest
                 observedSessionToken = nextToken
+                // 同账号续期可能由发布操作自身触发。等待重试结果，切换账号时仍由 collectLatest 立即中断等待。
+                if (nextToken != null && nextToken.userId == previousToken?.userId) {
+                    mutationJob?.join()
+                    if (verifiedWorld?.sessionToken == nextToken) return@collectLatest
+                }
                 invalidateRequests()
                 if (target.value.knownAuthorId == nextToken?.userId) {
                     refreshIfOwned()
@@ -265,8 +272,13 @@ internal class WorldPublicationStateModel(
 
             val mutationError = mutation.result.exceptionOrNull()
             if (mutationError != null) {
+                verifiedWorld = verified.copy(sessionToken = mutation.sessionToken)
                 _state.value = readyState
-                _notices.emit(WorldPublicationNotice.ChangeFailed(action, mutationError.message))
+                _notices.emit(
+                    WorldPublicationNotice.ChangeFailed(
+                        action, mutationError.displayMessage, mutation.sessionToken.generation,
+                    )
+                )
                 return@launch
             }
 
@@ -277,7 +289,7 @@ internal class WorldPublicationStateModel(
                         isChanging = false,
                         blockReason = WorldPublicationBlockReason.RefreshRequired,
                     )
-                    _notices.emit(WorldPublicationNotice.RefreshFailed(null))
+                    _notices.emit(WorldPublicationNotice.RefreshFailed(null, mutation.sessionToken.generation))
                 }
                 return@launch
             }
@@ -290,7 +302,7 @@ internal class WorldPublicationStateModel(
                     isChanging = false,
                     blockReason = WorldPublicationBlockReason.RefreshRequired,
                 )
-                _notices.emit(WorldPublicationNotice.RefreshFailed(error.displayMessage))
+                _notices.emit(WorldPublicationNotice.RefreshFailed(error.displayMessage, refreshed.sessionToken.generation))
                 return@launch
             }
             if (refreshedWorld.id != verified.worldId) {
@@ -298,7 +310,7 @@ internal class WorldPublicationStateModel(
                     isChanging = false,
                     blockReason = WorldPublicationBlockReason.RefreshRequired,
                 )
-                _notices.emit(WorldPublicationNotice.RefreshFailed(null))
+                _notices.emit(WorldPublicationNotice.RefreshFailed(null, refreshed.sessionToken.generation))
                 return@launch
             }
 
@@ -327,7 +339,7 @@ internal class WorldPublicationStateModel(
                     requestGeneration = requestGeneration,
                     forcedBlockReason = WorldPublicationBlockReason.RefreshRequired,
                 )
-                _notices.emit(WorldPublicationNotice.RefreshFailed(null))
+                _notices.emit(WorldPublicationNotice.RefreshFailed(null, refreshed.sessionToken.generation))
                 return@launch
             }
 

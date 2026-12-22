@@ -36,7 +36,9 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import io.ktor.serialization.kotlinx.json.json
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
@@ -48,6 +50,7 @@ import okio.fakefilesystem.FakeFileSystem
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNotEquals
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class LateSessionConsumerIntegrationTest : MainDispatcherTest() {
@@ -62,7 +65,9 @@ class LateSessionConsumerIntegrationTest : MainDispatcherTest() {
         val session = assertNotNull(SharedFlowCentre.currentSession.value)
 
         val json = Json { ignoreUnknownKeys = true }
-        val client = testClient(json)
+        val releaseRefresh = CompletableDeferred<Unit>()
+        val ownerLookupStarted = CompletableDeferred<Unit>()
+        val client = testClient(json, account, releaseRefresh, ownerLookupStarted)
         val accountDao = AccountDao(MapSettings(), InMemorySecureStorage()).also { it.saveAccountInfo(account) }
         val friendListCacheStore = InMemoryFriendListCacheStore()
         val cacheManager = AccountCacheManager(
@@ -138,27 +143,77 @@ class LateSessionConsumerIntegrationTest : MainDispatcherTest() {
                     yield()
                 }
             }
+            // Interrupt the owner lookup after the instance is visible, with no change in the friend list.
+            withTimeout(3_000) { ownerLookupStarted.await() }
+            assertEquals(
+                "World",
+                locationModel.findFriendLocation(friendId, instanceLocation)?.instants?.value?.worldName,
+            )
+            locationModel.onBackground()
+            locationModel.onForeground()
+            // A successful retry may belong to a renewed session for the same user.
+            withTimeout(3_000) {
+                while (locationModel.findFriendLocation(friendId, instanceLocation)?.instants?.value?.owner == null) {
+                    yield()
+                }
+            }
+            assertNotEquals(session.token, SharedFlowCentre.currentSession.value?.token)
+            assertEquals(
+                "Renewed owner",
+                locationModel.findFriendLocation(friendId, instanceLocation)?.instants?.value?.owner?.displayName,
+            )
         } finally {
+            releaseRefresh.complete(Unit)
             locationModel.close()
             friendService.dispose()
+            authService.closeAndJoin()
             SharedFlowCentre.emitLogout()
             client.close()
         }
     }
 
-    private fun testClient(json: Json) = HttpClient(MockEngine) {
+    private fun testClient(
+        json: Json,
+        account: AccountDto,
+        releaseRefresh: CompletableDeferred<Unit>,
+        ownerLookupStarted: CompletableDeferred<Unit>,
+    ) = HttpClient(MockEngine) {
         engine {
             addHandler { request ->
-                when (request.url.encodedPath) {
-                    "/auth/user/friends" -> respond(
-                        content = "[]",
-                        status = HttpStatusCode.OK,
-                        headers = headersOf(HttpHeaders.ContentType, "application/json"),
-                    )
-                    "/auth/user" -> respond(
+                val path = request.url.encodedPath
+                val groupId = "grp_00000000-0000-0000-0000-000000000001"
+                val jsonHeaders = headersOf(HttpHeaders.ContentType, "application/json")
+                when {
+                    path == "/auth/user/friends" -> {
+                        // Keep the empty preload from removing the live socket friend during the owner lookup.
+                        releaseRefresh.await()
+                        respond("[]", headers = jsonHeaders)
+                    }
+                    path == "/auth/user" -> respond(
                         content = "unavailable",
                         status = HttpStatusCode.InternalServerError,
                     )
+                    path.startsWith("/instances/") -> respond(
+                        """{
+                            "clientNumber":"1","full":false,"id":"wrld_realtime:instance","instanceId":"instance",
+                            "location":"wrld_realtime:instance","n_users":1,"name":"room","ownerId":"$groupId",
+                            "permanent":false,"photonRegion":"us","platforms":{},"queueEnabled":false,"queueSize":0,
+                            "recommendedCapacity":16,"region":"us","secureName":"room","strict":false,
+                            "tags":[],"type":"group","userCount":1,"worldId":"wrld_realtime",
+                            "world":{"authorId":"usr_author","authorName":"Author","capacity":16,"created_at":null,
+                            "description":null,"favorites":0,"featured":false,"heat":0,"id":"wrld_realtime",
+                            "imageUrl":"","labsPublicationDate":"","name":"World","namespace":null,
+                            "organization":"","popularity":0,"publicationDate":"","recommendedCapacity":16,
+                            "releaseStatus":"public","tags":[],"thumbnailImageUrl":null,"udonProducts":[],
+                            "unityPackages":[],"updated_at":null,"version":1,"visits":0}
+                        }""",
+                        headers = jsonHeaders,
+                    )
+                    path == "/groups/$groupId" -> {
+                        if (ownerLookupStarted.complete(Unit)) awaitCancellation()
+                        SharedFlowCentre.emitAuthenticated(account)
+                        respond("""{"id":"$groupId","name":"Renewed owner"}""", headers = jsonHeaders)
+                    }
                     else -> error("Unexpected request: ${request.url}")
                 }
             }

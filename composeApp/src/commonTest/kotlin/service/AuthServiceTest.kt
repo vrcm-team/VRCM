@@ -958,6 +958,33 @@ class AuthServiceTest : MainDispatcherTest() {
     }
 
     @Test
+    fun failedLoginDuringRequestRetryReturnsFailureWithoutDroppingTheSession() = runTest {
+        val fixture = fixture { request ->
+            when {
+                request.headers[HttpHeaders.Authorization] != null ->
+                    respond("temporarily unavailable", HttpStatusCode.InternalServerError)
+                request.url.encodedPath.endsWith("/friends") ->
+                    respond("expired", HttpStatusCode.Unauthorized)
+                else -> jsonResponse(currentUserJson(cachedAccount()))
+            }
+        }
+        try {
+            fixture.service.restoreAuth()
+            val session = assertNotNull(SharedFlowCentre.currentSession.value)
+            val result = fixture.service.reTryAuthCatching {
+                fixture.client.get("auth/user/friends").checkSuccess<String>()
+            }
+            assertEquals(500, assertIs<VRCApiException>(result.exceptionOrNull()).code)
+            assertTrue(SharedFlowCentre.isCurrentSession(session.token))
+            assertEquals("cached-auth", fixture.cookies.cookieValue(AUTH_COOKIE))
+        } finally {
+            fixture.service.closeAndJoin()
+            fixture.client.close()
+            SharedFlowCentre.emitLogout()
+        }
+    }
+
+    @Test
     fun unauthorizedRequestsReplaceRejectedCookieBeforeRetrying() = runTest {
         for (sessionBound in listOf(false, true)) {
             val requests = mutableListOf<Pair<String?, String?>>()

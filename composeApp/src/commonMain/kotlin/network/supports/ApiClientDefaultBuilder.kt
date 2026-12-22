@@ -1,11 +1,15 @@
 package io.github.vrcmteam.vrcm.network.supports
 
 import io.github.vrcmteam.vrcm.core.shared.AppConst
-import io.github.vrcmteam.vrcm.network.api.attributes.VRC_API_URL
+import io.github.vrcmteam.vrcm.core.shared.SharedFlowCentre
+import io.github.vrcmteam.vrcm.network.api.attributes.VRC_API_BASE
 import io.ktor.client.*
 import io.ktor.client.plugins.*
 import io.ktor.client.plugins.websocket.*
 import io.ktor.client.request.*
+import io.ktor.client.statement.request
+import io.ktor.client.utils.HttpRequestCreated
+import io.ktor.client.utils.HttpResponseReceiveFailed
 import io.ktor.http.*
 import io.ktor.serialization.kotlinx.*
 import kotlinx.serialization.json.Json
@@ -24,7 +28,7 @@ internal fun HttpClientConfig<*>.configureApiClient(
     onResponseParseError: (sanitized: Throwable, original: Throwable) -> Unit = { _, _ -> },
     retryDelay: (suspend (Long) -> Unit)? = null,
 ) {
-    defaultRequest { url.takeFrom(VRC_API_URL) }
+    defaultRequest { url.takeFrom(VRC_API_BASE) }
     // retry five times with exponential backoff.
     // Retrying mutations automatically could repeat a user action after an uncertain response.
     install(HttpRequestRetry) {
@@ -51,9 +55,25 @@ internal fun HttpClientConfig<*>.configureApiClient(
                 apiNoticeCenter.publish(ApiNotice.RateLimited)
             }
         }
-        // 只上报响应解析失败：它通常说明 VRChat 改了接口格式。断网、超时、HTTP 错误码属于正常情况，不上报
-        handleResponseExceptionWithRequest { cause, request ->
-            apiResponseParseError(cause, request.url.encodedPath)?.let { (sanitized, original) ->
+    }
+    install("ApiResponseHandling") {
+        // 仅在本地请求属性记录会话代次，防止切换账号后展示上一会话的响应正文。
+        monitor.subscribe(HttpRequestCreated) { request ->
+            SharedFlowCentre.currentSession.value?.token?.let { session ->
+                request.attributes.put(RequestSessionGeneration, session.generation)
+            }
+        }
+        // 此客户端也用于第三方服务。有些接口直接解码错误响应，需按实际收到的响应筛选。
+        val api = VRC_API_BASE
+        monitor.subscribe(HttpResponseReceiveFailed) { failure ->
+            val response = failure.response
+            val url = response.request.url
+            if (!response.status.isSuccess() ||
+                url.protocol != api.protocol || url.host != api.host || url.port != api.port ||
+                !url.encodedPath.startsWith(api.encodedPath)
+            ) return@subscribe
+
+            apiResponseParseError(failure.cause, url.encodedPath)?.let { (sanitized, original) ->
                 onResponseParseError(sanitized, original)
             }
         }

@@ -6,6 +6,7 @@ import io.github.vrcmteam.vrcm.network.api.files.data.PlatformFileSize
 import io.github.vrcmteam.vrcm.network.api.files.data.PlatformType
 import io.github.vrcmteam.vrcm.network.api.worlds.data.UnityPackage
 import io.github.vrcmteam.vrcm.network.api.worlds.data.WorldData
+import io.github.vrcmteam.vrcm.network.supports.displayMessage
 import io.github.vrcmteam.vrcm.presentation.compoments.ToastText
 import io.ktor.http.Url
 import kotlinx.coroutines.CancellationException
@@ -85,7 +86,7 @@ class WorldPlatformService(
         throw error
     } catch (error: Throwable) {
         SharedFlowCentre.toastText.emit(
-            ToastText.Error(error.message ?: "Failed to get platform file size")
+            ToastText.Error(error.displayMessage ?: "Failed to get platform file size")
         )
         Result.failure(error)
     }

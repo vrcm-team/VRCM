@@ -684,7 +684,7 @@ class AvatarProfileScreenModel internal constructor(
                     } else {
                         validation.value = AvatarValidation.Failed
                         SharedFlowCentre.toastText.emit(
-                            ToastText.Error(error.message ?: "Failed to load avatar data")
+                            ToastText.Error(error.displayMessage ?: "Failed to load avatar data")
                         )
                     }
                 }

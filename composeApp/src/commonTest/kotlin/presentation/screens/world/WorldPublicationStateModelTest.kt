@@ -3,6 +3,10 @@ package io.github.vrcmteam.vrcm.presentation.screens.world
 import io.github.vrcmteam.vrcm.core.shared.AccountSessionToken
 import io.github.vrcmteam.vrcm.core.shared.AuthenticatedAccount
 import io.github.vrcmteam.vrcm.network.api.worlds.data.WorldData
+import io.github.vrcmteam.vrcm.network.supports.VRCApiException
+import io.github.vrcmteam.vrcm.presentation.compoments.ToastText
+import io.github.vrcmteam.vrcm.presentation.compoments.forSession
+import io.github.vrcmteam.vrcm.presentation.settings.locale.LocaleStringsEn
 import io.github.vrcmteam.vrcm.service.SessionBoundResponse
 import io.github.vrcmteam.vrcm.service.data.AccountDto
 import kotlinx.coroutines.CompletableDeferred
@@ -67,7 +71,7 @@ class WorldPublicationStateModelTest {
         val source = FakeWorldPublicationSource(
             worlds = mutableMapOf("wrld_owned" to world(releaseStatus = "private")),
             publicationResults = mutableListOf(
-                Result.failure(IllegalStateException("offline")),
+                Result.failure(VRCApiException("Forbidden", 403, "Publish limit reached")),
                 Result.success(Unit),
             ),
         )
@@ -103,11 +107,16 @@ class WorldPublicationStateModelTest {
             listOf<WorldPublicationNotice>(
                 WorldPublicationNotice.ChangeFailed(
                     action = WorldPublicationAction.Publish,
-                    message = "offline",
+                    message = "Publish limit reached",
+                    sessionGeneration = token.generation,
                 )
             ),
             notices,
         )
+
+        val queuedError = notices.single().localizedToast(LocaleStringsEn)
+        assertTrue("Publish limit reached" in queuedError.forSession(token.generation).text)
+        assertEquals(ToastText.Normal, queuedError.forSession(token.generation + 1))
 
         model.changePublication(WorldPublicationAction.Publish)
         runCurrent()
@@ -151,7 +160,7 @@ class WorldPublicationStateModelTest {
             model.state.value.blockReason,
         )
         assertEquals(
-            listOf<WorldPublicationNotice>(WorldPublicationNotice.RefreshFailed(null)),
+            listOf<WorldPublicationNotice>(WorldPublicationNotice.RefreshFailed(null, token.generation)),
             notices,
         )
 
@@ -198,6 +207,47 @@ class WorldPublicationStateModelTest {
             notices,
         )
         noticeJob.cancel()
+    }
+
+    @Test
+    fun sameOwnerRetryReportsTheRenewedRequestFailureAndAllowsRetry() = runTest {
+        val token = AccountSessionToken("usr_author", 1)
+        val renewed = token.copy(generation = 2)
+        val session = MutableStateFlow(authenticated(token))
+        val pending = CompletableDeferred<Result<Unit>>()
+        val source = FakeWorldPublicationSource(
+            worlds = mutableMapOf("wrld_owned" to world(releaseStatus = "private")),
+            pendingPublication = pending,
+            retriedToken = renewed,
+        )
+        val model = WorldPublicationStateModel(
+            source = source,
+            scope = backgroundScope,
+            requestDispatcher = StandardTestDispatcher(testScheduler),
+            sessionFlow = session,
+        )
+        val notices = mutableListOf<WorldPublicationNotice>()
+        backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            model.notices.collect(notices::add)
+        }
+        model.setTarget("wrld_owned", "usr_author")
+        model.acceptVerifiedWorld(source.worlds.getValue("wrld_owned"), token)
+        runCurrent()
+        model.changePublication(WorldPublicationAction.Publish)
+        runCurrent()
+        session.value = authenticated(renewed)
+        runCurrent()
+        assertTrue(model.state.value.isChanging)
+        pending.complete(Result.failure(IllegalStateException("Publish limit reached")))
+        runCurrent()
+        assertEquals(
+            WorldPublicationNotice.ChangeFailed(WorldPublicationAction.Publish, "Publish limit reached", 2),
+            notices.single(),
+        )
+        assertTrue(model.state.value.canExecute)
+        model.changePublication(WorldPublicationAction.Publish)
+        runCurrent()
+        assertEquals(2, source.publicationCalls.size)
     }
 
     @Test
@@ -332,6 +382,7 @@ private class FakeWorldPublicationSource(
     private val canPublish: Boolean = true,
     private val publicationResults: MutableList<Result<Unit>> = mutableListOf(),
     private val pendingPublication: CompletableDeferred<Result<Unit>>? = null,
+    private val retriedToken: AccountSessionToken? = null,
     private val applyPublicationChange: Boolean = true,
 ) : WorldPublicationSource {
     val publicationCalls = mutableListOf<Pair<String, WorldPublicationAction>>()
@@ -376,7 +427,7 @@ private class FakeWorldPublicationSource(
                 }
             )
         }
-        return SessionBoundResponse(result, sessionToken)
+        return SessionBoundResponse(result, retriedToken ?: sessionToken)
     }
 }
 

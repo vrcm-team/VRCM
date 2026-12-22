@@ -616,7 +616,7 @@ class FriendListPagerModel(
                             ?: Result.failure(IllegalStateException("Missing removal result"))
                         val itemResult = FriendRemovalResult(
                             userId = userId,
-                            errorMessage = result.exceptionOrNull()?.message
+                            errorMessage = result.exceptionOrNull()?.displayMessage
                                 ?.ifBlank { "Request failed" }
                                 ?: if (result.isFailure) "Request failed" else null,
                         )
@@ -2176,7 +2176,7 @@ class FriendListPagerModel(
 
     private suspend fun showFavoriteError(message: String?, error: Throwable) {
         val localized = message ?: return
-        SharedFlowCentre.toastText.emit(ToastText.Error("$localized: ${error.message.orEmpty()}"))
+        SharedFlowCentre.toastText.emit(ToastText.Error("$localized: ${error.displayMessage.orEmpty()}"))
     }
 }
 

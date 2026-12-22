@@ -1,6 +1,7 @@
 package io.github.vrcmteam.vrcm.presentation.compoments
 
 import io.github.vrcmteam.vrcm.service.OfficialLinkEntry
+import io.github.vrcmteam.vrcm.service.OfficialLinkInbox
 import io.github.vrcmteam.vrcm.service.OfficialLinkRequest
 import io.github.vrcmteam.vrcm.service.OfficialLinkType
 import kotlinx.coroutines.CompletableDeferred
@@ -476,7 +477,7 @@ class OfficialLinkPromptControllerTest {
             initialSnapshot = snapshot,
         )
         recreatedController.updateAuthentication(true)
-        val restoredRequest = OfficialLinkRequest(7, url)
+        val restoredRequest = OfficialLinkRequest(7, url, wasOpened = true)
         recreatedController.openExternal(restoredRequest)
 
         val failure = assertIs<OfficialLinkPromptState.Failure>(recreatedController.state.value)
@@ -731,6 +732,41 @@ class OfficialLinkPromptControllerTest {
         runCurrent()
         assertEquals(OfficialLinkEntry.Clipboard to null, opened.last())
         assertEquals(3, opened.size)
+    }
+
+    @Test
+    fun rebuildingTheControllerWhileResolvingAScanDoesNotCountItAgain() = runTest {
+        val opened = mutableListOf<OfficialLinkEntry>()
+        val resolved = mutableListOf<String>()
+        val inbox = OfficialLinkInbox()
+        val completion = CompletableDeferred<Result<String>>()
+        fun controller(snapshot: OfficialLinkPromptSnapshot? = null) = OfficialLinkPromptController(
+            scope = this,
+            resolve = { completion.await() },
+            onResolved = resolved::add,
+            onExternalConsumed = inbox::consume,
+            onOpened = { _, entry, _ -> opened += entry },
+            initialSnapshot = snapshot,
+        ).apply { updateAuthentication(true) }
+
+        val url = "https://vrchat.com/home/user/usr_waiting"
+        inbox.submit(url, OfficialLinkEntry.Scan)
+        val first = controller()
+        first.openExternal(inbox.pendingRequest.value!!)
+        runCurrent()
+        val snapshot = first.snapshot().toSaveableValues().toPromptSnapshot()
+        first.pause()
+        val restored = controller(snapshot)
+        restored.openExternal(inbox.pendingRequest.value!!)
+        completion.complete(Result.success("profile"))
+        runCurrent()
+        assertEquals(listOf("profile"), resolved)
+        assertEquals(listOf(OfficialLinkEntry.Scan), opened)
+
+        inbox.submit(url)
+        restored.openExternal(inbox.pendingRequest.value!!)
+        runCurrent()
+        assertEquals(listOf(OfficialLinkEntry.Scan, OfficialLinkEntry.Link), opened)
     }
 
     @Test
