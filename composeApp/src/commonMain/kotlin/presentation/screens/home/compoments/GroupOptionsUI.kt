@@ -101,6 +101,7 @@ internal fun <T> GroupOptionsUI(
     clearGroupInProgress: Boolean = false,
     clearGroupContentDescription: String = "",
     onEditGroup: ((FavoriteGroupData) -> Unit)? = null,
+    canEditGroup: (FavoriteGroupData) -> Boolean = { true },
     editGroupContentDescription: String = "",
     maxFavoritesPerGroup: (FavoriteGroupData) -> Int = koinInject<FavoriteService>()::getMaxFavoritesPerGroup,
     createdContent: CreatedContentOption? = null,
@@ -110,7 +111,7 @@ internal fun <T> GroupOptionsUI(
     val hasGroupActions = onEditGroup != null || onClearGroup != null
     val selectedCanManage = selectedGroup?.isManageableFor(favoriteType) == true && hasGroupActions
     val groupEntries = remember(favoriteGroups) {
-        favoriteGroups.entries.distinctBy { it.key.stableGroupKey() }
+        favoriteGroups.entries.filter { it.value.isNotEmpty() }.distinctBy { it.key.stableGroupKey() }
     }
     val groupKeys = remember(groupEntries) { groupEntries.map { it.key.stableGroupKey() } }
     val manageableGroupKeys = remember(groupEntries, favoriteType, hasGroupActions) {
@@ -215,6 +216,7 @@ internal fun <T> GroupOptionsUI(
             val isClearingThisGroup = clearGroupInProgress &&
                 clearingGroup?.stableGroupKey() == groupKey
             val menuExpanded = canManage && expandedMenuGroupKey == groupKey
+            val editThisGroup = onEditGroup?.takeIf { canEditGroup(group) }
             val canClearThisGroup = canManage &&
                 onClearGroup != null &&
                 !clearGroupInProgress &&
@@ -262,7 +264,7 @@ internal fun <T> GroupOptionsUI(
                             }
                         },
                     ) {
-                        if (onEditGroup != null) {
+                        if (editThisGroup != null) {
                             AppMenuItem(
                                 text = { AppText(editLabel) },
                                 leadingIcon = {
@@ -274,11 +276,11 @@ internal fun <T> GroupOptionsUI(
                                 },
                                 onClick = {
                                     expandedMenuGroupKey = null
-                                    onEditGroup(group)
+                                    editThisGroup(group)
                                 },
                             )
                         }
-                        if (onEditGroup != null && onClearGroup != null) {
+                        if (editThisGroup != null && onClearGroup != null) {
                             AppDivider()
                         }
                         if (onClearGroup != null) {

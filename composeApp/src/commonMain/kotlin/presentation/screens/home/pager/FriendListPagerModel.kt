@@ -39,6 +39,8 @@ import io.github.vrcmteam.vrcm.service.FriendService
 import io.github.vrcmteam.vrcm.service.FriendStateSnapshot
 import io.github.vrcmteam.vrcm.service.MAX_CONCURRENT_FRIEND_REMOVALS
 import io.github.vrcmteam.vrcm.service.UserProfileEnrichmentService
+import io.github.vrcmteam.vrcm.service.canWrite
+import io.github.vrcmteam.vrcm.service.checkWritable
 import io.github.vrcmteam.vrcm.storage.AccountCacheManager
 import io.github.vrcmteam.vrcm.storage.AccountCacheWriteToken
 import io.github.vrcmteam.vrcm.storage.FavoriteListCacheStore
@@ -350,7 +352,17 @@ class FriendListPagerModel(
             }
         }
         viewModelScope.launch {
+            friendFavoriteGroupsFlow.collect { groups ->
+                if (groups.lostSelection(_friendGroupOptions.value.selectedGroup)) {
+                    _friendGroupOptions.value = FriendGroupOptions()
+                }
+            }
+        }
+        viewModelScope.launch {
             worldFavoriteGroupsFlow.collectLatest { groups ->
+                if (groups.lostSelection(_worldGroupOptions.value.selectedGroup)) {
+                    _worldGroupOptions.value = WorldGroupOptions()
+                }
                 retainExistingFavoriteSelections(
                     favoriteType = World,
                     availableIds = groups.values.flatten().mapTo(mutableSetOf(), FavoriteData::id),
@@ -366,6 +378,9 @@ class FriendListPagerModel(
         }
         viewModelScope.launch {
             avatarFavoriteGroupsFlow.collectLatest { groups ->
+                if (groups.lostSelection(_avatarGroupOptions.value.selectedGroup)) {
+                    _avatarGroupOptions.value = AvatarGroupOptions()
+                }
                 retainExistingFavoriteSelections(
                     favoriteType = Avatar,
                     availableIds = groups.values.flatten()
@@ -1614,8 +1629,10 @@ class FriendListPagerModel(
     ): Boolean = favoriteGroupClearRequest == requestId &&
         SharedFlowCentre.isCurrentSession(sessionToken)
 
+    fun canEditFavoriteGroup(group: FavoriteGroupData): Boolean = group.canWrite(authService.currentUserState.value)
+
     fun openFavoriteGroupEditor(group: FavoriteGroupData) {
-        if (_favoriteGroupEditState.value.isSaving) return
+        if (_favoriteGroupEditState.value.isSaving || !canEditFavoriteGroup(group)) return
         val type = group.favoriteType ?: return
         val sessionToken = activeSessionToken ?: return
         if (!SharedFlowCentre.isCurrentSession(sessionToken) || group.ownerId != sessionToken.userId) return
@@ -1674,7 +1691,10 @@ class FriendListPagerModel(
             val response = try {
                 authService.runSessionBoundCatchingWithReauthentication(
                     sessionToken = requestToken,
-                    callback = { favoriteService.sendFavoriteGroupUpdate(update) },
+                    callback = {
+                        update.group.checkWritable(authService.currentUserState.value)
+                        favoriteService.sendFavoriteGroupUpdate(update)
+                    },
                     onReauthentication = {
                         if (favoriteGroupEditRequest == request &&
                             SharedFlowCentre.isCurrentSession(requestToken)
@@ -2171,6 +2191,12 @@ class FriendListPagerModel(
         SharedFlowCentre.toastText.emit(ToastText.Error("$localized: ${error.message.orEmpty()}"))
     }
 }
+
+/** 空快照表示尚未加载，已加载的快照至少包含本地组。 */
+private fun Map<FavoriteGroupData, List<FavoriteData>>.lostSelection(selected: FavoriteGroupData?): Boolean =
+    selected != null && isNotEmpty() && none { (group, members) ->
+        group.sameFavoriteGroup(selected) && members.isNotEmpty()
+    }
 
 private fun FavoriteGroupData.sameFavoriteGroup(other: FavoriteGroupData): Boolean =
     ownerId == other.ownerId && type == other.type && name == other.name

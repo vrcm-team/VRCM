@@ -190,41 +190,31 @@ class GroupOptionsUIInteractionTest {
     }
 
     @Test
-    fun emptyGroupDisablesClearActionWhileKeepingEditEnabled() = runComposeUiTest {
-        val emptyGroup = testGroup("group_0", "Empty Group")
-        var options by mutableStateOf(FriendGroupOptions(selectedGroup = emptyGroup))
-        var editCalls = 0
-        var clearCalls = 0
-
-        val groups = linkedMapOf(emptyGroup to emptyList<FavoriteData>())
+    fun onlyPopulatedGroupsAppearAsFiltersAndTheLastRemovalHidesTheChip() = runComposeUiTest {
+        val emptyGroup = testGroup("worlds1", "Empty Group", type = "world")
+        val plus = testGroup("vrcPlusWorlds1", "Trips", type = "vrcPlusWorld")
+        var trips by mutableStateOf(listOf(FavoriteData("wrld_one", "fvrt_one", listOf(plus.name), plus.type)))
 
         setContent {
             AppTheme(dark = false) {
-                GroupOptionsUI(
-                    currentOptions = options,
-                    favoriteType = FavoriteType.Friend,
-                    favoriteGroups = groups,
-                    total = 0,
-                    defaultText = "All Friends",
-                    onOptionsChanged = { options = it },
-                    getSelectedGroup = FriendGroupOptions::selectedGroup,
-                    updateOptions = { current, selected -> current.copy(selectedGroup = selected) },
-                    onClearGroup = { clearCalls++ },
-                    canClearGroup = { groups[it].orEmpty().isNotEmpty() },
-                    clearGroupContentDescription = "Clear group",
-                    onEditGroup = { editCalls++ },
-                    editGroupContentDescription = "Edit group",
-                    maxFavoritesPerGroup = { 150 },
+                GroupOptionsUI<FavoriteGroupData?>(
+                    currentOptions = null,
+                    favoriteType = FavoriteType.World,
+                    favoriteGroups = linkedMapOf(emptyGroup to emptyList(), plus to trips),
+                    defaultText = "All Worlds",
+                    onOptionsChanged = {},
+                    getSelectedGroup = { it },
+                    updateOptions = { _, selected -> selected },
+                    maxFavoritesPerGroup = { 100 },
                 )
             }
         }
 
-        onNodeWithText("Empty Group").performTouchInput { longClick() }
-        onNodeWithText("Clear group").assertIsNotEnabled()
-        onNodeWithText("Edit group").performClick()
-
-        assertEquals(1, editCalls)
-        assertEquals(0, clearCalls)
+        onNodeWithText("Empty Group").assertDoesNotExist()
+        onNodeWithText("Trips").assertIsDisplayed()
+        trips = emptyList()
+        onNodeWithText("Trips").assertDoesNotExist()
+        onNodeWithText("All Worlds").assertIsSelected()
     }
 
     @Test
@@ -369,7 +359,7 @@ class GroupOptionsUIInteractionTest {
                     GroupOptionsUI(
                         currentOptions = options,
                         favoriteType = favoriteType,
-                        favoriteGroups = mapOf(group to emptyList()),
+                        favoriteGroups = mapOf(group to listOf(FavoriteData("wrld_one", "fvrt_one", listOf(group.name), group.type))),
                         defaultText = "All Worlds",
                         onOptionsChanged = {
                             options = it

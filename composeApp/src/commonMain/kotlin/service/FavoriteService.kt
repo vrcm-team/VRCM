@@ -4,6 +4,7 @@ import io.github.vrcmteam.vrcm.core.shared.AccountSessionToken
 import io.github.vrcmteam.vrcm.core.shared.SharedFlowCentre
 import io.github.vrcmteam.vrcm.network.api.attributes.FavoriteGroupVisibility
 import io.github.vrcmteam.vrcm.network.api.attributes.FavoriteType
+import io.github.vrcmteam.vrcm.network.api.auth.data.CurrentUserData
 import io.github.vrcmteam.vrcm.network.api.favorite.FavoriteApi
 import io.github.vrcmteam.vrcm.network.api.favorite.data.FavoriteData
 import io.github.vrcmteam.vrcm.network.api.favorite.data.FavoriteGroupData
@@ -17,6 +18,14 @@ import kotlinx.coroutines.flow.toCollection
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.koin.core.logger.Logger
+
+/** 额度和历史收藏可能在会员到期后保留，只有分组所属账号的当前会员身份允许写入。 */
+internal fun FavoriteGroupData.canWrite(user: CurrentUserData?): Boolean =
+    type != FavoriteType.VRC_PLUS_WORLD || (user != null && user.id == ownerId && user.isSupporter)
+
+internal fun FavoriteGroupData.checkWritable(user: CurrentUserData?) {
+    check(canWrite(user)) { "VRC+ is required to write to this group" }
+}
 
 internal class FavoriteGroupCache {
     private val flows = FavoriteType.entries.associateWith {
@@ -274,7 +283,7 @@ class FavoriteService(
                     requestGenerations[favoriteType] == generation
                 ) {
                     val groups = if (favoriteType == FavoriteType.World) {
-                        completeWorldGroups(remoteGroups, token.userId)
+                        completeWorldGroups(remoteGroups, newFavoritesMap, token.userId)
                     } else remoteGroups
                     favoritesByGroupCache.replace(
                         favoriteType,
@@ -291,12 +300,19 @@ class FavoriteService(
     }
 
 
-    /** 仅为本人补齐额度中已开放、尚未返回分组信息的 VRC+ 世界收藏夹。 */
-    private fun completeWorldGroups(groups: List<FavoriteGroupData>, ownerId: String): List<FavoriteGroupData> {
+    /** 会员到期后即使额度和分组元数据消失，仍需保留有收藏记录的额外组供移出。 */
+    private fun completeWorldGroups(
+        groups: List<FavoriteGroupData>,
+        favorites: Map<String, List<FavoriteData>>,
+        ownerId: String,
+    ): List<FavoriteGroupData> {
         val count = _favoriteLimits?.maxFavoriteGroups?.vrcPlusWorld ?: 0
         val byName = groups.associateByTo(linkedMapOf()) { it.name }
-        for (index in 1..count) {
-            val name = "vrcPlusWorlds$index"
+        val plusNames = (1..count).mapTo(linkedSetOf()) { "vrcPlusWorlds$it" }
+        favorites.forEach { (tag, records) ->
+            if (records.any { it.type == FavoriteType.VRC_PLUS_WORLD }) plusNames += tag
+        }
+        for (name in plusNames) {
             byName.getOrPut(name) {
                 FavoriteGroupData(
                     id = name,
@@ -316,7 +332,9 @@ class FavoriteService(
     suspend fun addFavorite(
         favoriteId: String,
         group: FavoriteGroupData,
+        currentUser: CurrentUserData?,
     ): FavoriteData {
+        group.checkWritable(currentUser)
         val favoriteType = requireNotNull(group.favoriteType)
         val localName = localGroupName(favoriteType)
         return if (group.name == localName) {

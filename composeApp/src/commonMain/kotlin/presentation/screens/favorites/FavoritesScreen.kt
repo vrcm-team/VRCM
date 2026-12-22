@@ -347,6 +347,7 @@ private fun FavoriteWorldsContent(
                         onOptionsChanged = model::updateWorldGroupOptions,
                         getSelectedGroup = WorldGroupOptions::selectedGroup,
                         updateOptions = { _, group -> WorldGroupOptions(selectedGroup = group) },
+                        canEditGroup = model::canEditFavoriteGroup,
                         onClearGroup = model::openFavoriteGroupClearConfirmation,
                         canClearGroup = model::canClearFavoriteGroup,
                         clearingGroup = clearState.group.takeIf { clearState.isClearing },

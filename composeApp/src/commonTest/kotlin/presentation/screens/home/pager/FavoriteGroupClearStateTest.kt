@@ -104,7 +104,7 @@ class FavoriteGroupClearStateTest : MainDispatcherTest() {
             awaitClearCondition { fixture.model.favoriteGroupClearState.value.group == null }
             assertEquals(2, fixture.requests.deleteCount.value)
             assertEquals(emptyList(), fixture.favoriteService.favoritesByGroup(FavoriteType.Avatar).value[group])
-            assertEquals(group, fixture.model.avatarGroupOptions.value.selectedGroup)
+            awaitClearCondition { fixture.model.avatarGroupOptions.value.selectedGroup == null }
         } finally {
             fixture.close()
         }

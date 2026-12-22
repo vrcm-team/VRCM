@@ -29,6 +29,7 @@ import io.github.vrcmteam.vrcm.service.AuthService
 import io.github.vrcmteam.vrcm.service.FavoriteEditRequest
 import io.github.vrcmteam.vrcm.service.FavoriteEditService
 import io.github.vrcmteam.vrcm.service.FavoriteService
+import io.github.vrcmteam.vrcm.service.canWrite
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.launch
@@ -81,6 +82,9 @@ fun FavoriteGroupBottomSheet(
     )
 
     val favoritesByGroup by favoriteService.favoritesByGroup(favoriteType).collectAsState()
+    val currentUser by authService.currentUserState.collectAsState()
+    // 目标列表按会员身份限制，查找原收藏仍使用完整分组，保证过期后可以移出或取消。
+    val destinations = favoritesByGroup.filterKeys { it.canWrite(currentUser) }
     LaunchedEffect(isVisible, ownerId, favoriteType, loadAttempt) {
         if (!isVisible) return@LaunchedEffect
         errorMessage = null
@@ -190,7 +194,7 @@ fun FavoriteGroupBottomSheet(
                             }
                         }
                     } else {
-                        val entries = favoritesByGroup.entries
+                        val entries = destinations.entries
                         entries.forEachIndexed { index, (group, favorites) ->
                             val maxFavoritesPerGroup = favoriteService.getMaxFavoritesPerGroup(group)
                             val isCurrentGroup = group.name == currentGroupName
@@ -264,7 +268,9 @@ fun FavoriteGroupBottomSheet(
             }
             errorMessage?.let { message ->
                 AppText(message, color = AppTheme.colors.destructive)
-                failedRequest?.let { retry -> AppButton(strings.retry, onClick = { submit(retry) }) }
+                failedRequest?.takeIf { request ->
+                    request.targetGroupName == null || destinations.keys.any { it.name == request.targetGroupName }
+                }?.let { retry -> AppButton(strings.retry, onClick = { submit(retry) }) }
             }
             // 底部按钮
             if (currentGroupName != null) {
