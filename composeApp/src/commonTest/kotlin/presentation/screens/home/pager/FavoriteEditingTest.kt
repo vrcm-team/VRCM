@@ -44,6 +44,74 @@ import kotlin.test.*
 
 class FavoriteEditingTest : MainDispatcherTest() {
     @Test
+    fun expiredSupporterCannotAddOrMoveIntoPlusButCanMoveOutAndRemove() = runBlocking {
+        val fixture = editingFixture()
+        try {
+            fixture.setSupporter(true)
+            val plus = "vrcPlusWorlds1"
+            fixture.edit(FavoriteEditRequest(FavoriteType.World, "wrld_two", null, plus)).getOrThrow()
+            fixture.edit(FavoriteEditRequest(FavoriteType.World, "wrld_three", null, plus)).getOrThrow()
+            fixture.setSupporter(false)
+            val before = fixture.records.value
+
+            val moveIn = FavoriteEditRequest(FavoriteType.World, "wrld_one", "fvrt_old", plus)
+            assertTrue(fixture.edit(moveIn).isFailure)
+            assertTrue(fixture.edit(FavoriteEditRequest(FavoriteType.World, "wrld_four", null, plus)).isFailure)
+            assertEquals(before, fixture.records.value)
+            assertEquals(0, fixture.deletes.value)
+
+            // 到期后分组接口和额度都可能不再返回额外组，收藏记录仍可用于移出。
+            fixture.reportPlusGroup.value = false
+            fixture.favoriteService.loadFavoriteByGroup(FavoriteType.World).getOrThrow()
+            val groups = fixture.favoriteService.favoritesByGroup(FavoriteType.World)
+            val extra = groups.value.keys.single { it.name == plus }
+            fixture.model.openFavoriteGroupEditor(extra)
+            assertNull(fixture.model.favoriteGroupEditState.value.group)
+            fixture.model.updateWorldGroupOptions(WorldGroupOptions(extra))
+            fixture.edit(FavoriteEditRequest(FavoriteType.World, "wrld_two", "fvrt_wrld_two", "worlds2")).getOrThrow()
+            awaitEditing { fixture.model.worldList.value.map { it.id } == listOf("wrld_three") }
+            assertEquals(extra, fixture.model.worldGroupOptions.value.selectedGroup)
+            fixture.edit(FavoriteEditRequest(FavoriteType.World, "wrld_three", "fvrt_wrld_three", null)).getOrThrow()
+            awaitEditing { fixture.model.worldGroupOptions.value.selectedGroup == null }
+            assertTrue(groups.value.getValue(extra).isEmpty())
+            assertEquals(
+                mapOf("wrld_one" to "worlds1", "wrld_two" to "worlds2"),
+                fixture.records.value.associate { it.favoriteId to it.tags.single() },
+            )
+        } finally { fixture.close() }
+    }
+
+    @Test
+    fun worldFavoritesIncludePlusGroupsAndKeepTheirMembershipAfterMovingAndReloading() = runBlocking {
+        val fixture = editingFixture()
+        try {
+            fixture.setSupporter(true)
+            val groups = fixture.favoriteService.favoritesByGroup(FavoriteType.World)
+            assertEquals(
+                setOf("worlds1", "worlds2", "vrcPlusWorlds1", "__local_world__"),
+                groups.value.keys.map { it.name }.toSet(),
+            )
+            val plus = groups.value.keys.single { it.name == "vrcPlusWorlds1" }
+            assertEquals("Extra worlds", plus.displayName)
+            assertTrue(groups.value.getValue(plus).isEmpty())
+            assertTrue(fixture.model.canEditFavoriteGroup(plus))
+
+            fixture.edit(FavoriteEditRequest(FavoriteType.World, "wrld_one", "fvrt_old", plus.name)).getOrThrow()
+            assertEquals("vrcPlusWorld", fixture.records.value.single().type)
+            fixture.favoriteService.loadFavoriteByGroup(FavoriteType.World).getOrThrow()
+            assertEquals("wrld_one", groups.value.getValue(plus).single().favoriteId)
+            fixture.model.updateWorldGroupOptions(WorldGroupOptions(plus))
+            assertEquals(listOf("wrld_one"), fixture.model.worldList.value.map { it.id })
+            assertTrue(fixture.model.canClearFavoriteGroup(plus))
+            awaitEditing {
+                fixture.cache.load("usr_editor")?.favoritedWorlds?.any {
+                    it.groupKey == plus.name && it.name == "Extra worlds" && it.worlds.singleOrNull()?.id == "wrld_one"
+                } == true
+            }
+        } finally { fixture.close() }
+    }
+
+    @Test
     fun movingUpdatesBothGroupFiltersAndPersistentCacheWithoutReloadingTheWholeList() = runBlocking {
         val fixture = editingFixture()
         try {
@@ -52,7 +120,8 @@ class FavoriteEditingTest : MainDispatcherTest() {
             assertEquals(listOf("wrld_one"), fixture.model.worldList.value.map { it.id })
 
             fixture.edit().getOrThrow()
-            awaitEditing { fixture.model.worldList.value.isEmpty() }
+            awaitEditing { fixture.model.worldGroupOptions.value.selectedGroup == null }
+            assertEquals(listOf("wrld_one"), fixture.model.worldList.value.map { it.id })
             fixture.model.updateWorldGroupOptions(WorldGroupOptions(fixture.group("worlds2")))
             assertEquals(listOf("wrld_one"), fixture.model.worldList.value.map { it.id })
             assertEquals("fvrt_new", fixture.model.worldList.value.single().favoriteId)
@@ -143,7 +212,8 @@ class FavoriteEditingTest : MainDispatcherTest() {
     fun failedMoveFromLocalKeepsTheLocalFavoriteAvailableForRetry() = runBlocking {
         val fixture = editingFixture()
         try {
-            fixture.favoriteService.addFavorite("wrld_local", FavoriteType.World, "__local_world__")
+            val local = fixture.favoriteService.favoritesByGroup(FavoriteType.World).value.keys.single { it.ownerId == "local" }
+            fixture.favoriteService.addFavorite("wrld_local", local, fixture.auth.currentUserState.value)
             fixture.favoriteService.loadFavoriteByGroup(FavoriteType.World).getOrThrow()
             val request = FavoriteEditRequest(FavoriteType.World, "wrld_local", "local|world|wrld_local", "worlds2")
             fixture.failNextAdd.value = true
@@ -164,7 +234,7 @@ class FavoriteEditingTest : MainDispatcherTest() {
             fixture.model.updateAvatarGroupOptions(AvatarGroupOptions(fixture.group("avatars1")))
             assertEquals(listOf("avtr_one"), fixture.model.avatarList.value.map { it.id })
             fixture.edit(FavoriteEditRequest(FavoriteType.Avatar, "avtr_one", "fvrt_old", "avatars2")).getOrThrow()
-            awaitEditing { fixture.model.avatarList.value.isEmpty() }
+            awaitEditing { fixture.model.avatarGroupOptions.value.selectedGroup == null }
             fixture.model.updateAvatarGroupOptions(AvatarGroupOptions(fixture.group("avatars2")))
             assertEquals(listOf("avtr_one"), fixture.model.avatarList.value.map { it.id })
             assertEquals(reads, fixture.listReads.value)
@@ -202,12 +272,15 @@ class FavoriteEditingTest : MainDispatcherTest() {
             fixture.model.updateFriendDirectoryGroupOptions(FriendGroupOptions(fixture.group("group_0")))
             awaitEditing { fixture.model.friendDirectoryFriends.value.map { it.id } == listOf("usr_friend_member") }
             fixture.edit(FavoriteEditRequest(FavoriteType.Friend, "usr_friend_member", "fvrt_old", "group_1")).getOrThrow()
-            awaitEditing { fixture.model.friendDirectoryFriends.value.isEmpty() }
+            awaitEditing { fixture.model.friendGroupOptions.value.selectedGroup == null }
             fixture.model.updateFriendDirectoryGroupOptions(FriendGroupOptions(fixture.group("group_1")))
             awaitEditing { fixture.model.friendDirectoryFriends.value.map { it.id } == listOf("usr_friend_member") }
             assertEquals(reads, fixture.listReads.value)
             fixture.edit(FavoriteEditRequest(FavoriteType.Friend, "usr_friend_member", "fvrt_new", null)).getOrThrow()
-            awaitEditing { fixture.model.friendDirectoryFriends.value.isEmpty() }
+            awaitEditing {
+                fixture.model.friendGroupOptions.value.selectedGroup == null &&
+                    fixture.model.friendDirectoryFriends.value.map { it.id } == listOf("usr_friend_member")
+            }
             assertTrue("usr_friend_member" in fixture.friends.friendState.value)
         } finally { fixture.close() }
     }
@@ -237,6 +310,8 @@ private class EditingFixture(val type: FavoriteType) {
     val listReads = atomic(0)
     val failNextAdd = atomic(false)
     val unauthorizedNextAdd = atomic(false)
+    val reportPlusGroup = atomic(true)
+    private val supporter = atomic(false)
     val holdWorldList = atomic(false)
     val worldListStarted = CompletableDeferred<Unit>()
     val releaseWorldList = CompletableDeferred<Unit>()
@@ -257,7 +332,7 @@ private class EditingFixture(val type: FavoriteType) {
                     "maxFavoritesPerGroup":{"avatar":100,"friend":100,"world":100},
                     "defaultMaxFavoriteGroups":1,"defaultMaxFavoritesPerGroup":100
                 }""")
-                "/auth/user" -> editingJson(editingCurrentUser(account))
+                "/auth/user" -> editingJson(editingCurrentUser(account, supporter.value))
                 "/auth/user/friends" -> editingJson(json.encodeToString(
                     if (type == FavoriteType.Friend && request.url.parameters["offline"] == "false") listOf(editingFriend()) else emptyList(),
                 ))
@@ -269,9 +344,20 @@ private class EditingFixture(val type: FavoriteType) {
                         it.type == "avatar" && (tag == null || tag in it.tags)
                     }.map { AvatarData(id = it.favoriteId, name = it.favoriteId) }))
                 }
-                "/favorite/groups" -> editingJson(json.encodeToString(
-                    if (request.url.parameters["type"] == type.value) listOf(group(firstGroup), group(secondGroup)) else emptyList(),
-                ))
+                "/favorite/groups" -> {
+                    val requestedType = request.url.parameters["type"]
+                    val groups = buildList {
+                        add(group(firstGroup))
+                        add(group(secondGroup))
+                        if (type == FavoriteType.World) {
+                            if (reportPlusGroup.value) {
+                                add(group("vrcPlusWorlds1").copy(type = "vrcPlusWorld", displayName = "Extra worlds"))
+                            }
+                            add(group("avatars1").copy(type = "avatar"))
+                        }
+                    }
+                    editingJson(json.encodeToString(groups.filter { requestedType == null || it.type == requestedType }))
+                }
                 "/favorites" -> if (request.method == HttpMethod.Post) {
                     when {
                         failNextAdd.compareAndSet(true, false) -> respond("failed", HttpStatusCode.InternalServerError)
@@ -286,11 +372,11 @@ private class EditingFixture(val type: FavoriteType) {
                 } else {
                     val requestedType = request.url.parameters["type"]
                     recordListRead(requestedType)
-                    editingJson(json.encodeToString(records.value.filter { it.type == requestedType }))
+                    editingJson(json.encodeToString(records.value.filter { requestedType == null || it.type == requestedType }))
                 }
                 "/worlds/favorites" -> {
                     recordListRead(FavoriteType.World.value)
-                    val snapshot = records.value.filter { it.type == "world" }.map { FavoritedWorld(
+                    val snapshot = records.value.filter { it.type == "world" || it.type == "vrcPlusWorld" }.map { FavoritedWorld(
                         id = it.favoriteId, name = it.favoriteId, favoriteId = it.id, favoriteGroup = it.tags.single(),
                     ) }
                     if (holdWorldList.compareAndSet(true, false)) {
@@ -331,8 +417,13 @@ private class EditingFixture(val type: FavoriteType) {
         WorldsApi(client), AvatarsApi(client), cache, cacheManager,
     )
 
+    suspend fun setSupporter(enabled: Boolean) {
+        supporter.value = enabled
+        assertEquals(enabled, auth.currentUser(isRefresh = true).isSupporter)
+    }
+
     private fun recordListRead(requestedType: String?) {
-        if (requestedType == type.value) listReads.incrementAndGet()
+        if (requestedType == null || requestedType == type.value) listReads.incrementAndGet()
     }
 
     fun group(name: String) = FavoriteGroupData(
@@ -387,7 +478,7 @@ private fun MockRequestHandleScope.editingJson(content: String) = respond(
     content, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"),
 )
 
-private fun editingCurrentUser(account: AccountDto) = """
+private fun editingCurrentUser(account: AccountDto, supporter: Boolean) = """
     {
       "requiresTwoFactorAuth":null,
       "ageVerificationStatus":"verified","ageVerified":true,
@@ -413,7 +504,7 @@ private fun editingCurrentUser(account: AccountDto) = """
       },
       "profilePicOverride":"","state":"online","status":"active",
       "statusDescription":"","statusFirstTime":false,"statusHistory":[],
-      "steamDetails":{},"steamId":"","tags":[],"twoFactorAuthEnabled":false,
+      "steamDetails":{},"steamId":"","tags":[${if (supporter) "\"system_supporter\"" else ""}],"twoFactorAuthEnabled":false,
       "twoFactorAuthEnabledDate":null,"unsubscribe":false,"updated_at":"",
       "userIcon":"","userLanguage":null,"userLanguageCode":null,
       "username":"${account.username}","viveId":"","pronouns":null

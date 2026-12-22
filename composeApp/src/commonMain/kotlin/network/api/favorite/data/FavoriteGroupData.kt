@@ -1,5 +1,6 @@
 package io.github.vrcmteam.vrcm.network.api.favorite.data
 
+import io.github.vrcmteam.vrcm.network.api.attributes.FavoriteType
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -22,7 +23,7 @@ data class FavoriteGroupData(
     val ownerId: String,
     
     /**
-     * 收藏类型，可能的值：world, friend, avatar
+     * 服务端收藏类型，写入时保留 world 与 vrcPlusWorld 的区别
      */
     val type: String,
     
@@ -52,4 +53,6 @@ data class FavoriteGroupData(
      * 标签列表
      */
     val tags: List<String>
-) 
+) {
+    val favoriteType: FavoriteType? get() = FavoriteType.fromApiValue(type)
+}

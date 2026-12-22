@@ -22,7 +22,8 @@ data class FavoriteGroupLimits(
     /**
      * 世界收藏组最大数量
      */
-    val world: Int
+    val world: Int,
+    val vrcPlusWorld: Int? = null,
 )
 
 /**
@@ -51,4 +52,4 @@ data class FavoriteLimits(
      * 默认每组最大收藏数量
      */
     val defaultMaxFavoritesPerGroup: Int
-) 
+)

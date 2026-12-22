@@ -13,6 +13,7 @@ import io.ktor.client.engine.mock.MockRequestHandleScope
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import io.ktor.serialization.kotlinx.json.json
@@ -30,6 +31,76 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class FavoriteServiceSessionTest {
+    @Test
+    fun plusSlotsBelongToTheirAccountAndUseTheOriginalGroupTypeForWrites() = runBlocking {
+        val first = AccountDto(userId = "usr_owner", username = "owner")
+        SharedFlowCentre.emitAuthenticated(first)
+        val writes = mutableListOf<Pair<HttpMethod, String>>()
+        val client = HttpClient(MockEngine) {
+            engine {
+                addHandler { request ->
+                    val isFirst = SharedFlowCentre.currentSession.value?.token?.userId == first.userId
+                    val path = request.url.encodedPath
+                    when {
+                        path == "/auth/user/favoritelimits" -> jsonResponse(
+                            if (isFirst) """{
+                                "maxFavoriteGroups":{"avatar":1,"friend":1,"world":1,"vrcPlusWorld":2},
+                                "maxFavoritesPerGroup":{"avatar":100,"friend":100,"world":100,"vrcPlusWorld":50},
+                                "defaultMaxFavoriteGroups":1,"defaultMaxFavoritesPerGroup":100
+                            }""" else favoriteLimitsJson()
+                        )
+                        path.startsWith("/favorite/group/") -> {
+                            writes += request.method to path
+                            jsonResponse("")
+                        }
+                        !isFirst || request.url.parameters["offset"] != "0" -> jsonResponse("[]")
+                        path == "/favorites" -> jsonResponse("""[
+                            {"favoriteId":"wrld_one","id":"fvrt_one","tags":["worlds1"],"type":"world"},
+                            {"favoriteId":"wrld_plus","id":"fvrt_plus","tags":["vrcPlusWorlds2"],"type":"vrcPlusWorld"}
+                        ]""")
+                        path == "/favorite/groups" -> jsonResponse(groupJson("grp_one"))
+                        else -> error("Unexpected request: ${request.url}")
+                    }
+                }
+            }
+            install(ContentNegotiation) { json(Json) }
+        }
+        val service = favoriteService(client)
+        try {
+            val token = assertNotNull(SharedFlowCentre.currentSession.value).token
+            val groups = service.favoritesByGroup(FavoriteType.World)
+            service.loadFavoriteByGroup(FavoriteType.World).getOrThrow()
+            val byName = groups.value.keys.associateBy { it.name }
+            val plus = byName.getValue("vrcPlusWorlds2")
+            assertTrue(groups.value.getValue(byName.getValue("vrcPlusWorlds1")).isEmpty())
+            assertEquals("wrld_plus", groups.value.getValue(plus).single().favoriteId)
+            assertEquals(50, service.getMaxFavoritesPerGroup(plus))
+            assertEquals(100, service.getMaxFavoritesPerGroup(byName.getValue("worlds1")))
+
+            val update = service.prepareFavoriteGroupUpdate(
+                token, FavoriteType.World, plus.name, "Trips", FavoriteGroupVisibility.Friends,
+            )
+            service.sendFavoriteGroupUpdate(update)
+            val renamed = service.commitFavoriteGroupUpdate(token, update)
+            assertEquals("Trips", renamed.displayName)
+            val clear = service.prepareFavoriteGroupClear(token, FavoriteType.World, plus.name)
+            service.sendFavoriteGroupClear(clear)
+            service.commitFavoriteGroupClear(token, clear)
+            val path = "/favorite/group/vrcPlusWorld/vrcPlusWorlds2/usr_owner"
+            assertEquals(listOf(HttpMethod.Put to path, HttpMethod.Delete to path), writes)
+            assertTrue(groups.value.getValue(renamed).isEmpty())
+            assertEquals("wrld_one", groups.value.getValue(byName.getValue("worlds1")).single().favoriteId)
+
+            SharedFlowCentre.emitAuthenticated(AccountDto(userId = "usr_other", username = "other"))
+            service.loadFavoriteByGroup(FavoriteType.World).getOrThrow()
+            assertEquals(listOf("__local_world__"), groups.value.keys.map { it.name })
+        } finally {
+            service.dispose()
+            client.close()
+            SharedFlowCentre.emitLogout()
+        }
+    }
+
     @Test
     fun unauthenticatedServiceInitializationDoesNotRequestFavoriteLimits() = runBlocking {
         SharedFlowCentre.emitLogout()
