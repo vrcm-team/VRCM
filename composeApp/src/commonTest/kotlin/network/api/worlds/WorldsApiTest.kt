@@ -96,6 +96,11 @@ class WorldsApiTest {
             body,
         )
         assertEquals("https://cdn.example/thumbnail.png", updated.thumbnailImageUrl)
+        val profile = WorldProfileVo(updated)
+        assertEquals(listOf("cafe"), profile.tags)
+        assertEquals(listOf("ai_assets", "author_tag_cafe"), profile.rawTags)
+        assertEquals("Skybox", profile.aiDisclosure)
+        assertEquals(listOf("player_movement"), profile.disabledPropAbilities)
         client.close()
     }
 
@@ -127,13 +132,16 @@ class WorldsApiTest {
                 description = "",
                 tags = emptyList(),
                 urlList = listOf("https://example.com"),
+                disabledPropAbilities = emptyList(),
+                aiDisclosure = "",
             ),
         )
 
         assertEquals(HttpMethod.Put, request?.method)
         assertEquals("/api/1/worlds/wrld_owned", request?.url?.encodedPath)
         assertEquals(
-            "{\"description\":\"\",\"tags\":[],\"urlList\":[\"https://example.com\"]}",
+            "{\"description\":\"\",\"tags\":[],\"urlList\":[\"https://example.com\"]," +
+                "\"disabledPropAbilities\":[],\"aiDisclosure\":\"\"}",
             body,
         )
         assertEquals(listOf("https://example.com"), updated.urlList)
@@ -171,7 +179,8 @@ class WorldsApiTest {
         "name":"Owned World","namespace":null,"organization":"vrchat",
         "popularity":1,"privateOccupants":0,"publicOccupants":0,
         "publicationDate":"","recommendedCapacity":16,"releaseStatus":"private",
-        "tags":[],"thumbnailImageUrl":"https://cdn.example/thumbnail.png",
+        "tags":["ai_assets","author_tag_cafe"],"aiDisclosure":"Skybox",
+        "disabledPropAbilities":["player_movement"],"thumbnailImageUrl":"https://cdn.example/thumbnail.png",
         "udonProducts":[],"unityPackages":[],"updated_at":"2026-01-02T00:00:00Z",
         "version":2,"visits":1${urlListJson?.let { ",\"urlList\":$it" }.orEmpty()}
     }""".trimIndent()

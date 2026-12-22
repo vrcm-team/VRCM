@@ -31,6 +31,8 @@ data class WorldProfileVo(
     val featured: Boolean? = null,
     val tags: List<String>? = null,
     val rawTags: List<String> = emptyList(),
+    val disabledPropAbilities: List<String> = emptyList(),
+    val aiDisclosure: String = "",
     val allowedDomains: List<String> = emptyList(),
     val releaseStatus: String? = null,
     val version: Int? = null,
@@ -76,6 +78,8 @@ data class WorldProfileVo(
         tags = world.tags.filter { it.startsWith("author_tag_") }
             .map { it.substringAfter("author_tag_") },
         rawTags = world.tags,
+        disabledPropAbilities = world.disabledPropAbilities.orEmpty(),
+        aiDisclosure = world.aiDisclosure.orEmpty(),
         allowedDomains = world.urlList.orEmpty(),
         releaseStatus = world.releaseStatus,
         version = world.version,

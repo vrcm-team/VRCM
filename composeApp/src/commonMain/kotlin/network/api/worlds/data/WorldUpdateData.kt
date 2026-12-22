@@ -11,4 +11,6 @@ data class WorldUpdateData(
     val tags: List<String>? = null,
     val urlList: List<String>? = null,
     val imageUrl: String? = null,
+    val disabledPropAbilities: List<String>? = null,
+    val aiDisclosure: String? = null,
 )

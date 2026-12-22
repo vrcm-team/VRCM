@@ -168,6 +168,7 @@ class WorldProfileScreen(
         }
         LaunchedEffect(screenModel, locale) {
             screenModel.metadataEditNotices.collect { notice ->
+                if (notice == WorldMetadataEditNotice.Saved) showMetadataEditor = false
                 SharedFlowCentre.toastText.emit(notice.localizedToast(locale))
             }
         }
@@ -1210,20 +1211,24 @@ private fun RenderBottomSheetContent(
     // 上滑渐变小
     val fl = 1 - bottomSheetState.blurProgress
     val hasNoInstances = activeInstances.isEmpty()
-    Box(
+    val buttonAlpha = (1 - bottomSheetState.blurProgress * 2).coerceIn(0f, 1f)
+    Column(
         modifier = Modifier
             .fillMaxSize()
             .padding(horizontal = 16.dp)
             .padding(bottom = getInsetPadding(WindowInsets::getBottom))
     ) {
         Column(
+            modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // 标签区域
-
+            // 先为底部操作和房间卡片留出空间，说明与标签共享剩余的滚动区域。
             if (fl > 0f) {
                 Column(
-                    modifier = Modifier.alpha(fl),
+                    modifier = Modifier.weight(1f, fill = false)
+                        .heightIn(max = bottomSheetState.animatedHeight * fl)
+                        .alpha(fl)
+                        .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(4.dp * fl)
                 ) {
                     // 描述标题
@@ -1243,8 +1248,6 @@ private fun RenderBottomSheetContent(
 
                     // 描述内容
                     AppText(
-                        modifier = Modifier.heightIn(max = (bottomSheetState.animatedHeight / 3.5f * fl))
-                            .verticalScroll(rememberScrollState()),
                         text = worldProfileVo.worldDescription,
                         style = AppTheme.type.subheadline,
                         color = AppTheme.colors.secondaryLabel,
@@ -1265,6 +1268,7 @@ private fun RenderBottomSheetContent(
                             }
                         }
                     }
+                    WorldAiDisclosure(worldProfileVo)
                 }
             }
 
@@ -1292,21 +1296,42 @@ private fun RenderBottomSheetContent(
             }
         }
 
-        val buttonAlpha = (1 - bottomSheetState.blurProgress * 2).coerceIn(0f, 1f)
-        // 操作按钮 - 始终显示在底部
-        if (buttonAlpha <= 0f) return@Box
-        WorldProfilePrimaryActions(
-            favoriteEntryState = favoriteEntryState,
-            onCreateRoom = onCreateRoom,
-            onFavoriteWorld = onFavoriteWorld,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(80.dp)
-                .offset(y = 80.dp * bottomSheetState.blurProgress)
-                .alpha(buttonAlpha)
-                .align(Alignment.BottomCenter)
-                .padding(vertical = 16.dp),
-        )
+        if (buttonAlpha > 0f) {
+            WorldProfilePrimaryActions(
+                favoriteEntryState = favoriteEntryState,
+                onCreateRoom = onCreateRoom,
+                onFavoriteWorld = onFavoriteWorld,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(80.dp)
+                    .offset(y = 80.dp * bottomSheetState.blurProgress)
+                    .alpha(buttonAlpha)
+                    .padding(vertical = 16.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun WorldAiDisclosure(world: WorldProfileVo) {
+    val locale = strings
+    val labels = remember(locale, world.rawTags) {
+        locale.worldAiOptions().filter { (tag, _) -> tag.apiValue in world.rawTags }
+    }
+    val showDetails = world.aiDisclosure.isNotBlank() && labels.none { it.first == WorldTag.AiNone }
+    if (labels.isEmpty() && !showDetails) return
+
+    AppText(locale.worldEditAiUsage, style = AppTheme.type.headline, fontWeight = FontWeight.Bold)
+    if (labels.isNotEmpty()) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(AppSpacing.xs),
+            verticalArrangement = Arrangement.spacedBy(AppSpacing.xs),
+        ) {
+            labels.forEach { (_, label) -> TextChip(text = label, color = AppTheme.colors.tint) }
+        }
+    }
+    if (showDetails) {
+        AppText(world.aiDisclosure, style = AppTheme.type.subheadline, color = AppTheme.colors.secondaryLabel)
     }
 }
 
