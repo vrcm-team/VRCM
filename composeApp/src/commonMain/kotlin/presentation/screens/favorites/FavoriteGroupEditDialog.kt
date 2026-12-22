@@ -26,6 +26,7 @@ import io.github.vrcmteam.vrcm.presentation.designsystem.AppText
 import io.github.vrcmteam.vrcm.presentation.designsystem.AppTextField
 import io.github.vrcmteam.vrcm.presentation.designsystem.AppTheme
 import io.github.vrcmteam.vrcm.presentation.designsystem.LocalContentColor
+import io.github.vrcmteam.vrcm.presentation.favorites.label
 import io.github.vrcmteam.vrcm.presentation.screens.home.pager.FavoriteGroupEditFailure
 import io.github.vrcmteam.vrcm.presentation.screens.home.pager.FavoriteGroupEditState
 import io.github.vrcmteam.vrcm.presentation.settings.locale.strings
@@ -38,7 +39,8 @@ internal fun FavoriteGroupEditDialog(
     onSave: (String, FavoriteGroupVisibility) -> Unit,
 ) {
     val group = state.group ?: return
-    var displayName by remember(group.id) { mutableStateOf(group.displayName) }
+    val initialName = group.label(strings)
+    var displayName by remember(group.id) { mutableStateOf(initialName) }
     var visibility by remember(group.id) {
         mutableStateOf(
             FavoriteGroupVisibility.fromValue(group.visibility) ?: FavoriteGroupVisibility.Private
@@ -46,7 +48,7 @@ internal fun FavoriteGroupEditDialog(
     }
     val normalizedDisplayName = displayName.trim()
     val invalidName = normalizedDisplayName.isEmpty()
-    val hasChanges = normalizedDisplayName != group.displayName || visibility.value != group.visibility
+    val hasChanges = normalizedDisplayName != initialName || visibility.value != group.visibility
 
     AppAlert(
         onDismissRequest = { if (!state.isSaving) onDismiss() },

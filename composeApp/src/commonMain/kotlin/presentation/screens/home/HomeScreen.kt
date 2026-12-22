@@ -45,7 +45,6 @@ import io.github.vrcmteam.vrcm.presentation.extensions.simpleCombinedClickable
 import io.github.vrcmteam.vrcm.presentation.extensions.simpleClickable
 import io.github.vrcmteam.vrcm.presentation.navigation.*
 import io.github.vrcmteam.vrcm.presentation.screens.activity.*
-import io.github.vrcmteam.vrcm.presentation.screens.auth.AuthAnimeScreen
 import io.github.vrcmteam.vrcm.presentation.screens.favorites.FavoritesGroupsModel
 import io.github.vrcmteam.vrcm.presentation.screens.favorites.FavoritesHubContent
 import io.github.vrcmteam.vrcm.presentation.screens.favorites.FavoritesHubSelectionActions
@@ -115,7 +114,8 @@ object HomeScreen : AppListRoute {
             null
         }
         val topRoute = navigator.lastItem
-        val showMainNavigation = topRoute == HomeScreen ||
+        // Keep the home layout intact until the search entry replaces it.
+        val showMainNavigation = topRoute == HomeScreen || topRoute == GlobalSearchScreen ||
             (windowWidthClass == AppWindowWidthClass.Expanded && topRoute is AppDetailRoute)
         val onDestinationSelected: (HomeDestination) -> Unit = { destination ->
             if (model.selectDestination(destination)) {
@@ -127,15 +127,6 @@ object HomeScreen : AppListRoute {
             }
         }
 
-        LaunchedEffect(Unit) {
-            SharedFlowCentre.logout.collect {
-                model.clearOverlays()
-                model.currentUser = null
-                if (navigator.items.contains(HomeScreen)) {
-                    navigator replaceAll AuthAnimeScreen(false)
-                }
-            }
-        }
         LaunchedEffect(model.drawerVisible) {
             if (model.drawerVisible) drawerState.open() else drawerState.close()
         }

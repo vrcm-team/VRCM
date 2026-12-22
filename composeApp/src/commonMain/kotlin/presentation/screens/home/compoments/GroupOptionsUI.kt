@@ -64,6 +64,7 @@ import io.github.vrcmteam.vrcm.presentation.designsystem.AppText
 import io.github.vrcmteam.vrcm.presentation.designsystem.AppTheme
 import io.github.vrcmteam.vrcm.presentation.designsystem.ProvideContentColor
 import io.github.vrcmteam.vrcm.presentation.designsystem.enabledAlpha
+import io.github.vrcmteam.vrcm.presentation.favorites.label
 import io.github.vrcmteam.vrcm.presentation.settings.locale.strings
 import io.github.vrcmteam.vrcm.presentation.supports.AppIcons
 import io.github.vrcmteam.vrcm.service.FavoriteService
@@ -100,8 +101,9 @@ internal fun <T> GroupOptionsUI(
     clearGroupInProgress: Boolean = false,
     clearGroupContentDescription: String = "",
     onEditGroup: ((FavoriteGroupData) -> Unit)? = null,
+    canEditGroup: (FavoriteGroupData) -> Boolean = { true },
     editGroupContentDescription: String = "",
-    maxFavoritesPerGroup: Int = koinInject<FavoriteService>().getMaxFavoritesPerGroup(favoriteType),
+    maxFavoritesPerGroup: (FavoriteGroupData) -> Int = koinInject<FavoriteService>()::getMaxFavoritesPerGroup,
     createdContent: CreatedContentOption? = null,
 ) {
     val selectedGroup = getSelectedGroup(currentOptions)
@@ -109,7 +111,7 @@ internal fun <T> GroupOptionsUI(
     val hasGroupActions = onEditGroup != null || onClearGroup != null
     val selectedCanManage = selectedGroup?.isManageableFor(favoriteType) == true && hasGroupActions
     val groupEntries = remember(favoriteGroups) {
-        favoriteGroups.entries.distinctBy { it.key.stableGroupKey() }
+        favoriteGroups.entries.filter { it.value.isNotEmpty() }.distinctBy { it.key.stableGroupKey() }
     }
     val groupKeys = remember(groupEntries) { groupEntries.map { it.key.stableGroupKey() } }
     val manageableGroupKeys = remember(groupEntries, favoriteType, hasGroupActions) {
@@ -214,6 +216,7 @@ internal fun <T> GroupOptionsUI(
             val isClearingThisGroup = clearGroupInProgress &&
                 clearingGroup?.stableGroupKey() == groupKey
             val menuExpanded = canManage && expandedMenuGroupKey == groupKey
+            val editThisGroup = onEditGroup?.takeIf { canEditGroup(group) }
             val canClearThisGroup = canManage &&
                 onClearGroup != null &&
                 !clearGroupInProgress &&
@@ -224,8 +227,8 @@ internal fun <T> GroupOptionsUI(
 
             Box {
                 FavoriteGroupChip(
-                    label = group.displayName,
-                    countText = "${data.size}/$maxFavoritesPerGroup",
+                    label = group.label(strings),
+                    countText = "${data.size}/${maxFavoritesPerGroup(group)}",
                     selected = isSelected,
                     showMoreIndicator = isSelected && canManage,
                     isClearing = isClearingThisGroup,
@@ -261,7 +264,7 @@ internal fun <T> GroupOptionsUI(
                             }
                         },
                     ) {
-                        if (onEditGroup != null) {
+                        if (editThisGroup != null) {
                             AppMenuItem(
                                 text = { AppText(editLabel) },
                                 leadingIcon = {
@@ -273,11 +276,11 @@ internal fun <T> GroupOptionsUI(
                                 },
                                 onClick = {
                                     expandedMenuGroupKey = null
-                                    onEditGroup(group)
+                                    editThisGroup(group)
                                 },
                             )
                         }
-                        if (onEditGroup != null && onClearGroup != null) {
+                        if (editThisGroup != null && onClearGroup != null) {
                             AppDivider()
                         }
                         if (onClearGroup != null) {
@@ -452,4 +455,4 @@ private val ChipTrailingIconSize = 14.dp
 private fun FavoriteGroupData.stableGroupKey(): String = "$ownerId:$type:$name"
 
 private fun FavoriteGroupData.isManageableFor(favoriteType: FavoriteType): Boolean =
-    ownerId != "local" && type == favoriteType.value
+    ownerId != "local" && this.favoriteType == favoriteType

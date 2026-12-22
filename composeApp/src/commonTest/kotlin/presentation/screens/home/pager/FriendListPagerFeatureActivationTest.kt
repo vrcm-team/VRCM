@@ -354,7 +354,8 @@ private fun featureActivationClient(
                 }
                 "/favorite/groups" -> {
                     requests.recordFavoriteGroup(
-                        FavoriteType.entries.single { it.value == request.url.parameters["type"] },
+                        request.url.parameters["type"]?.let { type -> FavoriteType.entries.single { it.value == type } }
+                            ?: FavoriteType.World,
                     )
                     jsonResponse("[]")
                 }

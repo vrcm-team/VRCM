@@ -9,49 +9,47 @@ import io.github.vrcmteam.vrcm.network.api.favorite.data.FavoriteLimits
 import io.github.vrcmteam.vrcm.network.api.favorite.data.UpdateFavoriteGroupRequest
 import io.github.vrcmteam.vrcm.network.extensions.checkSuccess
 import io.ktor.client.*
-import io.ktor.client.call.*
 import io.ktor.client.request.*
 import io.ktor.http.*
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.toCollection
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.toList
 
 class FavoriteApi(private val client: HttpClient) {
 
     fun fetchFavorite(
         favoriteType: FavoriteType,
         offset: Int = 0,
-        n: Int = 50,
+        n: Int = if (favoriteType == FavoriteType.World) 100 else 50,
     ): Flow<List<FavoriteData>> = flow {
-            fetchDataList(offset, n) { currentOffset, _ ->
-                client.get(FAVORITES_API_PREFIX) {
-                    parameters {
-                        parameter("type", favoriteType.value)
-                        parameter("offset", currentOffset.toString())
-                        parameter("n", n.toString())
-                    }
-                }.body()
-            }
+        fetchDataList(offset, n) { currentOffset, pageSize ->
+            client.get(FAVORITES_API_PREFIX) {
+                if (favoriteType != FavoriteType.World) parameter("type", favoriteType.value)
+                parameter("offset", currentOffset)
+                parameter("n", pageSize)
+            }.checkSuccess<List<FavoriteData>>()
         }
+    }.map { page ->
+        // 世界收藏需要两种类型。先按原始响应分页，避免整页都是其他类型时提前结束。
+        page.filter { FavoriteType.fromApiValue(it.type) == favoriteType }
+    }
         
     /**
      * 添加收藏
      *
      * @param favoriteId 收藏目标ID，可以是世界ID、用户ID或头像ID
-     * @param favoriteType 收藏类型
-     * @param tag 标签，对于世界收藏可以是"worlds1"到"worlds4"
+     * @param group 目标收藏组
      * @return 返回添加的收藏数据
      */
     suspend fun addFavorite(
         favoriteId: String,
-        favoriteType: FavoriteType,
-        tag: String
+        group: FavoriteGroupData,
     ): FavoriteData {
         val request = AddFavoriteRequest(
-            type = favoriteType.value,
+            type = group.type,
             favoriteId = favoriteId,
-            tags = listOf(tag)
+            tags = listOf(group.name)
         )
         
         return client.post(FAVORITES_API_PREFIX) {
@@ -65,7 +63,7 @@ class FavoriteApi(private val client: HttpClient) {
      * 获取指定类型的收藏组列表
      *
      * @param favoriteType 收藏类型
-     * @param n 返回的对象数量，默认60，最大100
+     * @param n 返回的对象数量，默认50，最大100
      * @param offset 偏移量，从0开始
      * @param ownerId 获取指定用户的收藏组，留空表示获取当前用户的收藏组
      * @return 指定类型的收藏组列表
@@ -76,37 +74,16 @@ class FavoriteApi(private val client: HttpClient) {
         offset: Int = 0,
         ownerId: String? = null
     ): List<FavoriteGroupData> {
-         return flow{
-            fetchFavoriteGroupList(
-                favoriteType = favoriteType,
-                n = n,
-                offset = offset,
-                ownerId = ownerId
-
-            )
-        }.toCollection(mutableListOf()).flatten()
-    }
-
-    private suspend fun  FlowCollector<List<FavoriteGroupData>>.fetchFavoriteGroupList(
-        favoriteType: FavoriteType,
-        n: Int = 50,
-        offset: Int = 0,
-        ownerId: String? = null
-    ){
-        val limitedN = n.coerceIn(1, 100)
-        fetchDataList(offset, limitedN){ currentOffset , _ ->
-            client.get("$FAVORITE_API_PREFIX/groups") {
-                // 限制n的范围为1-100
-                parameters {
-                    parameter("n", limitedN.toString())
-                    parameter("offset", currentOffset.toString())
-                    parameter("type", favoriteType.value)
-                    if (ownerId != null) {
-                        parameter("ownerId", ownerId)
-                    }
-                }
-            }.checkSuccess<List<FavoriteGroupData>>()
-        }
+        return flow {
+            fetchDataList(offset, n.coerceIn(1, 100)) { currentOffset, pageSize ->
+                client.get("$FAVORITE_API_PREFIX/groups") {
+                    parameter("n", pageSize)
+                    parameter("offset", currentOffset)
+                    if (favoriteType != FavoriteType.World) parameter("type", favoriteType.value)
+                    if (ownerId != null) parameter("ownerId", ownerId)
+                }.checkSuccess<List<FavoriteGroupData>>()
+            }
+        }.toList().flatten().filter { it.favoriteType == favoriteType }
     }
 
     /**
@@ -119,21 +96,9 @@ class FavoriteApi(private val client: HttpClient) {
     }
 
     /** Clears every favorite relationship in an owned official group without deleting the group. */
-    suspend fun clearFavoriteGroup(
-        favoriteType: FavoriteType,
-        favoriteGroupName: String,
-        userId: String,
-    ) {
+    suspend fun clearFavoriteGroup(group: FavoriteGroupData) {
         client.delete {
-            url {
-                path(
-                    FAVORITE_API_PREFIX,
-                    "group",
-                    favoriteType.value,
-                    favoriteGroupName,
-                    userId,
-                )
-            }
+            url { path(FAVORITE_API_PREFIX, "group", group.type, group.name, group.ownerId) }
         }.checkSuccess { Unit }
     }
 
@@ -147,22 +112,12 @@ class FavoriteApi(private val client: HttpClient) {
     }
 
     suspend fun updateFavoriteGroup(
-        favoriteType: FavoriteType,
-        favoriteGroupName: String,
-        userId: String,
+        group: FavoriteGroupData,
         displayName: String,
         visibility: FavoriteGroupVisibility,
     ) {
         client.put {
-            url {
-                path(
-                    FAVORITE_API_PREFIX,
-                    "group",
-                    favoriteType.value,
-                    favoriteGroupName,
-                    userId,
-                )
-            }
+            url { path(FAVORITE_API_PREFIX, "group", group.type, group.name, group.ownerId) }
             contentType(ContentType.Application.Json)
             setBody(UpdateFavoriteGroupRequest(displayName, visibility))
         }.checkSuccess { Unit }

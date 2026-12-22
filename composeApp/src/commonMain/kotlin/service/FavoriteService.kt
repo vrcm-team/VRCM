@@ -7,6 +7,7 @@ import io.github.vrcmteam.vrcm.core.telemetry.Telemetry
 import io.github.vrcmteam.vrcm.core.telemetry.TelemetryEvents
 import io.github.vrcmteam.vrcm.network.api.attributes.FavoriteGroupVisibility
 import io.github.vrcmteam.vrcm.network.api.attributes.FavoriteType
+import io.github.vrcmteam.vrcm.network.api.auth.data.CurrentUserData
 import io.github.vrcmteam.vrcm.network.api.favorite.FavoriteApi
 import io.github.vrcmteam.vrcm.network.api.favorite.data.FavoriteData
 import io.github.vrcmteam.vrcm.network.api.favorite.data.FavoriteGroupData
@@ -20,6 +21,14 @@ import kotlinx.coroutines.flow.toCollection
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.koin.core.logger.Logger
+
+/** 额度和历史收藏可能在会员到期后保留，只有分组所属账号的当前会员身份允许写入。 */
+internal fun FavoriteGroupData.canWrite(user: CurrentUserData?): Boolean =
+    type != FavoriteType.VRC_PLUS_WORLD || (user != null && user.id == ownerId && user.isSupporter)
+
+internal fun FavoriteGroupData.checkWritable(user: CurrentUserData?) {
+    check(canWrite(user)) { "VRC+ is required to write to this group" }
+}
 
 internal class FavoriteGroupCache {
     private val flows = FavoriteType.entries.associateWith {
@@ -40,7 +49,7 @@ internal class FavoriteGroupCache {
     ): Pair<FavoriteGroupData, List<FavoriteData>>? {
         val current = flow(type).value
         val target = current.entries.firstOrNull { (group, _) ->
-            group.ownerId == ownerId && group.name == groupName && group.type == type.value
+            group.ownerId == ownerId && group.name == groupName && group.favoriteType == type
         } ?: return null
         replace(
             type,
@@ -115,8 +124,7 @@ internal data class FavoriteGroupClearCommit(
 
 internal data class FavoriteGroupUpdate(
     val favoriteType: FavoriteType,
-    val groupName: String,
-    val ownerId: String,
+    val group: FavoriteGroupData,
     val displayName: String,
     val visibility: FavoriteGroupVisibility,
 )
@@ -136,39 +144,36 @@ class FavoriteService(
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val favoritesByGroupCache = FavoriteGroupCache()
     private var favoritesOwnerUserId: String? = SharedFlowCentre.currentSession.value?.token?.userId
-    private var favoritesOwnerToken: AccountSessionToken? =
-        SharedFlowCentre.currentSession.value?.token
+    private var favoritesOwnerToken: AccountSessionToken? = null
     private val cacheMutex = Mutex()
     private val requestGenerations = mutableMapOf<FavoriteType, Long>()
 
     // 收藏限制信息缓存
     private var _favoriteLimits: FavoriteLimits? = null
+    private var limitsJob: Job? = null
 
     init {
         serviceScope.launch(Dispatchers.IO) {
-            SharedFlowCentre.currentSession.collectLatest { session ->
+            SharedFlowCentre.currentSession.collectLatest {
                 cacheMutex.withLock {
-                    synchronizeFavoritesOwnerLocked(session?.token)
-                    // 限制接口按账号加载，登出或切换账号后不能继续使用上一个账号的结果。
-                    _favoriteLimits = null
-                }
-                if (session == null) return@collectLatest
-                val limits = try {
-                    favoriteApi.getFavoriteLimits()
-                } catch (error: CancellationException) {
-                    throw error
-                } catch (error: Exception) {
-                    // 收藏限制只是界面上的能力提示，未登录、网络不可用或会话过期时使用默认值；
-                    // 不能让这个可选请求的 401 冒泡到应用启动协程。
-                    logger?.warn("Unable to refresh favorite limits: ${error.message.orEmpty()}")
-                    return@collectLatest
-                }
-                cacheMutex.withLock {
-                    if (SharedFlowCentre.isCurrentSession(session.token)) {
-                        _favoriteLimits = limits
-                    }
+                    synchronizeFavoritesOwnerLocked(SharedFlowCentre.currentSession.value?.token)
                 }
             }
+        }
+    }
+
+    private suspend fun loadFavoriteLimits(token: AccountSessionToken) {
+        val limits = try {
+            favoriteApi.getFavoriteLimits()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            // 限制接口不可用时，仍展示分组接口返回的收藏夹。
+            logger?.warn("Unable to refresh favorite limits: ${error.message.orEmpty()}")
+            return
+        }
+        cacheMutex.withLock {
+            if (SharedFlowCentre.isCurrentSession(token)) _favoriteLimits = limits
         }
     }
 
@@ -178,6 +183,9 @@ class FavoriteService(
         if (favoritesOwnerUserId != nextUserId) favoritesByGroupCache.clear()
         favoritesOwnerUserId = nextUserId
         favoritesOwnerToken = nextToken
+        limitsJob?.cancel()
+        _favoriteLimits = null
+        limitsJob = nextToken?.let { token -> serviceScope.launch(Dispatchers.IO) { loadFavoriteLimits(token) } }
         FavoriteType.entries.forEach { type ->
             requestGenerations[type] = (requestGenerations[type] ?: 0L) + 1L
         }
@@ -195,24 +203,20 @@ class FavoriteService(
     fun getMaxFavoriteGroups(favoriteType: FavoriteType): Int {
         val limits = _favoriteLimits ?: return 1
         return when (favoriteType) {
-            FavoriteType.World -> limits.maxFavoriteGroups.world
+            FavoriteType.World -> limits.maxFavoriteGroups.world + (limits.maxFavoriteGroups.vrcPlusWorld ?: 0)
             FavoriteType.Avatar -> limits.maxFavoriteGroups.avatar
             FavoriteType.Friend -> limits.maxFavoriteGroups.friend
         }
     }
 
-    /**
-     * 获取指定类型每组的最大收藏数量
-     *
-     * @param favoriteType 收藏类型
-     * @return 该类型每组的最大收藏数量，如未加载限制信息则返回默认值100
-     */
-    fun getMaxFavoritesPerGroup(favoriteType: FavoriteType): Int {
-        val limits = _favoriteLimits ?: return 100
-        return when (favoriteType) {
-            FavoriteType.World -> limits.maxFavoritesPerGroup.world
-            FavoriteType.Avatar -> limits.maxFavoritesPerGroup.avatar
-            FavoriteType.Friend -> limits.maxFavoritesPerGroup.friend
+    fun getMaxFavoritesPerGroup(group: FavoriteGroupData): Int {
+        val limits = _favoriteLimits?.maxFavoritesPerGroup ?: return 100
+        return when (group.type) {
+            FavoriteType.VRC_PLUS_WORLD -> limits.vrcPlusWorld ?: limits.world
+            FavoriteType.World.value -> limits.world
+            FavoriteType.Avatar.value -> limits.avatar
+            FavoriteType.Friend.value -> limits.friend
+            else -> 100
         }
     }
 
@@ -247,15 +251,13 @@ class FavoriteService(
 
     suspend fun loadFavoriteByGroup(favoriteType: FavoriteType): Result<Unit> {
         val result = runCatching {
-            val sessionToken = cacheMutex.withLock {
+            val (token, generation, limits) = cacheMutex.withLock {
                 val currentToken = SharedFlowCentre.currentSession.value?.token
                     ?: error("No authenticated session")
                 synchronizeFavoritesOwnerLocked(currentToken)
                 requestGenerations[favoriteType] = (requestGenerations[favoriteType] ?: 0L) + 1L
-                currentToken to requestGenerations.getValue(favoriteType)
+                Triple(currentToken, requestGenerations.getValue(favoriteType), limitsJob)
             }
-            val token = sessionToken.first
-            val generation = sessionToken.second
             val newFavoritesMap = mutableMapOf<String, MutableList<FavoriteData>>()
             favoriteApi.fetchFavorite(favoriteType)
                 .toCollection(mutableListOf())
@@ -266,6 +268,7 @@ class FavoriteService(
                 }
 
             val remoteGroups = favoriteApi.getFavoriteGroupsByType(favoriteType)
+            if (favoriteType == FavoriteType.World) limits?.join()
 
             val localGroup = localGroupOf(favoriteType)
             val localIds = favoriteLocalDao.load(favoriteType)
@@ -283,9 +286,12 @@ class FavoriteService(
                 if (currentToken == token && favoritesOwnerToken == token &&
                     requestGenerations[favoriteType] == generation
                 ) {
+                    val groups = if (favoriteType == FavoriteType.World) {
+                        completeWorldGroups(remoteGroups, newFavoritesMap, token.userId)
+                    } else remoteGroups
                     favoritesByGroupCache.replace(
                         favoriteType,
-                        remoteGroups.associateWith { newFavoritesMap[it.name] ?: listOf() } +
+                        groups.associateWith { newFavoritesMap[it.name].orEmpty() } +
                             (localGroup to localFavorites),
                     )
                 }
@@ -298,20 +304,44 @@ class FavoriteService(
     }
 
 
-    /**
-     * 添加收藏
-     *
-     * @param favoriteId 收藏目标ID
-     * @param favoriteType 收藏类型
-     * @param groupName 收藏组名
-     */
+    /** 会员到期后即使额度和分组元数据消失，仍需保留有收藏记录的额外组供移出。 */
+    private fun completeWorldGroups(
+        groups: List<FavoriteGroupData>,
+        favorites: Map<String, List<FavoriteData>>,
+        ownerId: String,
+    ): List<FavoriteGroupData> {
+        val count = _favoriteLimits?.maxFavoriteGroups?.vrcPlusWorld ?: 0
+        val byName = groups.associateByTo(linkedMapOf()) { it.name }
+        val plusNames = (1..count).mapTo(linkedSetOf()) { "vrcPlusWorlds$it" }
+        favorites.forEach { (tag, records) ->
+            if (records.any { it.type == FavoriteType.VRC_PLUS_WORLD }) plusNames += tag
+        }
+        for (name in plusNames) {
+            byName.getOrPut(name) {
+                FavoriteGroupData(
+                    id = name,
+                    ownerId = ownerId,
+                    type = FavoriteType.VRC_PLUS_WORLD,
+                    visibility = FavoriteGroupVisibility.Private.value,
+                    displayName = "",
+                    name = name,
+                    ownerDisplayName = "",
+                    tags = emptyList(),
+                )
+            }
+        }
+        return byName.values.sortedBy { it.type == FavoriteType.VRC_PLUS_WORLD }
+    }
+
     suspend fun addFavorite(
         favoriteId: String,
-        favoriteType: FavoriteType,
-        groupName: String,
+        group: FavoriteGroupData,
+        currentUser: CurrentUserData?,
     ): FavoriteData {
+        group.checkWritable(currentUser)
+        val favoriteType = requireNotNull(group.favoriteType)
         val localName = localGroupName(favoriteType)
-        val added = if (groupName == localName) {
+        val added = if (group.name == localName) {
             val current = favoriteLocalDao.load(favoriteType)
             if (!current.contains(favoriteId)) {
                 favoriteLocalDao.save(favoriteType, current + favoriteId)
@@ -323,11 +353,7 @@ class FavoriteService(
                 type = favoriteType.value
             )
         } else {
-            favoriteApi.addFavorite(
-                favoriteId = favoriteId,
-                favoriteType = favoriteType,
-                tag = groupName
-            )
+            favoriteApi.addFavorite(favoriteId, group)
         }
         telemetry.logEvent(TelemetryEvents.FAVORITE_ADD, mapOf("content_type" to favoriteType.value))
         return added
@@ -349,7 +375,8 @@ class FavoriteService(
         } else {
             favoriteApi.deleteFavorite(favorite.id)
         }
-        telemetry.logEvent(TelemetryEvents.FAVORITE_REMOVE, mapOf("content_type" to (type?.value ?: favorite.type)))
+        val contentType = type ?: FavoriteType.fromApiValue(favorite.type) ?: return
+        telemetry.logEvent(TelemetryEvents.FAVORITE_REMOVE, mapOf("content_type" to contentType.value))
     }
 
     internal suspend fun commitFavoriteRemoval(
@@ -390,7 +417,7 @@ class FavoriteService(
             group.ownerId == sessionToken.userId &&
                 group.ownerId != "local" &&
                 group.name == groupName &&
-                group.type == favoriteType.value
+                group.favoriteType == favoriteType
         } ?: error("Favorite group is unavailable for the current account")
         check(target.value.isNotEmpty()) { "Favorite group is already empty" }
         FavoriteGroupClearRequest(
@@ -402,11 +429,7 @@ class FavoriteService(
     }
 
     internal suspend fun sendFavoriteGroupClear(request: FavoriteGroupClearRequest) {
-        favoriteApi.clearFavoriteGroup(
-            favoriteType = request.favoriteType,
-            favoriteGroupName = request.groupName,
-            userId = request.ownerId,
-        )
+        favoriteApi.clearFavoriteGroup(request.group)
     }
 
     internal suspend fun commitFavoriteGroupClear(
@@ -445,12 +468,11 @@ class FavoriteService(
             synchronizeFavoritesOwnerLocked(sessionToken)
             val group = favoritesByGroupCache.flow(favoriteType).value.keys.firstOrNull {
                 it.ownerId == sessionToken.userId && it.name == groupName &&
-                    it.type == favoriteType.value
+                    it.favoriteType == favoriteType
             } ?: error("Favorite group is unavailable for the current account")
             FavoriteGroupUpdate(
                 favoriteType = favoriteType,
-                groupName = group.name,
-                ownerId = sessionToken.userId,
+                group = group,
                 displayName = normalizedDisplayName,
                 visibility = visibility,
             )
@@ -459,9 +481,7 @@ class FavoriteService(
 
     internal suspend fun sendFavoriteGroupUpdate(update: FavoriteGroupUpdate) {
         favoriteApi.updateFavoriteGroup(
-            favoriteType = update.favoriteType,
-            favoriteGroupName = update.groupName,
-            userId = update.ownerId,
+            group = update.group,
             displayName = update.displayName,
             visibility = update.visibility,
         )
@@ -472,7 +492,7 @@ class FavoriteService(
         update: FavoriteGroupUpdate,
     ): FavoriteGroupData {
         return cacheMutex.withLock {
-            check(SharedFlowCentre.isCurrentSession(sessionToken) && update.ownerId == sessionToken.userId) {
+            check(SharedFlowCentre.isCurrentSession(sessionToken) && update.group.ownerId == sessionToken.userId) {
                 "Authenticated session changed while updating the favorite group"
             }
             // The auth flow can publish a renewed token before this service collector observes it.
@@ -482,7 +502,7 @@ class FavoriteService(
             favoritesByGroupCache.updateGroup(
                 type = update.favoriteType,
                 ownerId = sessionToken.userId,
-                groupName = update.groupName,
+                groupName = update.group.name,
             ) { currentGroup ->
                 currentGroup.copy(
                     displayName = update.displayName,

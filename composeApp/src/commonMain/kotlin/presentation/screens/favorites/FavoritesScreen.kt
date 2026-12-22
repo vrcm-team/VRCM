@@ -54,7 +54,8 @@ import io.github.vrcmteam.vrcm.presentation.designsystem.AppTabRow
 import io.github.vrcmteam.vrcm.presentation.designsystem.AppText
 import io.github.vrcmteam.vrcm.presentation.extensions.animateScrollToFirst
 import io.github.vrcmteam.vrcm.presentation.extensions.currentNavigator
-import io.github.vrcmteam.vrcm.presentation.navigation.AppRoute
+import io.github.vrcmteam.vrcm.presentation.favorites.label
+import io.github.vrcmteam.vrcm.presentation.navigation.AppListRoute
 import io.github.vrcmteam.vrcm.presentation.navigation.HandleBackNavigation
 import io.github.vrcmteam.vrcm.presentation.screens.avatar.AvatarProfileScreen
 import io.github.vrcmteam.vrcm.presentation.screens.avatar.currentSessionDeletedAvatarIds
@@ -78,7 +79,7 @@ import kotlinx.serialization.Serializable
 import org.koin.compose.viewmodel.koinViewModel
 
 @Serializable
-object FavoritesScreen : AppRoute {
+object FavoritesScreen : AppListRoute {
         @Composable
     override fun Content() {
         val navigator = currentNavigator
@@ -219,7 +220,7 @@ internal fun FavoritesHubContent(
 
     clearState.group?.let { group ->
         FavoriteGroupClearDialog(
-            groupDisplayName = group.displayName,
+            groupDisplayName = group.label(favoriteLocale),
             itemCount = clearState.itemCount,
             isClearing = clearState.isClearing,
             hasFailure = clearState.failure != null,
@@ -346,6 +347,7 @@ private fun FavoriteWorldsContent(
                         onOptionsChanged = model::updateWorldGroupOptions,
                         getSelectedGroup = WorldGroupOptions::selectedGroup,
                         updateOptions = { _, group -> WorldGroupOptions(selectedGroup = group) },
+                        canEditGroup = model::canEditFavoriteGroup,
                         onClearGroup = model::openFavoriteGroupClearConfirmation,
                         canClearGroup = model::canClearFavoriteGroup,
                         clearingGroup = clearState.group.takeIf { clearState.isClearing },

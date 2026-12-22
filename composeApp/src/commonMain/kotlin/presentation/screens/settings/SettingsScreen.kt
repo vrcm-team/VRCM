@@ -89,7 +89,6 @@ import io.github.vrcmteam.vrcm.presentation.extensions.openUrl
 import io.github.vrcmteam.vrcm.presentation.navigation.AppDetailRoute
 import io.github.vrcmteam.vrcm.presentation.navigation.LocalNavigator
 import io.github.vrcmteam.vrcm.presentation.navigation.currentOrThrow
-import io.github.vrcmteam.vrcm.presentation.screens.auth.AuthAnimeScreen
 import io.github.vrcmteam.vrcm.presentation.screens.home.dialog.LogoutConfirmationDialog
 import io.github.vrcmteam.vrcm.presentation.settings.LocalResolvedDarkTheme
 import io.github.vrcmteam.vrcm.presentation.settings.LocalSettingsState
@@ -214,15 +213,6 @@ private fun SettingsCategoryRow(title: String, description: String, icon: ImageV
 @Composable
 private fun SettingsPage(title: String, content: @Composable ColumnScope.() -> Unit) {
     val navigator = LocalNavigator.currentOrThrow
-
-    // 手机上首页被本页盖住时不在组合里，收不到退出登录事件，所以由本页自己回到登录页。
-    LaunchedEffect(Unit) {
-        SharedFlowCentre.logout.collect {
-            if (navigator.lastItem == SettingsScreen || navigator.lastItem is SettingsCategoryScreen) {
-                navigator replaceAll AuthAnimeScreen(false)
-            }
-        }
-    }
 
     AppScaffold(
         topBar = {

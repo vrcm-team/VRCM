@@ -49,6 +49,8 @@ internal class FavoriteEditService(
             suspend fun remove() {
                 if (original == null || (target != null && target.name in original.tags)) return
                 val response = authService.runSessionBoundCatching(token) {
+                    // 远端移动先删后加，首次删除和重新认证后的重试都要先确认目标可写。
+                    if (added == null) target?.checkWritable(authService.currentUserState.value)
                     favoriteService.removeFavorite(original)
                 } ?: error("Authenticated session changed")
                 token = response.sessionToken
@@ -60,7 +62,7 @@ internal class FavoriteEditService(
             suspend fun add() {
                 if (target == null || alreadyInTarget) return
                 val response = authService.runSessionBoundCatching(token) {
-                    favoriteService.addFavorite(request.favoriteId, request.type, target.name)
+                    favoriteService.addFavorite(request.favoriteId, target, authService.currentUserState.value)
                 } ?: error("Authenticated session changed")
                 token = response.sessionToken
                 added = response.result.getOrThrow()
