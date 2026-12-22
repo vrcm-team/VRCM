@@ -11,6 +11,7 @@ import io.github.vrcmteam.vrcm.network.api.auth.data.CurrentUserData
 import io.github.vrcmteam.vrcm.network.api.friends.FriendsApi
 import io.github.vrcmteam.vrcm.network.api.friends.date.FriendData
 import io.github.vrcmteam.vrcm.network.supports.VRCApiException
+import io.github.vrcmteam.vrcm.network.supports.displayMessage
 import io.github.vrcmteam.vrcm.network.websocket.data.content.FriendActiveContent
 import io.github.vrcmteam.vrcm.network.websocket.data.content.FriendLocationContent
 import io.github.vrcmteam.vrcm.network.websocket.data.content.FriendOfflineContent
@@ -45,7 +46,6 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
@@ -148,8 +148,9 @@ class FriendService(
                 events = SharedFlowCentre.webSocket,
                 handle = ::handleWebSocketEvent,
                 onFailure = { socketEvent, e ->
+                    if (!isCurrentSession(socketEvent.token)) return@collectFriendWebSocketEvents
                     SharedFlowCentre.toastText.emit(
-                        ToastText.Error("处理好友实时事件 ${socketEvent.event.type} 失败: ${e.message}")
+                        ToastText.Error("处理好友实时事件 ${socketEvent.event.type} 失败: ${e.displayMessage}")
                     )
                 },
             )
@@ -398,39 +399,33 @@ class FriendService(
             _hasRefreshError.value = false
         }
         val collectedFriends = mutableListOf<FriendData>()
-        var succeeded = true
         var refreshSucceeded = false
         var cancelled = false
         try {
             (offline?.run(friendsApi::friendsFlow) ?: friendsApi.allFriendsFlow())
                 .retry(1) {
                     it is VRCApiException && it.code == HttpStatusCode.Unauthorized.value &&
-                        authService.doReTryAuth()
-                }
-                .catch { e ->
-                    succeeded = false
-                    SharedFlowCentre.toastText.emit(ToastText.Error("获取好友列表失败: ${e.message}"))
+                        isCurrentSession(sessionToken) && authService.doReTryAuth()
                 }
                 .collect { friends ->
                     collectedFriends += friends
                     onUpdater(friends)
                 }
 
-            if (succeeded) {
-                refreshSucceeded = commitRefresh(
-                    sessionToken = sessionToken,
-                    token = refreshToken,
-                    friends = collectedFriends,
-                    replaceUntouched = offline == null,
-                )
-                return@runRefresh refreshSucceeded
-            }
-            return@runRefresh false
+            refreshSucceeded = commitRefresh(
+                sessionToken = sessionToken,
+                token = refreshToken,
+                friends = collectedFriends,
+                replaceUntouched = offline == null,
+            )
+            return@runRefresh refreshSucceeded
         } catch (e: CancellationException) {
             cancelled = true
             throw e
         } catch (e: Exception) {
-            SharedFlowCentre.toastText.emit(ToastText.Error("获取好友列表失败: ${e.message}"))
+            if (isCurrentSession(sessionToken)) {
+                SharedFlowCentre.toastText.emit(ToastText.Error("获取好友列表失败: ${e.displayMessage}"))
+            }
             return@runRefresh false
         } finally {
             if (publishRefreshState && isCurrentSession(sessionToken)) {

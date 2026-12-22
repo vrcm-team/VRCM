@@ -94,10 +94,12 @@ internal fun WorldPublicationNotice.localizedToast(locale: LocaleStrings): Toast
             when (action) {
                 WorldPublicationAction.Publish -> locale.worldPublishFailed
                 WorldPublicationAction.Unpublish -> locale.worldUnpublishFailed
-            }.withOptionalDetail(message)
+            }.withOptionalDetail(message),
+            sessionGeneration = sessionGeneration,
         )
         is WorldPublicationNotice.RefreshFailed -> ToastText.Error(
-            locale.worldPublicationRefreshRequired.withOptionalDetail(message)
+            locale.worldPublicationRefreshRequired.withOptionalDetail(message),
+            sessionGeneration = sessionGeneration,
         )
         is WorldPublicationNotice.CacheSyncFailed -> ToastText.Error(
             locale.worldPublicationCacheSyncFailed.withOptionalDetail(message)

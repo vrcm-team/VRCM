@@ -12,7 +12,7 @@ class MeetupCardQrCodeTest {
             meetupCardProfileUrl("usr_abc-123", useVrcmHost = false),
         )
         assertEquals(
-            "https://vrcm-team.github.io/home/user/usr_abc-123",
+            "https://vrcm-team.github.io/home/user/usr_abc-123?src=card",
             meetupCardProfileUrl("usr_abc-123", useVrcmHost = true),
         )
     }

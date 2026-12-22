@@ -1,5 +1,6 @@
 package io.github.vrcmteam.vrcm.presentation.screens.favorites
 
+import io.github.vrcmteam.vrcm.network.supports.displayMessage
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.vrcmteam.vrcm.core.shared.AccountSessionToken
@@ -117,7 +118,7 @@ class FavoritesGroupsModel(
                     _state.value = _state.value.copy(
                         isLoading = false,
                         hasLoaded = true,
-                        error = error.message.orEmpty(),
+                        error = error.displayMessage.orEmpty(),
                     )
                 }
             } catch (cancelled: CancellationException) {
@@ -127,7 +128,7 @@ class FavoritesGroupsModel(
                     _state.value = _state.value.copy(
                         isLoading = false,
                         hasLoaded = true,
-                        error = error.message.orEmpty(),
+                        error = error.displayMessage.orEmpty(),
                     )
                 }
             }
@@ -263,7 +264,7 @@ class FavoritesGroupsModel(
                     val error = response.result.exceptionOrNull()
                     val result = SelectionRemovalResult(
                         itemId = groupId,
-                        errorMessage = error?.message?.ifBlank { "Request failed" }
+                        errorMessage = error?.displayMessage?.ifBlank { "Request failed" }
                             ?: if (response.result.isFailure) "Request failed" else null,
                     )
                     if (result.succeeded) {

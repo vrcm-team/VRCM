@@ -14,6 +14,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import io.github.vrcmteam.vrcm.core.shared.AccountSessionToken
 import io.github.vrcmteam.vrcm.core.shared.SharedFlowCentre
+import io.github.vrcmteam.vrcm.core.telemetry.Telemetry
+import io.github.vrcmteam.vrcm.core.telemetry.TelemetryEvents
 import io.github.vrcmteam.vrcm.presentation.compoments.ToastText
 import io.github.vrcmteam.vrcm.presentation.designsystem.AppActivityIndicator
 import io.github.vrcmteam.vrcm.presentation.designsystem.AppAlert
@@ -44,6 +46,7 @@ private enum class StatisticsOperation { Import, Export }
 @Composable
 internal fun StatisticsTransferRows(enabled: Boolean) {
     val service = koinInject<StatisticsTransferService>()
+    val telemetry = koinInject<Telemetry>()
     val scope = rememberCoroutineScope()
     val locale = strings
     val session by SharedFlowCentre.currentSession.collectAsState()
@@ -75,6 +78,7 @@ internal fun StatisticsTransferRows(enabled: Boolean) {
             job = scope.launch {
                 try {
                     service.export(token, snapshot, file)
+                    telemetry.logEvent(TelemetryEvents.STATS_EXPORT)
                     SharedFlowCentre.toastText.emit(ToastText.Success(locale.statisticsExportSuccess))
                 } catch (error: Exception) {
                     report(error)
@@ -151,6 +155,7 @@ internal fun StatisticsTransferRows(enabled: Boolean) {
                         job = scope.launch {
                             try {
                                 service.import(pending)
+                                telemetry.logEvent(TelemetryEvents.STATS_IMPORT)
                                 SharedFlowCentre.toastText.emit(ToastText.Success(locale.statisticsImportSuccess))
                             } catch (error: Exception) {
                                 report(error)

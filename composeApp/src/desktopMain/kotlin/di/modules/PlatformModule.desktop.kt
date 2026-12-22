@@ -5,6 +5,8 @@ import com.russhwolf.settings.PropertiesSettings
 import com.russhwolf.settings.Settings
 import io.github.vrcmteam.vrcm.AppPlatform
 import io.github.vrcmteam.vrcm.DesktopAppPlatform
+import io.github.vrcmteam.vrcm.core.telemetry.NoOpTelemetry
+import io.github.vrcmteam.vrcm.core.telemetry.Telemetry
 import io.github.vrcmteam.vrcm.presentation.screens.gallery.editor.DesktopPlatformImageCodec
 import io.github.vrcmteam.vrcm.presentation.screens.gallery.editor.PlatformImageCodec
 import io.github.vrcmteam.vrcm.presentation.notifications.FriendOnlineNotifier
@@ -114,6 +116,8 @@ actual val platformModule: Module = module {
         }
     }
     singleOf<AppPlatform>(::DesktopAppPlatform)
+    // Firebase 没有桌面 JVM 客户端 SDK，桌面端不上报
+    single<Telemetry> { NoOpTelemetry }
     singleOf(::DesktopPlatformImageCodec) bind PlatformImageCodec::class
     singleOf(::NoOpFriendOnlineNotifier) bind FriendOnlineNotifier::class
     singleOf(::SkiaAnimatedWebpDecoder) bind AnimatedWebpDecoder::class

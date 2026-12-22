@@ -15,6 +15,7 @@ import io.github.vrcmteam.vrcm.network.api.groups.data.GroupPost
 import io.github.vrcmteam.vrcm.network.api.instances.data.InstanceData
 import io.github.vrcmteam.vrcm.network.api.users.UsersApi
 import io.github.vrcmteam.vrcm.network.api.users.data.UserData
+import io.github.vrcmteam.vrcm.network.supports.displayMessage
 import io.github.vrcmteam.vrcm.presentation.compoments.ToastText
 import io.github.vrcmteam.vrcm.presentation.screens.group.data.GroupProfileVo
 import io.github.vrcmteam.vrcm.service.AuthService
@@ -724,7 +725,7 @@ class GroupProfileScreenModel(
 
     private suspend fun handleError(tag: String, error: Throwable) {
         logger.error("$tag: ${error.message}")
-        SharedFlowCentre.toastText.emit(ToastText.Error(error.message ?: "Unknown error"))
+        SharedFlowCentre.toastText.emit(ToastText.Error(error.displayMessage ?: "Unknown error"))
     }
 
     private companion object {

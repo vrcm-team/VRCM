@@ -1,5 +1,6 @@
 package io.github.vrcmteam.vrcm.presentation.compoments
 
+import io.github.vrcmteam.vrcm.service.OfficialLinkEntry
 import io.github.vrcmteam.vrcm.service.OfficialLinkRequest
 import io.github.vrcmteam.vrcm.service.OfficialLinkTarget
 import io.github.vrcmteam.vrcm.service.parseOfficialClipboardTarget
@@ -39,6 +40,11 @@ internal class OfficialLinkPromptController<T>(
     private val onResolved: (T) -> Unit,
     private val onExternalConsumed: (OfficialLinkRequest) -> Unit,
     private val isOperationCurrent: (OfficialLinkOperation) -> Boolean = { true },
+    /**
+     * Called once per link the user opens, before it is resolved; used for attribution.
+     * An external request resumed after [pause] or recreation is not reported again.
+     */
+    private val onOpened: (OfficialLinkTarget, OfficialLinkEntry, String?) -> Unit = { _, _, _ -> },
     initialSnapshot: OfficialLinkPromptSnapshot? = null,
 ) {
     private val _state = MutableStateFlow(
@@ -50,9 +56,11 @@ internal class OfficialLinkPromptController<T>(
     private var isAuthenticated = false
     private var nextOperationId = initialSnapshot?.nextOperationId ?: 0L
     private var lastInspectedTargetKey = initialSnapshot?.lastInspectedTargetKey
-    private var pendingRestoredExternalFailure = (initialSnapshot?.state as? OfficialLinkPromptState.Failure)
-        ?.operation
-        ?.takeIf { it.externalRequest != null }
+    private var pendingRestoredExternal = when (val saved = initialSnapshot?.state) {
+        is OfficialLinkPromptState.Failure -> saved.operation
+        is OfficialLinkPromptState.Resolving -> saved.operation
+        else -> null
+    }?.takeIf { it.externalRequest != null }
 
     fun snapshot() = OfficialLinkPromptSnapshot(
         state = _state.value,
@@ -95,8 +103,8 @@ internal class OfficialLinkPromptController<T>(
 
     fun openExternal(request: OfficialLinkRequest) {
         if (!isAuthenticated) return
-        val restoredFailure = pendingRestoredExternalFailure
-        pendingRestoredExternalFailure = null
+        val restored = pendingRestoredExternal?.takeIf { it.externalRequest?.url == request.url }
+        pendingRestoredExternal = null
         val target = parseOfficialLink(request.url)
         if (target == null) {
             cancelActiveResolution()
@@ -105,20 +113,17 @@ internal class OfficialLinkPromptController<T>(
             return
         }
 
-        if (
-            restoredFailure != null &&
-            _state.value == OfficialLinkPromptState.Failure(restoredFailure) &&
-            restoredFailure.externalRequest?.url == request.url &&
-            restoredFailure.target == target
-        ) {
-            markInspected(target.key())
-            _state.value = OfficialLinkPromptState.Failure(
-                restoredFailure.copy(externalRequest = request),
-            )
-            return
-        }
-
         markInspected(target.key())
+        if (restored?.target == target && request.wasOpened != false) {
+            // A matching legacy prompt is evidence of a prior open. A fresh request may have the same URL.
+            request.markOpened()
+            if (_state.value == OfficialLinkPromptState.Failure(restored)) {
+                _state.value = OfficialLinkPromptState.Failure(restored.copy(externalRequest = request))
+                return
+            }
+        } else if (request.markOpened()) {
+            onOpened(target, request.entry, request.url)
+        }
         startResolution(newOperation(target = target, externalRequest = request))
     }
 
@@ -126,6 +131,7 @@ internal class OfficialLinkPromptController<T>(
         val operation = (_state.value as? OfficialLinkPromptState.ClipboardConfirmation)
             ?.operation
             ?: return
+        onOpened(operation.target, OfficialLinkEntry.Clipboard, null)
         startResolution(operation)
     }
 

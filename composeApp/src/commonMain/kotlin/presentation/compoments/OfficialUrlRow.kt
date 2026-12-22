@@ -7,6 +7,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
+import io.github.vrcmteam.vrcm.core.telemetry.Telemetry
+import io.github.vrcmteam.vrcm.core.telemetry.TelemetryEvents
 import io.github.vrcmteam.vrcm.getAppPlatform
 import io.github.vrcmteam.vrcm.core.shared.SharedFlowCentre
 import io.github.vrcmteam.vrcm.presentation.designsystem.AppIcon
@@ -18,8 +20,10 @@ import io.github.vrcmteam.vrcm.presentation.settings.LocalSettingsState
 import io.github.vrcmteam.vrcm.presentation.settings.locale.strings
 import io.github.vrcmteam.vrcm.presentation.supports.AppIcons
 import io.github.vrcmteam.vrcm.service.OfficialLinkType
+import io.github.vrcmteam.vrcm.service.ShareLinkSource
 import io.github.vrcmteam.vrcm.service.contentShareUrl
 import kotlinx.coroutines.launch
+import org.koin.compose.koinInject
 
 /**
  * Shares the link to a piece of content, with a clipboard fallback on unsupported platforms.
@@ -32,11 +36,16 @@ internal fun OfficialUrlShareButton(
     modifier: Modifier = Modifier,
     forceSharePresentation: Boolean = false,
 ) {
-    val url = currentContentShareUrl(type, id)
+    val url = currentContentShareUrl(type, id, ShareLinkSource.ShareButton)
     val platform = getAppPlatform()
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
     val markClipboardInspected = LocalOfficialLinkInspectionMarker.current
+    val telemetry = koinInject<Telemetry>()
+    fun logShare(method: String) = telemetry.logEvent(
+        TelemetryEvents.SHARE,
+        mapOf("content_type" to type.pathSegment, "method" to method),
+    )
     val usesSystemShare = platform.supportsSystemShare
     val presentsShare = usesSystemShare || forceSharePresentation
     val actionDescription = if (presentsShare) strings.shareOfficialUrl else strings.copyOfficialUrl
@@ -54,6 +63,7 @@ internal fun OfficialUrlShareButton(
                 if (usesSystemShare) {
                     if (runCatching { platform.shareUrl(url) }.getOrDefault(false)) {
                         markClipboardInspected(url)
+                        logShare("system_share")
                     } else {
                         scope.launch {
                             SharedFlowCentre.toastText.emit(ToastText.Error(failedMessage))
@@ -65,6 +75,7 @@ internal fun OfficialUrlShareButton(
                     }.isSuccess
                     if (copied) {
                         markClipboardInspected(url)
+                        logShare("copy")
                     }
                     scope.launch {
                         SharedFlowCentre.toastText.emit(
@@ -89,7 +100,7 @@ internal fun OfficialUrlShareButton(
 
 /** The share link for this content, using the host picked in settings. */
 @Composable
-internal fun currentContentShareUrl(type: OfficialLinkType, id: String): String {
+internal fun currentContentShareUrl(type: OfficialLinkType, id: String, source: ShareLinkSource): String {
     val useVrcmHost = LocalSettingsState.current.value.vrcmShareLinksEnabled
-    return contentShareUrl(type, id, useVrcmHost)
+    return contentShareUrl(type, id, useVrcmHost, source)
 }

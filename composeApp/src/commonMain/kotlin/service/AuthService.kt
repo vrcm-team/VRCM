@@ -698,14 +698,10 @@ class AuthService(
      * 如果是则尝试重新登陆
      */
     private suspend fun <T> Result<T>.recoverLogin(callback: suspend () -> Result<T>): Result<T> {
-        return when (val exception = exceptionOrNull()) {
-            null -> this
-            else -> if (exception is VRCApiException && exception.code == HttpStatusCode.Unauthorized.value && doReTryAuth()) {
-                callback()
-            } else {
-                this
-            }
-        }
+        val error = exceptionOrNull()
+        if (error !is VRCApiException || error.code != HttpStatusCode.Unauthorized.value) return this
+        val recovered = runRequestCatching { doReTryAuth() }.getOrElse { return Result.failure(it) }
+        return if (recovered) callback() else this
     }
 
     suspend fun doReTryAuth(): Boolean = authMutex.withLock {
@@ -858,9 +854,7 @@ class AuthService(
         callback().recoverLogin(callback)
 
     suspend fun <T> reTryAuthCatching(callback: suspend () -> T): Result<T> =
-        reTryAuth {
-            runCatching { callback() }
-        }
+        reTryAuth { runRequestCatching(callback) }
 
     suspend fun logout() = authMutex.withLock {
         val userId = SharedFlowCentre.currentSession.value?.account?.userId

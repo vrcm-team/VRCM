@@ -36,9 +36,12 @@ import io.ktor.http.headersOf
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.atomicfu.atomic
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
@@ -58,6 +61,55 @@ import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class FriendOfflineLastActivityRefreshTest : MainDispatcherTest() {
+    @Test
+    fun lateFailureFromPreviousSessionDoesNotShowItsBodyToTheNextAccount() = runBlocking {
+        val account = AccountDto(userId = "usr_owner_a", username = "owner-a")
+        SharedFlowCentre.emitAuthenticated(account)
+        val json = Json { ignoreUnknownKeys = true }
+        val started = CompletableDeferred<Unit>()
+        val finish = CompletableDeferred<Unit>()
+        val client = HttpClient(MockEngine) {
+            engine {
+                addHandler { request ->
+                    if (request.url.encodedPath == "/auth/user/friends" &&
+                        request.url.parameters["offline"] == "true" && started.complete(Unit)
+                    ) {
+                        finish.await()
+                        respond("private details for usr_owner_a", HttpStatusCode.Forbidden)
+                    } else {
+                        respond("[]", headers = headersOf(HttpHeaders.ContentType, "application/json"))
+                    }
+                }
+            }
+            install(ContentNegotiation) { json(json) }
+        }
+        val cache = SwitchingFriendListCacheStore(blockedUserId = account.userId)
+        val (service, authService) = createFriendService(account, client, json, cache)
+        val messages = mutableListOf<String>()
+        val collector = launch(start = CoroutineStart.UNDISPATCHED) {
+            SharedFlowCentre.toastText.collect { messages += it.text }
+        }
+        try {
+            withTimeout(3_000) {
+                cache.blockedLoadStarted.await()
+                val refresh = async { service.refreshFriendList(offline = true) }
+                started.await()
+                SharedFlowCentre.emitAuthenticated(AccountDto(userId = "usr_owner_b", username = "owner-b"))
+                finish.complete(Unit)
+                assertFalse(refresh.await())
+                assertTrue(messages.none { "usr_owner_a" in it }, messages.toString())
+            }
+        } finally {
+            finish.complete(Unit)
+            cache.releaseBlockedLoad.complete(Unit)
+            collector.cancelAndJoin()
+            service.dispose()
+            authService.closeAndJoin()
+            SharedFlowCentre.emitLogout()
+            client.close()
+        }
+    }
+
     @Test
     fun initialRefreshingSpansCacheRestoreAndNetworkRefresh() = runBlocking {
         SharedFlowCentre.emitLogout()
@@ -94,7 +146,7 @@ class FriendOfflineLastActivityRefreshTest : MainDispatcherTest() {
             }
             install(ContentNegotiation) { json(json) }
         }
-        val friendService = createFriendService(account, client, json, cacheStore)
+        val (friendService, authService) = createFriendService(account, client, json, cacheStore)
 
         try {
             withTimeout(3_000L) { cacheStore.loadStarted.await() }
@@ -115,6 +167,7 @@ class FriendOfflineLastActivityRefreshTest : MainDispatcherTest() {
             cacheStore.releaseLoad.complete(Unit)
             releaseNetworkRefresh.complete(Unit)
             friendService.dispose()
+            authService.closeAndJoin()
             SharedFlowCentre.emitLogout()
             client.close()
         }
@@ -151,7 +204,7 @@ class FriendOfflineLastActivityRefreshTest : MainDispatcherTest() {
                 }
                 install(ContentNegotiation) { json(json) }
             }
-            val friendService = createFriendService(
+            val (friendService, authService) = createFriendService(
                 account,
                 client,
                 json,
@@ -211,6 +264,7 @@ class FriendOfflineLastActivityRefreshTest : MainDispatcherTest() {
                 assertIs<FriendUpdateEvent.LocationChanged>(received[2])
             } finally {
                 friendService.dispose()
+                authService.closeAndJoin()
                 SharedFlowCentre.emitLogout()
                 client.close()
             }
@@ -264,7 +318,7 @@ class FriendOfflineLastActivityRefreshTest : MainDispatcherTest() {
             install(ContentNegotiation) { json(json) }
         }
         val friendListCacheStore = InMemoryFriendListCacheStore()
-        val friendService = createFriendService(account, client, json, friendListCacheStore)
+        val (friendService, authService) = createFriendService(account, client, json, friendListCacheStore)
 
         try {
             withTimeout(3_000L) {
@@ -302,6 +356,7 @@ class FriendOfflineLastActivityRefreshTest : MainDispatcherTest() {
             )
         } finally {
             friendService.dispose()
+            authService.closeAndJoin()
             SharedFlowCentre.emitLogout()
             client.close()
         }
@@ -353,7 +408,7 @@ class FriendOfflineLastActivityRefreshTest : MainDispatcherTest() {
             }
             install(ContentNegotiation) { json(json) }
         }
-        val friendService = createFriendService(account, client, json, cacheStore)
+        val (friendService, authService) = createFriendService(account, client, json, cacheStore)
 
         try {
             withTimeout(3_000L) { cacheStore.loadStarted.await() }
@@ -374,6 +429,7 @@ class FriendOfflineLastActivityRefreshTest : MainDispatcherTest() {
             cacheStore.releaseLoad.complete(Unit)
             releaseRefreshAfterCache.complete(Unit)
             friendService.dispose()
+            authService.closeAndJoin()
             SharedFlowCentre.emitLogout()
             client.close()
         }
@@ -432,7 +488,7 @@ class FriendOfflineLastActivityRefreshTest : MainDispatcherTest() {
             }
             install(ContentNegotiation) { json(json) }
         }
-        val friendService = createFriendService(accountA, client, json, cacheStore)
+        val (friendService, authService) = createFriendService(accountA, client, json, cacheStore)
         var accountBRefresh: Deferred<Boolean>? = null
 
         try {
@@ -472,6 +528,7 @@ class FriendOfflineLastActivityRefreshTest : MainDispatcherTest() {
             cacheStore.releaseBlockedLoad.complete(Unit)
             accountBRefresh?.cancel()
             friendService.dispose()
+            authService.closeAndJoin()
             SharedFlowCentre.emitLogout()
             client.close()
         }
@@ -509,7 +566,7 @@ class FriendOfflineLastActivityRefreshTest : MainDispatcherTest() {
             }
             install(ContentNegotiation) { json(json) }
         }
-        val friendService = createFriendService(
+        val (friendService, authService) = createFriendService(
             account = account,
             client = client,
             json = json,
@@ -529,6 +586,7 @@ class FriendOfflineLastActivityRefreshTest : MainDispatcherTest() {
             }
         } finally {
             friendService.dispose()
+            authService.closeAndJoin()
             SharedFlowCentre.emitLogout()
             client.close()
         }
@@ -539,7 +597,7 @@ class FriendOfflineLastActivityRefreshTest : MainDispatcherTest() {
         client: HttpClient,
         json: Json,
         friendListCacheStore: FriendListCacheStore,
-    ): FriendService {
+    ): Pair<FriendService, AuthService> {
         val accountDao = AccountDao(MapSettings(), InMemorySecureStorage()).also {
             it.saveAccountInfo(account)
         }
@@ -559,7 +617,7 @@ class FriendOfflineLastActivityRefreshTest : MainDispatcherTest() {
             cookiesStorage = PersistentCookiesStorage(EmptyLogger()),
             accountCacheManager = cacheManager,
         )
-        return FriendService(
+        val friendService = FriendService(
             friendsApi = FriendsApi(client),
             authService = authService,
             json = json,
@@ -567,6 +625,7 @@ class FriendOfflineLastActivityRefreshTest : MainDispatcherTest() {
             accountCacheManager = cacheManager,
             logger = EmptyLogger(),
         )
+        return friendService to authService
     }
 
     private fun assertLiveFriend(friendService: FriendService, liveFriend: FriendData) {

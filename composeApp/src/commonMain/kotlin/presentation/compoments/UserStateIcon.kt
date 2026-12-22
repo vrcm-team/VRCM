@@ -1,5 +1,6 @@
 package io.github.vrcmteam.vrcm.presentation.compoments
 
+import io.github.vrcmteam.vrcm.network.supports.displayMessage
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.foundation.Canvas
@@ -213,7 +214,7 @@ fun LazyItemScope.InviteSelf(
                     SharedFlowCentre.toastText.emit(
                         ToastText.Error(
                             localeStrings.locationInviteFailed +
-                                (error.message?.takeIf { it.isNotBlank() }?.let { " $it" } ?: "")
+                                (error.displayMessage?.takeIf { it.isNotBlank() }?.let { " $it" } ?: "")
                         )
                     )
                 }

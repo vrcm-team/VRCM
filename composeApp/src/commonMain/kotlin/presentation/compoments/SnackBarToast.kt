@@ -61,6 +61,7 @@ fun SnackBarToastBox(
 ) {
     val apiNoticeCenter: ApiNoticeCenter = koinInject()
     val activeNotice by apiNoticeCenter.activeNotice.collectAsState()
+    val session by SharedFlowCentre.currentSession.collectAsState()
     val locale = strings
 
     Box {
@@ -69,17 +70,23 @@ fun SnackBarToastBox(
         ) {
             content()
             var sackBarToastText by LocalSnackBarToastText.current
-            LaunchedEffect(apiNoticeCenter){
+            // 保留同一个收集器，避免续期后到达的新错误在下一次重组时被清空。
+            LaunchedEffect(apiNoticeCenter) {
                 SharedFlowCentre.toastText.collect { toast ->
-                    if (shouldAcceptRegularToast(apiNoticeCenter.activeNotice.value)) {
-                        sackBarToastText = toast
+                    val generation = SharedFlowCentre.currentSession.value?.token?.generation
+                    val current = toast.forSession(generation)
+                    if (current != ToastText.Normal && shouldAcceptRegularToast(apiNoticeCenter.activeNotice.value)) {
+                        sackBarToastText = current
                     }
                 }
+            }
+            LaunchedEffect(session?.token) {
+                sackBarToastText = sackBarToastText.forSession(SharedFlowCentre.currentSession.value?.token?.generation)
             }
             val apiToast = activeNotice?.let {
                 ToastText.Info(it.localizedMessage(locale))
             }
-            val displayedToast = apiToast ?: sackBarToastText
+            val displayedToast = apiToast ?: sackBarToastText.forSession(session?.token?.generation)
             val colors = AppTheme.colors
             val theme = when (displayedToast) {
                 is ToastText.Error -> colors.destructiveSoft to colors.onDestructiveSoft
@@ -87,16 +94,19 @@ fun SnackBarToastBox(
                 is ToastText.Info ,
                 ToastText.Normal -> colors.elevated().secondarySystemBackground to colors.label
             }
-            SnackBarToast(
-                modifier = modifier.align(alignment),
-                text = displayedToast.text,
-                onEffect = {
-                    activeNotice?.let(apiNoticeCenter::consume)
-                    sackBarToastText = ToastText.Normal
-                },
-                containerColor = theme.first,
-                contentColor = theme.second,
-            )
+            // 会话变化时销毁旧横幅及其退出动画，页面内容保持原有生命周期。
+            key(session?.token) {
+                SnackBarToast(
+                    modifier = modifier.align(alignment),
+                    text = displayedToast.text,
+                    onEffect = {
+                        activeNotice?.let(apiNoticeCenter::consume)
+                        sackBarToastText = ToastText.Normal
+                    },
+                    containerColor = theme.first,
+                    contentColor = theme.second,
+                )
+            }
         }
     }
 
@@ -108,8 +118,15 @@ val LocalSnackBarToastText: ProvidableCompositionLocal<MutableState<ToastText>> 
 
 sealed class ToastText(val text: String) {
     class Success(text: String) : ToastText(text)
-    class Error(text: String) : ToastText(text)
+    class Error(
+        text: String,
+        internal val sessionGeneration: Long? = SharedFlowCentre.currentSession.value?.token?.generation,
+    ) : ToastText(text)
     class Info(text: String) : ToastText(text)
 //    class Warning(text: String) : ToastText(text)
     data object Normal : ToastText("")
 }
+
+/** 在实际展示时再次校验，拦下排队中或仍在展示的旧会话错误。 */
+internal fun ToastText.forSession(generation: Long?): ToastText =
+    if (this is ToastText.Error && sessionGeneration != generation) ToastText.Normal else this

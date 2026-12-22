@@ -1,5 +1,6 @@
 package io.github.vrcmteam.vrcm.network.extensions
 
+import io.github.vrcmteam.vrcm.network.supports.RequestSessionGeneration
 import io.github.vrcmteam.vrcm.network.supports.VRCApiException
 import io.ktor.client.call.*
 import io.ktor.client.statement.*
@@ -14,11 +15,15 @@ suspend inline fun <reified T> HttpResponse.checkSuccess(mapping: HttpResponse.(
     if (status.value == 200) {
         this.run { mapping() }
     } else {
-        throw VRCApiException(
-            description = status.description,
-            code = status.value,
-            bodyText = bodyAsText()
-        )
+        throw apiException()
     }
+
+@PublishedApi
+internal suspend fun HttpResponse.apiException() = VRCApiException(
+    description = status.description,
+    code = status.value,
+    bodyText = bodyAsText(),
+    sessionGeneration = request.attributes.getOrNull(RequestSessionGeneration),
+)
 
 suspend inline fun <reified T> HttpResponse.checkSuccess(): T = checkSuccess { body() }

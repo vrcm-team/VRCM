@@ -47,12 +47,12 @@ class OfficialLinkServiceTest {
         // entry points, whichever host the share-link setting picks.
         OfficialLinkType.entries.forEach { type ->
             val target = OfficialLinkTarget(type, "${type.idPrefix}abc-123")
-            val officialUrl = contentShareUrl(type, target.id, useVrcmHost = false)
+            val officialUrl = contentShareUrl(type, target.id, useVrcmHost = false, ShareLinkSource.ShareButton)
             assertEquals("https://vrchat.com/home/${type.pathSegment}/${target.id}", officialUrl)
             assertEquals(target, parseOfficialLink(officialUrl))
 
-            val vrcmUrl = contentShareUrl(type, target.id, useVrcmHost = true)
-            assertEquals("https://$VRCM_LINK_HOST/home/${type.pathSegment}/${target.id}", vrcmUrl)
+            val vrcmUrl = contentShareUrl(type, target.id, useVrcmHost = true, ShareLinkSource.ShareButton)
+            assertEquals("https://$VRCM_LINK_HOST/home/${type.pathSegment}/${target.id}?src=share", vrcmUrl)
             assertEquals(target, parseOfficialLink(vrcmUrl))
             // The landing page opens sideloaded iOS builds by swapping only the scheme.
             assertEquals(target, parseOfficialLink(vrcmUrl.replaceFirst("https://", "$VRCM_LINK_SCHEME://")))

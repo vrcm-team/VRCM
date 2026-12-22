@@ -2,6 +2,8 @@ package io.github.vrcmteam.vrcm.presentation.screens.home.pager
 
 import com.russhwolf.settings.MapSettings
 import io.github.vrcmteam.vrcm.core.shared.SharedFlowCentre
+import io.github.vrcmteam.vrcm.core.telemetry.NoOpTelemetry
+import io.github.vrcmteam.vrcm.core.telemetry.Telemetry
 import io.github.vrcmteam.vrcm.di.supports.PersistentCookiesStorage
 import io.github.vrcmteam.vrcm.network.api.attributes.UserStatus
 import io.github.vrcmteam.vrcm.network.api.friends.date.FriendData
@@ -77,6 +79,12 @@ class FavoriteEditingTest : MainDispatcherTest() {
             assertEquals(
                 mapOf("wrld_one" to "worlds1", "wrld_two" to "worlds2"),
                 fixture.records.value.associate { it.favoriteId to it.tags.single() },
+            )
+            // 会员到期后被拒绝的写入不计数，移出和删除仍与普通世界收藏使用相同的统计类型。
+            assertEquals(
+                listOf("favorite_add", "favorite_add", "favorite_remove", "favorite_add", "favorite_remove")
+                    .map { it to mapOf("content_type" to "world") },
+                fixture.favoriteEvents,
             )
         } finally { fixture.close() }
     }
@@ -409,7 +417,16 @@ private class EditingFixture(val type: FavoriteType) {
     val auth = AuthService(AuthApi(client), AccountDao(MapSettings(), InMemorySecureStorage()).also {
         it.saveAccountInfo(account)
     }, PersistentCookiesStorage(EmptyLogger()), cacheManager)
-    val favoriteService = FavoriteService(FavoriteApi(client), FavoriteLocalDao(MapSettings()))
+    val favoriteEvents = mutableListOf<Pair<String, Map<String, String>>>()
+    val favoriteService = FavoriteService(
+        FavoriteApi(client),
+        FavoriteLocalDao(MapSettings()),
+        telemetry = object : Telemetry by NoOpTelemetry {
+            override fun logEvent(name: String, params: Map<String, String>) {
+                favoriteEvents += name to params
+            }
+        },
+    )
     val friends = FriendService(FriendsApi(client), auth, json, friendsCache, cacheManager, EmptyLogger())
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val model = FriendListPagerModel(

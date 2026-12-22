@@ -22,6 +22,7 @@ data class HomeInstanceVo(
     val userCount: String = "",
     var owner: Owner? = null,
     val name: String = "",
+    val ownerId: String? = null,
 ) {
     constructor(instance: InstanceData) : this(
         id = instance.id,
@@ -37,7 +38,8 @@ data class HomeInstanceVo(
         accessType = instance.accessType,
         region = instance.region,
         userCount = "${instance.nUsers}/${instance.world.capacity}",
-        name = instance.name
+        name = instance.name,
+        ownerId = instance.ownerId,
     )
 
     data class Owner(

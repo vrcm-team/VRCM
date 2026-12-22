@@ -16,6 +16,7 @@ import io.github.vrcmteam.vrcm.network.api.auth.data.CurrentUserData
 import io.github.vrcmteam.vrcm.network.api.friends.date.FriendData
 import io.github.vrcmteam.vrcm.network.api.users.UsersApi
 import io.github.vrcmteam.vrcm.network.api.users.data.MutualFriendData
+import io.github.vrcmteam.vrcm.network.supports.displayMessage
 import io.github.vrcmteam.vrcm.presentation.compoments.ToastText
 import io.github.vrcmteam.vrcm.service.AuthService
 import io.github.vrcmteam.vrcm.service.FriendService
@@ -371,7 +372,7 @@ class FriendNetworkScreenModel(
                 )
             } catch (e: Exception) {
                 logger.error(e.message.orEmpty())
-                SharedFlowCentre.toastText.emit(ToastText.Error(e.message.orEmpty()))
+                SharedFlowCentre.toastText.emit(ToastText.Error(e.displayMessage.orEmpty()))
                 uiState = uiState.copy(isLoading = false, progress = null)
             }
         }
@@ -391,9 +392,9 @@ class FriendNetworkScreenModel(
                 usersApi.getMutualFriends(userId, n = limit, offset = offset)
             }
             if (pageResult.isFailure) {
-                val message = pageResult.exceptionOrNull()?.message.orEmpty()
-                logger.error(message)
-                SharedFlowCentre.toastText.emit(ToastText.Error(message))
+                val error = pageResult.exceptionOrNull()
+                logger.error(error?.message.orEmpty())
+                SharedFlowCentre.toastText.emit(ToastText.Error(error?.displayMessage.orEmpty()))
                 break
             }
             val page = pageResult.getOrDefault(emptyList())

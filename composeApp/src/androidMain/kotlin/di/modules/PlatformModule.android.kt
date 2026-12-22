@@ -4,6 +4,8 @@ import com.russhwolf.settings.Settings
 import com.russhwolf.settings.SharedPreferencesSettings
 import io.github.vrcmteam.vrcm.AndroidAppPlatform
 import io.github.vrcmteam.vrcm.AppPlatform
+import io.github.vrcmteam.vrcm.core.telemetry.FirebaseTelemetry
+import io.github.vrcmteam.vrcm.core.telemetry.Telemetry
 import io.github.vrcmteam.vrcm.presentation.screens.gallery.editor.AndroidPlatformImageCodec
 import io.github.vrcmteam.vrcm.presentation.screens.gallery.editor.PlatformImageCodec
 import io.github.vrcmteam.vrcm.presentation.notifications.AndroidFriendOnlineNotifier
@@ -24,6 +26,7 @@ actual val platformModule: Module = module {
     singleOf<Logger>(::AndroidLogger)
     singleOf(SharedPreferencesSettings::Factory) bind Settings.Factory::class
     singleOf(::AndroidAppPlatform) bind AppPlatform::class
+    single<Telemetry> { FirebaseTelemetry.create(get()) }
     singleOf(::AndroidPlatformImageCodec) bind PlatformImageCodec::class
     singleOf(::AndroidFriendOnlineNotifier) bind FriendOnlineNotifier::class
     singleOf(::AndroidAnimatedWebpDecoder) bind AnimatedWebpDecoder::class

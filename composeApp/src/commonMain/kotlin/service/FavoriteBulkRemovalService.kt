@@ -4,6 +4,7 @@ import io.github.vrcmteam.vrcm.core.shared.AccountSessionToken
 import io.github.vrcmteam.vrcm.core.shared.SharedFlowCentre
 import io.github.vrcmteam.vrcm.network.api.attributes.FavoriteType
 import io.github.vrcmteam.vrcm.network.api.favorite.data.FavoriteData
+import io.github.vrcmteam.vrcm.network.supports.displayMessage
 import kotlinx.coroutines.CancellationException
 
 internal data class FavoriteRemovalSelection(
@@ -90,7 +91,7 @@ internal class FavoriteBulkRemovalService(
             currentToken = response.sessionToken
             val result = FavoriteRemovalResult(
                 selection = selection,
-                errorMessage = response.result.exceptionOrNull()?.message
+                errorMessage = response.result.exceptionOrNull()?.displayMessage
                     ?.ifBlank { "Request failed" }
                     ?: if (response.result.isFailure) "Request failed" else null,
             )

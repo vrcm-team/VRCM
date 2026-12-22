@@ -8,7 +8,7 @@ inline fun <T> Result<T>.onApiFailure(name: String, messageCall: (message: Strin
         "Failed to $name: ${
             when (it) {
                 is UnresolvedAddressException -> "Unable to connect to the network"
-                is VRCApiException -> "[${it.code}]${it.message}: ${it.bodyText}"
+                is VRCApiException -> "[${it.code}]${it.description}: ${it.bodyText}"
                 else -> it.message ?: "Unknown Error"
             }
         }".let(messageCall)

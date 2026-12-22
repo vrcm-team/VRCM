@@ -3,6 +3,7 @@ package io.github.vrcmteam.vrcm.service
 import io.github.vrcmteam.vrcm.core.shared.AccountSessionToken
 import io.github.vrcmteam.vrcm.network.api.attributes.FavoriteType
 import io.github.vrcmteam.vrcm.network.api.favorite.data.FavoriteData
+import io.github.vrcmteam.vrcm.network.supports.VRCApiException
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -24,11 +25,12 @@ class FavoriteBulkRemovalServiceTest {
                     selection: FavoriteRemovalSelection,
                 ): SessionBoundResponse<Unit> {
                     observedTokens += sessionToken
-                    return if (selection.selectionId == "avtr_ok") {
-                        SessionBoundResponse(Result.success(Unit), renewedToken)
-                    } else {
-                        SessionBoundResponse(Result.failure(IllegalStateException("denied")), renewedToken)
+                    val result = when (selection.selectionId) {
+                        "avtr_ok" -> Result.success(Unit)
+                        "avtr_failed" -> Result.failure(VRCApiException("denied", 403, "  "))
+                        else -> Result.failure(VRCApiException("", 503, ""))
                     }
+                    return SessionBoundResponse(result, renewedToken)
                 }
             },
             isCurrentSession = { it == renewedToken },
@@ -37,16 +39,18 @@ class FavoriteBulkRemovalServiceTest {
         val response = assertNotNull(
             service.remove(
                 sessionToken = firstToken,
-                selections = listOf(selection("avtr_ok"), selection("avtr_failed")),
+                selections = listOf(selection("avtr_ok"), selection("avtr_failed"), selection("avtr_unavailable")),
                 onResult = { callbacks += it.selection.selectionId },
             )
         )
 
-        assertEquals(listOf(firstToken, renewedToken), observedTokens)
-        assertEquals(listOf("avtr_ok", "avtr_failed"), callbacks)
+        assertEquals(listOf(firstToken, renewedToken, renewedToken), observedTokens)
+        assertEquals(listOf("avtr_ok", "avtr_failed", "avtr_unavailable"), callbacks)
         assertEquals(renewedToken, response.sessionToken)
         assertTrue(response.results.first().succeeded)
         assertFalse(response.results.last().succeeded)
+        assertEquals("denied", response.results[1].errorMessage)
+        assertTrue(response.results.last().errorMessage.orEmpty().contains("503"))
     }
 
     private fun selection(avatarId: String) = FavoriteRemovalSelection(

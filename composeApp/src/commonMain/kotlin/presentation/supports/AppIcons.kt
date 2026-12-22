@@ -270,6 +270,14 @@ object AppIcons {
         }
     }
 
+    /** info.circle：查看说明。 */
+    val Info: ImageVector by lazy {
+        symbol("info.circle") {
+            stroke { circle(12f, 12f, 9f); line(12f, 10.8f, 12f, 16.6f) }
+            fill { circle(12f, 7.6f, 1.15f) }
+        }
+    }
+
     /** questionmark */
     val QuestionMark: ImageVector by lazy {
         symbol("questionmark") {

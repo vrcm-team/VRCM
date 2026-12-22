@@ -21,6 +21,7 @@ data class SettingsData(
     val drawerProfileEffectEnabled: Boolean = true,
     val drawerIconFrameEnabled: Boolean = true,
     val vrcmShareLinksEnabled: Boolean = true,
+    val usageAnalyticsEnabled: Boolean = true,
     val freeStoreItemNotificationsEnabled: Boolean = true,
     val inventoryBundleNotificationsEnabled: Boolean = true,
 )

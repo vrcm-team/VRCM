@@ -46,7 +46,8 @@ internal const val VRC_API_URL = "https://api.vrchat.cloud/api/1/"
 
 internal const val VRC_WSS_URL = "wss://pipeline.vrchat.cloud"
 
-internal val VRC_API_HOST = Url(VRC_API_URL).host
+internal val VRC_API_BASE = Url(VRC_API_URL)
+internal val VRC_API_HOST = VRC_API_BASE.host
 
 const val AUTH_COOKIE = "auth"
 

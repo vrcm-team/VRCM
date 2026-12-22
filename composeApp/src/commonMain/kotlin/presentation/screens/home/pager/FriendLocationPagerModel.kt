@@ -8,6 +8,7 @@ import io.github.vrcmteam.vrcm.network.api.friends.date.FriendData
 import io.github.vrcmteam.vrcm.network.api.groups.GroupsApi
 import io.github.vrcmteam.vrcm.network.api.instances.InstancesApi
 import io.github.vrcmteam.vrcm.network.api.users.UsersApi
+import io.github.vrcmteam.vrcm.network.supports.displayMessage
 import io.github.vrcmteam.vrcm.presentation.compoments.ToastText
 import io.github.vrcmteam.vrcm.presentation.extensions.onApiFailure
 import io.github.vrcmteam.vrcm.presentation.screens.home.data.FriendLocation
@@ -133,6 +134,7 @@ class FriendLocationPagerModel(
                 val nextUserId = session?.account?.userId
                 if (activeAccountUserId != nextUserId) {
                     activeAccountUserId = nextUserId
+                    cancelInstanceJobs()
                     refreshGeneration.incrementAndGet()
                     refreshJob?.cancel()
                     refreshJob = null
@@ -147,20 +149,25 @@ class FriendLocationPagerModel(
 
     fun onBackground() {
         isForeground.value = false
-        foregroundGeneration.incrementAndGet()
-        synchronized(instanceJobsLock) {
-            instanceJobs.values.forEach(Job::cancel)
-            instanceJobs.clear()
-        }
+        cancelInstanceJobs()
         refreshGeneration.incrementAndGet()
         refreshJob?.cancel()
         refreshJob = null
         _isRefreshing.value = false
     }
 
+    private fun cancelInstanceJobs() {
+        foregroundGeneration.incrementAndGet()
+        synchronized(instanceJobsLock) {
+            instanceJobs.values.forEach(Job::cancel)
+            instanceJobs.clear()
+        }
+    }
+
     fun onForeground() {
         if (isForeground.getAndSet(true)) return
         foregroundGeneration.incrementAndGet()
+        modelScope.launch { syncFriendLocations(retryMissingOwners = true) }
         startFriendLocationRefresh()
     }
 
@@ -184,6 +191,7 @@ class FriendLocationPagerModel(
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
+                    if (!SharedFlowCentre.isCurrentSession(sessionToken)) return@launch
                     Result.failure<Unit>(error).onApiFailure("FriendLocation") {
                         SharedFlowCentre.toastText.emit(ToastText.Error(it))
                     }
@@ -192,7 +200,7 @@ class FriendLocationPagerModel(
                 friendService.refreshFriendList()
             } finally {
                 if (refreshGeneration.value == generation) {
-                    if (SharedFlowCentre.isCurrentSession(sessionToken)) syncFriendLocations()
+                    if (SharedFlowCentre.isCurrentSession(sessionToken)) syncFriendLocations(retryMissingOwners = true)
                     _isRefreshing.value = false
                 }
             }
@@ -204,7 +212,7 @@ class FriendLocationPagerModel(
      * 后台线程往 [FriendLocation.friends] 这类 SnapshotStateMap 插好友，会和主线程读
      * [FriendLocation.friendList] 的排序撞车——排序先读 size 再迭代，中途被插入就数组越界。
      */
-    private suspend fun syncFriendLocations(fetchInstanceDetails: Boolean = true) =
+    private suspend fun syncFriendLocations(retryMissingOwners: Boolean = false) =
         withContext(Dispatchers.Main) {
             updateMutex.withLock {
                 runCatching {
@@ -244,7 +252,7 @@ class FriendLocationPagerModel(
                             )
                         }
                     }
-                    syncInstanceLocations(instances, fetchInstanceDetails)
+                    syncInstanceLocations(instances, retryMissingOwners)
                     publishFriendLocationIndex()
                 }.onApiFailure("FriendLocation") {
                     SharedFlowCentre.toastText.emit(ToastText.Error(it))
@@ -262,7 +270,7 @@ class FriendLocationPagerModel(
 
     private fun syncInstanceLocations(
         groups: Map<String, FriendLocationGroup>,
-        fetchInstanceDetails: Boolean,
+        retryMissingOwners: Boolean,
     ) {
         if (groups.isEmpty()) {
             friendLocationMap.remove(LocationType.Instance)
@@ -279,14 +287,13 @@ class FriendLocationPagerModel(
                 location.friends.keys != group.friends.mapTo(mutableSetOf(), FriendData::id) ||
                     location.travelingIds.value != group.travelingIds
             syncFriends(location, group)
-            if (fetchInstanceDetails) {
-                fetchInstants(
-                    location = locationId,
-                    oldInstants = location.instants.value,
-                    forceRefresh = presenceChanged && group.friends.isNotEmpty(),
-                ) {
-                    location.instants.value = it
-                }
+            fetchInstants(
+                location = locationId,
+                oldInstants = location.instants.value,
+                forceRefresh = presenceChanged && group.friends.isNotEmpty(),
+                retryMissingOwner = retryMissingOwners,
+            ) {
+                location.instants.value = it
             }
         }
     }
@@ -294,33 +301,40 @@ class FriendLocationPagerModel(
     private inline fun fetchInstants(
         location: String,
         oldInstants: HomeInstanceVo,
-        forceRefresh: Boolean = false,
+        forceRefresh: Boolean,
+        retryMissingOwner: Boolean,
         crossinline updateInstants: (HomeInstanceVo) -> Unit
     ) {
-        // 已加载过实例信息则跳过网络请求
-        if (!forceRefresh && oldInstants.worldId.isNotEmpty()) return
+        val fetchDetails = forceRefresh || oldInstants.worldId.isEmpty()
+        // 进入后台可能只取消了房主查询。恢复或手动刷新时沿用已有实例，不随每条好友事件重试。
+        if (!fetchDetails && (!retryMissingOwner || oldInstants.owner != null || oldInstants.ownerId == null)) return
         if (!isForeground.value) return
+        val userId = SharedFlowCentre.currentSession.value?.token?.userId ?: return
         val generation = foregroundGeneration.value
         val job = synchronized(instanceJobsLock) {
             if (instanceJobs[location]?.isActive == true) return
             modelScope.launch(Dispatchers.IO, start = kotlinx.coroutines.CoroutineStart.LAZY) {
                 try {
                     instanceFetchSemaphore.withPermit {
-                        val instance = authService.reTryAuthCatching {
-                            instancesApi.instanceByLocation(location)
-                        }.getOrNull() ?: return@withPermit
-                        if (!isCurrentForegroundGeneration(generation)) return@withPermit
-                val instantsVo = HomeInstanceVo(instance)
-                updateInstants(instantsVo)
-                // owner不会变所以不用更新
-                if (oldInstants.owner != null){
-                    instantsVo.owner = oldInstants.owner
-                    updateInstants(instantsVo)
-                }else{
-                    // 先刷新房间实例信息，提高用户体验，再更新房间实例的拥有者信息，不然会一直空白在加载
-                    updateInstants(instantsVo)
-                    fetchAndSetOwner(instance.ownerId, instantsVo)
-                }
+                        val details = if (fetchDetails) {
+                            val instance = authService.reTryAuthCatching {
+                                if (!isCurrentRequest(userId, generation)) return@reTryAuthCatching null
+                                instancesApi.instanceByLocation(location)
+                            }.getOrNull() ?: return@withPermit
+                            val updated = HomeInstanceVo(instance).apply {
+                                owner = oldInstants.owner?.takeIf { it.id == instance.ownerId }
+                            }
+                            withContext(Dispatchers.Main) {
+                                if (isCurrentRequest(userId, generation)) updateInstants(updated)
+                            }
+                            updated
+                        } else oldInstants
+                        if (details.owner == null && details.ownerId != null) {
+                            val owner = fetchOwner(details.ownerId, userId, generation) ?: return@withPermit
+                            withContext(Dispatchers.Main) {
+                                if (isCurrentRequest(userId, generation)) updateInstants(details.copy(owner = owner))
+                            }
+                        }
                     }
                 } finally {
                     synchronized(instanceJobsLock) {
@@ -334,53 +348,32 @@ class FriendLocationPagerModel(
         job.start()
     }
 
-    private fun isCurrentForegroundGeneration(generation: Long): Boolean =
-        isForeground.value && foregroundGeneration.value == generation
+    // 同账号自动续期会更换 token，账号切换或进入后台才会使本批实例查询失效。
+    private fun isCurrentRequest(userId: String, generation: Long): Boolean =
+        isForeground.value && foregroundGeneration.value == generation &&
+            SharedFlowCentre.currentSession.value?.token?.userId == userId
 
-    /**
-     * 获取房间实例的拥有者名称
-     *
-     * @param instance 房间实例
-     * @param instantsVo 房间实例的视图对象
-     */
-    private suspend fun fetchAndSetOwner(
-        ownerId: String?,
-        instantsVo: HomeInstanceVo,
-    ) {
-        val ownerId = ownerId ?: return
-        val fetchOwner: suspend (String) -> HomeInstanceVo.Owner =
-            when (BlueprintType.fromValue(ownerId)) {
-                BlueprintType.User -> {
-                    {
-                        val user = usersApi.fetchUser(ownerId)
-                        HomeInstanceVo.Owner(
-                            id = user.id,
-                            displayName = user.displayName,
-                            type = BlueprintType.User
-                        )
-                    }
+    private suspend fun fetchOwner(
+        ownerId: String,
+        userId: String,
+        generation: Long,
+    ): HomeInstanceVo.Owner? {
+        val result = authService.reTryAuthCatching {
+            if (!isCurrentRequest(userId, generation)) return@reTryAuthCatching null
+            when (val type = BlueprintType.fromValue(ownerId)) {
+                BlueprintType.User -> usersApi.fetchUser(ownerId).let {
+                    HomeInstanceVo.Owner(it.id, it.displayName, type)
                 }
-
-                BlueprintType.Group -> {
-                    {
-                        val group = groupsApi.fetchGroup(ownerId)
-                        HomeInstanceVo.Owner(
-                            id = group.id,
-                            displayName = group.name,
-                            type = BlueprintType.Group
-                        )
-
+                BlueprintType.Group -> groupsApi.fetchGroup(ownerId).let {
+                    HomeInstanceVo.Owner(it.id, it.name, type)
                 }
+                else -> null
             }
-            else -> return
         }
-        authService.reTryAuthCatching {
-            fetchOwner(ownerId)
-        }.onSuccess {
-            instantsVo.owner = it
-        }.onFailure {
-            SharedFlowCentre.toastText.emit(ToastText.Error(it.message.toString()))
-        }
+        if (!isCurrentRequest(userId, generation)) return null
+        return result.onFailure {
+            SharedFlowCentre.toastText.emit(ToastText.Error(it.displayMessage.orEmpty()))
+        }.getOrNull()
     }
 
 }

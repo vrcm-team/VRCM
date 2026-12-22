@@ -26,6 +26,7 @@ import io.github.vrcmteam.vrcm.presentation.navigation.currentOrThrow
 import io.github.vrcmteam.vrcm.core.shared.SharedFlowCentre
 import io.github.vrcmteam.vrcm.network.api.worlds.WorldsApi
 import io.github.vrcmteam.vrcm.network.api.worlds.data.WorldData
+import io.github.vrcmteam.vrcm.network.supports.displayMessage
 import io.github.vrcmteam.vrcm.presentation.compoments.SearchResultItem
 import io.github.vrcmteam.vrcm.presentation.compoments.ToastText
 import io.github.vrcmteam.vrcm.presentation.compoments.sharedBoundsBy
@@ -114,7 +115,7 @@ class RecentWorldsScreenModel(
                     if (!reset) {
                         pagingState = markRecentWorldPageFailed(pagingState)
                     }
-                    SharedFlowCentre.toastText.emit(ToastText.Error(it.message.toString()))
+                    SharedFlowCentre.toastText.emit(ToastText.Error(it.displayMessage.orEmpty()))
                 }
             } finally {
                 if (reset) refreshInProgress = false

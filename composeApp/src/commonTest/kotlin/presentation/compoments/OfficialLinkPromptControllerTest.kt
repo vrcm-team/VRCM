@@ -1,5 +1,7 @@
 package io.github.vrcmteam.vrcm.presentation.compoments
 
+import io.github.vrcmteam.vrcm.service.OfficialLinkEntry
+import io.github.vrcmteam.vrcm.service.OfficialLinkInbox
 import io.github.vrcmteam.vrcm.service.OfficialLinkRequest
 import io.github.vrcmteam.vrcm.service.OfficialLinkType
 import kotlinx.coroutines.CompletableDeferred
@@ -475,7 +477,7 @@ class OfficialLinkPromptControllerTest {
             initialSnapshot = snapshot,
         )
         recreatedController.updateAuthentication(true)
-        val restoredRequest = OfficialLinkRequest(7, url)
+        val restoredRequest = OfficialLinkRequest(7, url, wasOpened = true)
         recreatedController.openExternal(restoredRequest)
 
         val failure = assertIs<OfficialLinkPromptState.Failure>(recreatedController.state.value)
@@ -701,5 +703,100 @@ class OfficialLinkPromptControllerTest {
             controller.state.value,
         )
         assertEquals(OfficialLinkType.Group, nextConfirmation.operation.target.type)
+    }
+
+    @Test
+    fun attributionIsReportedOnceWhenALinkIsActuallyOpened() = runTest {
+        val opened = mutableListOf<Pair<OfficialLinkEntry, String?>>()
+        val controller = OfficialLinkPromptController<String>(
+            scope = this,
+            resolve = { Result.success("resolved") },
+            onResolved = {},
+            onExternalConsumed = {},
+            onOpened = { _, entry, url -> opened += entry to url },
+        )
+        controller.updateAuthentication(true)
+
+        val link = "https://vrchat.com/home/user/usr_link"
+        controller.openExternal(OfficialLinkRequest(1, link))
+        val scanned = "https://vrcm-team.github.io/home/world/wrld_scan?src=qr"
+        controller.openExternal(OfficialLinkRequest(2, scanned, OfficialLinkEntry.Scan))
+        runCurrent()
+
+        // A link noticed in the clipboard is only a suggestion until the user confirms it.
+        controller.inspectClipboard("https://vrchat.com/home/group/grp_00000000-0000-0000-0000-000000000003")
+        runCurrent()
+        assertEquals(listOf<Pair<OfficialLinkEntry, String?>>(OfficialLinkEntry.Link to link, OfficialLinkEntry.Scan to scanned), opened)
+
+        controller.confirmClipboard()
+        runCurrent()
+        assertEquals(OfficialLinkEntry.Clipboard to null, opened.last())
+        assertEquals(3, opened.size)
+    }
+
+    @Test
+    fun rebuildingTheControllerWhileResolvingAScanDoesNotCountItAgain() = runTest {
+        val opened = mutableListOf<OfficialLinkEntry>()
+        val resolved = mutableListOf<String>()
+        val inbox = OfficialLinkInbox()
+        val completion = CompletableDeferred<Result<String>>()
+        fun controller(snapshot: OfficialLinkPromptSnapshot? = null) = OfficialLinkPromptController(
+            scope = this,
+            resolve = { completion.await() },
+            onResolved = resolved::add,
+            onExternalConsumed = inbox::consume,
+            onOpened = { _, entry, _ -> opened += entry },
+            initialSnapshot = snapshot,
+        ).apply { updateAuthentication(true) }
+
+        val url = "https://vrchat.com/home/user/usr_waiting"
+        inbox.submit(url, OfficialLinkEntry.Scan)
+        val first = controller()
+        first.openExternal(inbox.pendingRequest.value!!)
+        runCurrent()
+        val snapshot = first.snapshot().toSaveableValues().toPromptSnapshot()
+        first.pause()
+        val restored = controller(snapshot)
+        restored.openExternal(inbox.pendingRequest.value!!)
+        completion.complete(Result.success("profile"))
+        runCurrent()
+        assertEquals(listOf("profile"), resolved)
+        assertEquals(listOf(OfficialLinkEntry.Scan), opened)
+
+        inbox.submit(url)
+        restored.openExternal(inbox.pendingRequest.value!!)
+        runCurrent()
+        assertEquals(listOf(OfficialLinkEntry.Scan, OfficialLinkEntry.Link), opened)
+    }
+
+    @Test
+    fun anExternalRequestResumedAfterTheScannerIsAttributedOnlyOnce() = runTest {
+        val completion = CompletableDeferred<Result<String>>()
+        val resolved = mutableListOf<String>()
+        var openedCount = 0
+        val controller = OfficialLinkPromptController(
+            scope = this,
+            resolve = { completion.await() },
+            onResolved = resolved::add,
+            onExternalConsumed = {},
+            onOpened = { _, _, _ -> openedCount++ },
+        )
+        controller.updateAuthentication(true)
+        val request = OfficialLinkRequest(1, "https://vrchat.com/home/user/usr_waiting")
+
+        controller.openExternal(request)
+        runCurrent()
+        // Opening the scanner mid-resolution pauses the request; returning resumes the same one.
+        controller.pause()
+        controller.openExternal(request)
+        completion.complete(Result.success("profile"))
+        runCurrent()
+        assertEquals(listOf("profile"), resolved)
+        assertEquals(1, openedCount)
+
+        // The same URL opened again from outside is a new request and counts again.
+        controller.openExternal(OfficialLinkRequest(2, request.url))
+        runCurrent()
+        assertEquals(2, openedCount)
     }
 }
