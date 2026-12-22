@@ -41,6 +41,8 @@ data class WorldData(
     val version: Int?,
     val visits: Int?,
     val urlList: List<String>? = emptyList(),
+    val disabledPropAbilities: List<String>? = null,
+    val aiDisclosure: String? = null,
 )
 
 /** 世界实际发布过 Unity 包的平台，不受文件元数据查询结果影响。 */

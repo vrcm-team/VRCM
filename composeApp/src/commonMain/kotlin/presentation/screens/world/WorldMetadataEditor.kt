@@ -60,8 +60,17 @@ internal data class WorldMetadataDraft(
     val description: String,
     val capacity: String,
     val recommendedCapacity: String,
-    val tags: String,
+    val tags: WorldTagDraft,
     val allowedDomains: String,
+)
+
+internal fun WorldProfileVo.metadataDraft() = WorldMetadataDraft(
+    name = worldName,
+    description = worldDescription,
+    capacity = capacity.toString(),
+    recommendedCapacity = recommendedCapacity.toString(),
+    tags = tagDraft(),
+    allowedDomains = allowedDomains.joinToString("\n"),
 )
 
 internal sealed interface WorldMetadataChange {
@@ -76,17 +85,19 @@ internal fun worldMetadataChange(
     current: WorldProfileVo,
     draft: WorldMetadataDraft,
 ): WorldMetadataChange {
-    val name = draft.name.trim()
-    if (name.isEmpty()) return WorldMetadataChange.InvalidName
+    val name = draft.name.takeIf { it != current.worldName }?.trim()
+    if (name != null && name.isEmpty()) return WorldMetadataChange.InvalidName
 
+    // 服务端可能已有超过编辑上限的容量，改标签时不应强制作者重设容量。
     val capacity = draft.capacity.trim().toIntOrNull()
-        ?.takeIf { it in 0..40 }
+        ?.takeIf { it == current.capacity || it in 0..40 }
         ?: return WorldMetadataChange.InvalidCapacity
     val recommendedCapacity = draft.recommendedCapacity.trim().toIntOrNull()
-        ?.takeIf { it in 0..capacity }
+        ?.takeIf { it in 0..capacity || (capacity == current.capacity && it == current.recommendedCapacity) }
         ?: return WorldMetadataChange.InvalidRecommendedCapacity
-    val tags = draft.tags.normalizedMetadataList()
-    val allowedDomains = draft.allowedDomains.normalizedMetadataList()
+    val allowedDomains = draft.allowedDomains
+        .takeIf { it != current.allowedDomains.joinToString("\n") }
+        ?.normalizedMetadataList()
 
     val update = WorldUpdateData(
         name = name.takeIf { it != current.worldName },
@@ -95,7 +106,9 @@ internal fun worldMetadataChange(
         recommendedCapacity = recommendedCapacity.takeIf {
             it != current.recommendedCapacity
         },
-        tags = tags.takeIf { it != current.rawTags },
+        tags = draft.tags.updatedTags(current),
+        disabledPropAbilities = draft.tags.updatedDisabledAbilities(current),
+        aiDisclosure = draft.tags.aiDisclosure.takeIf { it != current.aiDisclosure },
         urlList = allowedDomains.takeIf { it != current.allowedDomains },
     )
     return if (update == WorldUpdateData()) {
