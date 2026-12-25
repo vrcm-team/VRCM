@@ -1,11 +1,13 @@
 package io.github.vrcmteam.vrcm.service
 
+import android.app.ForegroundServiceStartNotAllowedException
 import android.app.PendingIntent
 import android.app.Service
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.os.Build
 import android.os.IBinder
 import androidx.core.content.ContextCompat
 import io.github.vrcmteam.vrcm.core.shared.SharedFlowCentre
@@ -44,7 +46,10 @@ class FriendActivityForegroundService : Service() {
     override fun onCreate() {
         super.onCreate()
         monitoringStartedAtMillis = System.currentTimeMillis()
-        showMonitoringNotification()
+        if (!showMonitoringNotification()) {
+            stopSelf()
+            return
+        }
         networkWakeLock = BackgroundNetworkWakeLock(this)
         val koin = GlobalContext.get()
         koin.get<WebSocketApi>().setBackgroundMonitoringEnabled(true)
@@ -77,7 +82,9 @@ class FriendActivityForegroundService : Service() {
         if (intent?.action == ACTION_RESTORE_MONITOR_NOTIFICATION) {
             showMonitoringNotification()
         }
-        return START_STICKY
+        // 登录会话只能由界面恢复，系统在后台重建的服务没有会话可监测；
+        // 而且 Android 12+ 会拒绝它转为前台服务。重新打开应用并登录后会再次启动监测。
+        return START_NOT_STICKY
     }
 
     override fun onDestroy() {
@@ -98,7 +105,8 @@ class FriendActivityForegroundService : Service() {
     }
     override fun onBind(intent: Intent?): IBinder? = null
 
-    private fun showMonitoringNotification() {
+    /** 返回 false 表示应用在后台，系统不允许服务转为前台。 */
+    private fun showMonitoringNotification(): Boolean {
         val restoreIntent = PendingIntent.getService(
             this,
             MONITOR_ID,
@@ -106,13 +114,20 @@ class FriendActivityForegroundService : Service() {
                 .setAction(ACTION_RESTORE_MONITOR_NOTIFICATION),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        startForeground(
-            MONITOR_ID,
-            FriendNotificationFactory(this).monitoringNotification(
-                startedAtMillis = monitoringStartedAtMillis,
-                restoreIntent = restoreIntent,
-            ),
+        val notification = FriendNotificationFactory(this).monitoringNotification(
+            startedAtMillis = monitoringStartedAtMillis,
+            restoreIntent = restoreIntent,
         )
+        return try {
+            startForeground(MONITOR_ID, notification)
+            true
+        } catch (e: IllegalStateException) {
+            // 这个异常类从 Android 12 才有，先判断系统版本再引用；其他异常照常抛出。
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || e !is ForegroundServiceStartNotAllowedException) throw e
+            GlobalContext.getOrNull()?.get<Logger>()
+                ?.warn("Background friend monitoring was not allowed to start: ${e.message.orEmpty()}")
+            false
+        }
     }
 
     companion object {
