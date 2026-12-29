@@ -7,6 +7,8 @@ import kotlinx.serialization.Serializable
 data class GroupProfileCache(
     val group: GroupData,
     val cachedAtEpochMilliseconds: Long,
+    /** 旧缓存只在 myMember 能明确归属时可复用。 */
+    val viewerId: String? = group.myMember?.userId,
 ) {
     fun isExpired(
         nowEpochMilliseconds: Long,

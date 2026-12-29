@@ -31,6 +31,7 @@ import io.github.vrcmteam.vrcm.presentation.screens.world.data.WorldProfileVo
 import io.github.vrcmteam.vrcm.presentation.screens.world.data.validationError
 import io.github.vrcmteam.vrcm.presentation.settings.locale.LocaleStrings
 import io.github.vrcmteam.vrcm.service.AuthService
+import io.github.vrcmteam.vrcm.service.loadUserGroupsWithMemberships
 import io.github.vrcmteam.vrcm.service.HomeWorldManager
 import io.github.vrcmteam.vrcm.service.HomeWorldSessionChangedException
 import io.github.vrcmteam.vrcm.service.HomeWorldStateChangedException
@@ -892,7 +893,7 @@ class WorldProfileScreenModel internal constructor(
         val generation = ++instanceCreationGroupsGeneration
         instanceCreationGroupsJob = viewModelScope.launch(Dispatchers.IO) {
             val response = authService.runSessionBoundCatching(token) {
-                usersApi.getUserGroups(token.userId).map { limitedGroup ->
+                usersApi.loadUserGroupsWithMemberships(token.userId).map { limitedGroup ->
                     val groupId = limitedGroup.groupId.ifBlank { limitedGroup.id }
                     groupsApi.fetchGroup(groupId, includeRoles = true)
                 }

@@ -34,9 +34,12 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.koin.core.logger.Logger
 import kotlin.time.Clock
 import kotlin.time.ExperimentalTime
@@ -122,6 +125,7 @@ class GroupProfileScreenModel(
         _isNotificationPreferenceUpdating.asStateFlow()
 
     private val initialLoadGate = GroupProfileInitialLoadGate()
+    private var refreshJob: Job? = null
     private val representationCoordinator = GroupRepresentationCoordinator(
         request = NetworkGroupRepresentationRequest(
             groupsApi = groupsApi,
@@ -142,13 +146,25 @@ class GroupProfileScreenModel(
 
     init {
         viewModelScope.launch {
-            SharedFlowCentre.currentSession.collect { session ->
+            SharedFlowCentre.currentSession.collectLatest { session ->
                 val nextUserId = session?.token?.userId
                 if (representationSessionUserId != nextUserId) {
                     cancelRepresentationUpdate()
                     cancelNotificationPreferenceUpdate()
+                    _groupProfileState.update { it?.copy(membershipStatus = "", myMember = null) }
+                    // 房间等子请求触发登录失效时，已发出的帖子请求仍可完成。切到新账号才重新加载。
+                    if (nextUserId != null) {
+                        refreshJob?.cancel()
+                        _isLoading.value = false
+                        refreshGroupData()
+                    }
                 }
                 representationSessionUserId = nextUserId
+                session?.groupMemberships?.state?.collect { statuses ->
+                    _groupProfileState.update { current ->
+                        current?.withMembership(statuses[current.groupId])
+                    }
+                }
             }
         }
         viewModelScope.launch {
@@ -158,12 +174,33 @@ class GroupProfileScreenModel(
         }
     }
 
+    private fun GroupProfileVo.withMembership(status: String?): GroupProfileVo {
+        if (status.isNullOrBlank() || membershipStatus == status) return this
+        return copy(
+            membershipStatus = status,
+            myMember = myMember?.takeIf { it.membershipStatus.equals(status, ignoreCase = true) },
+        )
+    }
+
+    /** 首帧同步复用当前登录会话的群组身份，不用等待本地数据库或网络。 */
+    internal fun initialProfile(profile: GroupProfileVo): GroupProfileVo {
+        val session = SharedFlowCentre.currentSession.value
+        val known = session?.groupMemberships?.state?.value?.get(profile.groupId)
+        val member = profile.myMember
+        val safe = if (member != null && (member.userId != session?.token?.userId || member.groupId != profile.groupId)) {
+            profile.copy(membershipStatus = "", myMember = null)
+        } else profile
+        return safe.withMembership(known).withRepresentationState(SharedFlowCentre.groupRepresentationState.value)
+    }
+
     fun loadGroupData(groupProfileVo: GroupProfileVo) {
         val groupId = groupProfileVo.groupId
         val currentGroupId = _groupProfileState.value?.groupId
         if (currentGroupId != null && currentGroupId != groupId) {
             cancelRepresentationUpdate()
             cancelNotificationPreferenceUpdate()
+            refreshJob?.cancel()
+            _isLoading.value = false
         }
         if (groupId.isBlank()) {
             _groupProfileState.value = groupProfileVo
@@ -171,25 +208,31 @@ class GroupProfileScreenModel(
         }
         viewModelScope.launch {
             initialLoadGate.runIfNeeded(groupId) {
-                _groupProfileState.value = groupProfileVo.withRepresentationState(
-                    SharedFlowCentre.groupRepresentationState.value,
-                )
-
-                val cached = groupProfileCacheStore.load(groupId)
-                if (cached != null) {
-                    _groupProfileState.value = GroupProfileVo(cached.group).withRepresentationState(
-                        SharedFlowCentre.groupRepresentationState.value,
-                    )
+                val token = SharedFlowCentre.currentSession.value?.token
+                val initial = initialProfile(groupProfileVo)
+                // 路由只有摘要时，读缓存期间也不能短暂放开加入或重试按钮。
+                if (token != null && initial.myMember == null) _isLoading.value = true
+                _groupProfileState.value = initial
+                if (token == null) return@runIfNeeded
+                val cached = try {
+                    groupProfileCacheStore.load(groupId)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    logger.error("GroupProfileCache: ${error.message}")
+                    null
                 }
-                refreshGroupData(
-                    refreshProfile = cached == null || cached.isExpired(nowMilliseconds()),
-                )
+                if (SharedFlowCentre.currentSession.value?.token?.userId != token.userId ||
+                    _groupProfileState.value?.groupId != groupId
+                ) return@runIfNeeded
+                if (cached?.viewerId == token.userId && cached.group.id == groupId && initial.myMember == null) {
+                    val profile = GroupProfileVo(cached.group).withMembership(initial.membershipStatus)
+                    _groupProfileState.compareAndSet(initial, initialProfile(profile))
+                }
+                if (initial.myMember == null) _isLoading.value = false
+                refreshGroupData()
             }
         }
-    }
-
-    fun refreshGroupData() {
-        refreshGroupData(refreshProfile = true)
     }
 
     fun loadMorePosts() {
@@ -201,10 +244,12 @@ class GroupProfileScreenModel(
         }
     }
 
-    private fun refreshGroupData(refreshProfile: Boolean) {
+    fun refreshGroupData() {
+        val session = SharedFlowCentre.currentSession.value ?: return
         val groupId = _groupProfileState.value?.groupId.orEmpty()
         if (
             _isLoading.value ||
+            _isActionLoading.value ||
             _isRepresentationUpdating.value ||
             _isNotificationPreferenceUpdating.value ||
             groupId.isBlank()
@@ -212,6 +257,7 @@ class GroupProfileScreenModel(
             return
         }
 
+        refreshJob?.cancel()
         _members.value = emptyList()
         _owner.value = null
         _galleryImages.value = emptyMap()
@@ -224,48 +270,72 @@ class GroupProfileScreenModel(
         _membersLoading.value = true
         _groupInstances.value = emptyList()
         _isLoading.value = true
-        viewModelScope.launch(Dispatchers.IO) {
+        val job = viewModelScope.launch(Dispatchers.IO, start = CoroutineStart.LAZY) {
             try {
-                if (refreshProfile) {
-                    authService.reTryAuthCatching {
-                        groupsApi.fetchGroup(groupId, includeRoles = true)
-                    }.onSuccess { fetchedGroup ->
-                        val groupData = fetchedGroup
-                            .withCurrentUserRepresentation()
-                            .withRepresentationState(SharedFlowCentre.groupRepresentationState.value)
-                        groupProfileCacheStore.save(
-                            GroupProfileCache(
-                                group = groupData,
-                                cachedAtEpochMilliseconds = nowMilliseconds(),
-                            )
-                        )
-                        if (_groupProfileState.value?.groupId == groupId) {
-                            _groupProfileState.value = GroupProfileVo(groupData)
+                val response = authService.runSessionBoundCatching(session.token) {
+                    groupsApi.fetchGroup(groupId, includeRoles = true).also { group ->
+                        check(group.id == groupId) { "Mismatched group" }
+                        group.myMember?.let { member ->
+                            check(member.groupId == groupId && member.userId == session.token.userId) {
+                                "Mismatched group member"
+                            }
                         }
-                    }.onFailure {
-                        handleError("GroupProfile", it)
                     }
+                } ?: return@launch
+                val token = response.sessionToken
+                if (!SharedFlowCentre.isCurrentSession(token) || _groupProfileState.value?.groupId != groupId) {
+                    return@launch
                 }
-                val group = _groupProfileState.value
-                if (group?.ownerId != null) {
-                    loadOwner(group.ownerId)
+                val fetched = response.result.onFailure { handleError("GroupProfile", it) }.getOrNull()?.let { group ->
+                    val status = group.membershipStatus.ifBlank { group.myMember?.membershipStatus.orEmpty() }
+                    group.copy(membershipStatus = status)
                 }
-                if (group != null) {
-                    coroutineScope {
-                        listOf(
-                            async { loadMembers(groupId) },
-                        async { loadPosts(groupId, reset = true) },
-                            async { loadGroupInstances(groupId) },
-                            async { loadGalleryImages(groupId, group.galleries) }
-                        ).awaitAll()
+                if (fetched != null) {
+                    // 列表或磁盘快照只用于首帧。详情返回就发布，不等代表群组查询、写盘或子页面请求。
+                    val profile = GroupProfileVo(fetched)
+                        .withRepresentationState(SharedFlowCentre.groupRepresentationState.value)
+                    val accepted = SharedFlowCentre.commitIfCurrentSession(token) { current ->
+                        current.groupMemberships.record(groupId, profile.membershipStatus)
+                        _groupProfileState.value = profile.withMembership(current.groupMemberships.state.value[groupId])
+                        true
                     }
-                } else {
-                    _postsLoading.value = false
-                    _membersLoading.value = false
+                    if (!accepted) return@launch
                 }
+
+                val group = _groupProfileState.value?.takeIf { it.groupId == groupId } ?: return@launch
+                group.ownerId?.takeIf { it.isNotBlank() }?.let { launch { loadOwner(it) } }
+                launch { loadMembers(groupId) }
+                launch { loadPosts(groupId, reset = true) }
+                launch { loadGroupInstances(groupId) }
+                launch { loadGalleryImages(groupId, group.galleries) }
+                if (fetched != null) resolveRepresentationAndCache(fetched, token)
             } finally {
-                _isLoading.value = false
+                // 子请求由同一刷新任务管理，但不占用成员操作的加载状态。
+                if (refreshJob == coroutineContext[Job]) _isLoading.value = false
             }
+        }
+        refreshJob = job
+        job.start()
+    }
+
+    private suspend fun resolveRepresentationAndCache(group: GroupData, token: AccountSessionToken) {
+        val resolved = group.withCurrentUserRepresentation()
+            .withRepresentationState(SharedFlowCentre.groupRepresentationState.value)
+        val accepted = SharedFlowCentre.commitIfCurrentSession(token) {
+            val profile = _groupProfileState.value
+            if (profile?.groupId != group.id || profile.membershipStatus != group.membershipStatus) {
+                return@commitIfCurrentSession false
+            }
+            _groupProfileState.value = GroupProfileVo(resolved)
+            true
+        }
+        if (!accepted) return
+        try {
+            groupProfileCacheStore.save(GroupProfileCache(resolved, nowMilliseconds(), token.userId))
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            logger.error("GroupProfileCache: ${error.message}")
         }
     }
 
@@ -277,6 +347,7 @@ class GroupProfileScreenModel(
     private suspend fun GroupData.withCurrentUserRepresentation(
         fallbackRepresentation: Boolean? = null,
     ): GroupData {
+        if (myMember == null) return this
         val sessionToken = SharedFlowCentre.currentSession.value?.token ?: return this
         val representation = runCatching {
             usersApi.getRepresentedGroup(sessionToken.userId)?.groupId
@@ -288,11 +359,13 @@ class GroupProfileScreenModel(
                     else -> representedGroupId == id
                 }
             },
-            onFailure = { fallbackRepresentation ?: return this },
+            onFailure = {
+                if (it is CancellationException) throw it
+                logger.error("GroupRepresentation: ${it.message}")
+                fallbackRepresentation ?: return this
+            },
         )
-        return myMember?.let { member ->
-            copy(myMember = member.copy(isRepresenting = representation))
-        } ?: this
+        return withRepresentation(representation)
     }
 
     private fun applyRepresentationState(state: GroupRepresentationState?) {
@@ -331,47 +404,44 @@ class GroupProfileScreenModel(
     private fun GroupData.withRepresentation(isRepresenting: Boolean): GroupData =
         myMember?.let { copy(myMember = it.copy(isRepresenting = isRepresenting)) } ?: this
 
-    fun joinGroup() {
-        val groupId = _groupProfileState.value?.groupId ?: return
-        if (
-            _isActionLoading.value ||
-            _isRepresentationUpdating.value ||
-            _isNotificationPreferenceUpdating.value
-        ) {
-            return
-        }
-        _isActionLoading.value = true
-        viewModelScope.launch(Dispatchers.IO) {
-            authService.reTryAuthCatching {
-                groupsApi.joinGroup(groupId)
-            }.onFailure {
-                handleError("GroupJoin", it)
-            }.onSuccess {
-                refreshGroupData()
-            }
-            _isActionLoading.value = false
-        }
-    }
+    fun joinGroup() = updateMembership(join = true)
 
-    fun leaveGroup() {
-        val groupId = _groupProfileState.value?.groupId ?: return
-        if (
-            _isActionLoading.value ||
-            _isRepresentationUpdating.value ||
-            _isNotificationPreferenceUpdating.value
-        ) {
-            return
-        }
+    fun leaveGroup() = updateMembership(join = false)
+
+    private fun updateMembership(join: Boolean) {
+        val group = _groupProfileState.value ?: return
+        val token = SharedFlowCentre.currentSession.value?.token ?: return
+        if (_isActionLoading.value || _isLoading.value || _isRepresentationUpdating.value ||
+            _isNotificationPreferenceUpdating.value || group.groupId.isBlank()
+        ) return
+        if (!join && !group.hasActiveMembership(token)) return
+
+        val groupId = group.groupId
         _isActionLoading.value = true
-        viewModelScope.launch(Dispatchers.IO) {
-            authService.reTryAuthCatching {
-                groupsApi.leaveGroup(groupId)
+        viewModelScope.launch {
+            val response = try {
+                withContext(Dispatchers.IO) {
+                    authService.runSessionBoundCatching(token) {
+                        if (join) {
+                            groupsApi.joinGroup(groupId).membershipStatus
+                        } else {
+                            groupsApi.leaveGroup(groupId)
+                            "inactive"
+                        }
+                    }
+                }
+            } finally {
+                _isActionLoading.value = false
+            } ?: return@launch
+            val session = SharedFlowCentre.currentSession.value
+                ?.takeIf { it.token == response.sessionToken } ?: return@launch
+            response.result.onSuccess { status ->
+                // 申请加入可能只返回 requested，不能一律当作 member。
+                session.groupMemberships.record(groupId, status)
+                if (_groupProfileState.value?.groupId == groupId) refreshGroupData()
             }.onFailure {
-                handleError("GroupLeave", it)
-            }.onSuccess {
-                refreshGroupData()
+                handleError(if (join) "GroupJoin" else "GroupLeave", it)
             }
-            _isActionLoading.value = false
         }
     }
 
