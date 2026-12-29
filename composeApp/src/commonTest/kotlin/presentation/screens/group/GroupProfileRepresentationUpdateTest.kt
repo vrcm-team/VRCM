@@ -13,12 +13,15 @@ import io.github.vrcmteam.vrcm.testing.MainDispatcherTest
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockRequestHandler
+import io.ktor.client.engine.mock.respond
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.http.HttpMethod
+import io.ktor.http.HttpStatusCode
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -54,6 +57,44 @@ class GroupProfileRepresentationUpdateTest : MainDispatcherTest() {
             awaitUntil {
                 fixture.model.groupProfileState.value?.myMember?.isRepresenting == true
             }
+        } finally {
+            fixture.close()
+            SharedFlowCentre.emitLogout()
+        }
+    }
+
+    @Test
+    fun expiredLoginWhileLoadingInstancesDoesNotCancelOtherGroupContent() = runBlocking {
+        val account = AccountDto(REPRESENTATION_USER_ID, username = "expired-instances")
+        SharedFlowCentre.emitAuthenticated(account)
+        val currentUserRejected = CompletableDeferred<Unit>()
+        val fixture = createFixture(SimpleGroupProfileCacheStore()) { request ->
+            when (request.url.encodedPath) {
+                "/auth/user" -> {
+                    currentUserRejected.complete(Unit)
+                    respond("", HttpStatusCode.Unauthorized)
+                }
+
+                "/groups/$REPRESENTATION_GROUP_ID" ->
+                    respondJson(representationGroupJson(isRepresenting = false))
+
+                "/groups/$REPRESENTATION_GROUP_ID/posts" -> {
+                    // 等登录失效先发生，再返回动态，确认它没有被一起取消
+                    currentUserRejected.await()
+                    delay(200)
+                    respondJson(
+                        """{"posts":[{"id":"not_1","groupId":"$REPRESENTATION_GROUP_ID","authorId":"",
+                            "visibility":"group","title":"t","text":"t"}],"total":1}"""
+                    )
+                }
+
+                else -> respondJson("[]")
+            }
+        }
+        try {
+            fixture.model.loadGroupData(representationProfile(isRepresenting = false))
+            awaitUntil { fixture.model.posts.value.isNotEmpty() }
+            assertTrue(fixture.model.groupInstances.value.isEmpty())
         } finally {
             fixture.close()
             SharedFlowCentre.emitLogout()

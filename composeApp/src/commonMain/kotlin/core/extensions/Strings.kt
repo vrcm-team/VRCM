@@ -22,14 +22,32 @@ fun String.toLocalDate() =
     runCatching {  Instant.parse(this).toLocalDateTime(TimeZone.currentSystemDefault()).date }
         .getOrNull()
 
+/** 给 JSON 文本加换行和缩进；字符串值里的括号、逗号和空格原样保留。 */
 fun String.pretty() = this.let { string ->
     var indentLevel = 0
     val indentWidth = 4
     fun padding() = "".padStart(indentLevel * indentWidth)
     buildString {
         var ignoreSpace = false
-        string.onEach { char ->
+        var inString = false
+        var escaped = false
+        string.forEach { char ->
+            if (inString) {
+                append(char)
+                when {
+                    escaped -> escaped = false
+                    char == '\\' -> escaped = true
+                    char == '"' -> inString = false
+                }
+                return@forEach
+            }
             when (char) {
+                '"' -> {
+                    inString = true
+                    ignoreSpace = false
+                    append(char)
+                }
+
                 '(', '[', '{' -> {
                     indentLevel++
                     appendLine(char)
@@ -37,7 +55,8 @@ fun String.pretty() = this.let { string ->
                 }
 
                 ')', ']', '}' -> {
-                    indentLevel--
+                    // 响应正文不一定是完整的 JSON，多出来的右括号不能让缩进变成负数
+                    indentLevel = (indentLevel - 1).coerceAtLeast(0)
                     appendLine()
                     append(padding())
                     append(char)

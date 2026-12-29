@@ -697,12 +697,13 @@ class GroupProfileScreenModel(
     }
 
     private suspend fun loadGroupInstances(groupId: String) {
-        val userId = authService.currentUser().id
-        if (userId.isBlank()) return
         authService.reTryAuthCatching {
+            // 没有缓存的当前用户时这里会发请求，登录失效时会抛 401，必须和房间请求一起处理
+            val userId = authService.currentUser().id
+            if (userId.isBlank()) return@reTryAuthCatching null
             groupsApi.getGroupInstances(userId = userId, groupId = groupId)
-        }.onSuccess {
-            _groupInstances.value = it.instances
+        }.onSuccess { response ->
+            response?.let { _groupInstances.value = it.instances }
         }.onFailure {
             logger.error(it.message.orEmpty())
         }

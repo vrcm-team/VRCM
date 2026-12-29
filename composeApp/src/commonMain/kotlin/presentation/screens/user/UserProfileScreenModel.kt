@@ -963,9 +963,10 @@ class UserProfileScreenModel internal constructor(
                 representedGroup = cache.mutualGroups.firstOrNull { it.isRepresenting },
             )
         )
-        _createdWorlds.value = cache.createdWorlds
+        // 旧版本可能把分页重叠产生的重复项写进了缓存，而列表用 id 作 key，重复会崩溃
+        _createdWorlds.value = cache.createdWorlds.distinctBy(WorldData::id)
         createdWorldDetailRevisions = cache.createdWorldDetailRevisions
-        _createdAvatars.value = cache.createdAvatars
+        _createdAvatars.value = cache.createdAvatars.distinctBy(AvatarData::id)
         setFavoritedWorldGroups(cache.favoritedWorlds)
     }
 
@@ -1620,7 +1621,8 @@ class UserProfileScreenModel internal constructor(
                     allWorlds.addAll(worldList)
                 }
                 val refreshPlan = planCreatedWorldRefresh(
-                    summaries = allWorlds,
+                    // 分页期间列表顺序可能变化，相邻两页会返回同一个世界
+                    summaries = allWorlds.distinctBy(WorldData::id),
                     cachedWorlds = _createdWorlds.value,
                     cachedDetailRevisions = createdWorldDetailRevisions,
                 )
@@ -1669,7 +1671,8 @@ class UserProfileScreenModel internal constructor(
                     n = 50,
                 ).collect { avatarList ->
                     allAvatars.addAll(avatarList)
-                    val avatars = allAvatars.toList()
+                    // 分页期间列表顺序可能变化，相邻两页会返回同一个模型
+                    val avatars = allAvatars.distinctBy(AvatarData::id)
                     if (_createdAvatars.value != avatars) _createdAvatars.value = avatars
                 }
                 saveCache()
