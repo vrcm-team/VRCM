@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.fillMaxSize
@@ -82,14 +81,13 @@ import io.github.vrcmteam.vrcm.presentation.designsystem.AppDivider
 import io.github.vrcmteam.vrcm.presentation.designsystem.AppGroup
 import io.github.vrcmteam.vrcm.presentation.designsystem.AppIcon
 import io.github.vrcmteam.vrcm.presentation.designsystem.AppIconButton
+import io.github.vrcmteam.vrcm.presentation.designsystem.AppRow
 import io.github.vrcmteam.vrcm.presentation.designsystem.AppScrollableTabRow
 import io.github.vrcmteam.vrcm.presentation.designsystem.AppShapes
-import io.github.vrcmteam.vrcm.presentation.designsystem.AppSize
 import io.github.vrcmteam.vrcm.presentation.designsystem.AppSpacing
 import io.github.vrcmteam.vrcm.presentation.designsystem.AppSurface
 import io.github.vrcmteam.vrcm.presentation.designsystem.AppTab
 import io.github.vrcmteam.vrcm.presentation.designsystem.AppSheetAction
-import io.github.vrcmteam.vrcm.presentation.designsystem.AppSheetActionGroup
 import io.github.vrcmteam.vrcm.presentation.designsystem.AppTabRow
 import io.github.vrcmteam.vrcm.presentation.designsystem.AppText
 import io.github.vrcmteam.vrcm.presentation.designsystem.AppTheme
@@ -543,45 +541,52 @@ private fun GroupProfileActions(
     ) {
         if (isMember) {
             AppText(strings.groupSettings, style = AppTheme.type.headline)
-            if (groupSettingsAvailable) {
-                AppGroup(modifier = Modifier.padding(horizontal = AppSpacing.page)) {
-                    GroupSettingRow(
-                        title = strings.groupRepresentation,
-                        description = if (isRepresentationUpdating) {
-                            strings.groupRepresentationUpdating
-                        } else strings.groupRepresentationDescription,
-                        checked = group.myMember?.isRepresenting == true,
-                        updating = isRepresentationUpdating,
-                        enabled = !busy,
-                        onCheckedChange = onRepresentationChange,
-                    )
-                    AppDivider(Modifier.padding(start = AppSpacing.row))
-                    GroupSettingRow(
-                        title = strings.groupNotifications,
-                        description = if (isNotificationPreferenceUpdating) {
-                            strings.groupNotificationsUpdating
-                        } else strings.groupNotificationsDescription,
-                        checked = group.myMember?.isSubscribedToAnnouncements == true,
-                        updating = isNotificationPreferenceUpdating,
-                        enabled = !busy,
-                        onCheckedChange = onNotificationPreferenceChange,
-                    )
-                }
-            }
         }
-        AppSheetActionGroup {
-            AppSheetAction(enabled = !busy, onClick = onRefresh) {
-                if (isLoading) {
-                    AppActivityIndicator(Modifier.size(18.dp), color = LocalContentColor.current)
-                } else {
-                    AppIcon(AppIcons.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                }
-                AppText(if (isMember && !groupSettingsAvailable && !busy) strings.retry else strings.refresh)
+        AppGroup(modifier = Modifier.padding(horizontal = AppSpacing.page)) {
+            if (groupSettingsAvailable) {
+                GroupSettingRow(
+                    title = strings.groupRepresentation,
+                    description = if (isRepresentationUpdating) {
+                        strings.groupRepresentationUpdating
+                    } else strings.groupRepresentationDescription,
+                    checked = group.myMember?.isRepresenting == true,
+                    updating = isRepresentationUpdating,
+                    enabled = !busy,
+                    onCheckedChange = onRepresentationChange,
+                )
+                AppDivider(Modifier.padding(start = AppSpacing.row))
+                GroupSettingRow(
+                    title = strings.groupNotifications,
+                    description = if (isNotificationPreferenceUpdating) {
+                        strings.groupNotificationsUpdating
+                    } else strings.groupNotificationsDescription,
+                    checked = group.myMember?.isSubscribedToAnnouncements == true,
+                    updating = isNotificationPreferenceUpdating,
+                    enabled = !busy,
+                    onCheckedChange = onNotificationPreferenceChange,
+                )
+                AppDivider(Modifier.padding(start = AppSpacing.row))
             }
+            AppRow(
+                title = if (isMember && !groupSettingsAvailable && !busy) strings.retry else strings.groupRefreshInfo,
+                enabled = !busy,
+                onClick = onRefresh,
+                trailing = {
+                    if (isLoading) {
+                        AppActivityIndicator(Modifier.size(18.dp))
+                    } else {
+                        AppIcon(
+                            imageVector = AppIcons.Refresh,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                            tint = if (busy) AppTheme.colors.tertiaryLabel else AppTheme.colors.secondaryLabel,
+                        )
+                    }
+                },
+            )
             if (onReport != null) {
-                AppSheetAction(role = AppButtonRole.Destructive, onClick = onReport) {
-                    AppText(strings.report)
-                }
+                AppDivider(Modifier.padding(start = AppSpacing.row))
+                AppRow(title = strings.groupReport, chevron = true, onClick = onReport)
             }
         }
         if (isMember) {
@@ -653,31 +658,20 @@ private fun GroupSettingRow(
     enabled: Boolean,
     onCheckedChange: (Boolean) -> Unit,
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .defaultMinSize(minHeight = AppSize.rowMinHeight)
-            .padding(horizontal = AppSpacing.row, vertical = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            AppText(text = title, style = AppTheme.type.body)
-            AppText(
-                text = description,
-                style = AppTheme.type.footnote,
-                color = AppTheme.colors.secondaryLabel,
+    AppRow(
+        title = title,
+        subtitle = description,
+        trailing = {
+            if (updating) {
+                AppActivityIndicator(modifier = Modifier.size(18.dp))
+            }
+            AppToggle(
+                checked = checked,
+                enabled = enabled,
+                onCheckedChange = onCheckedChange,
             )
-        }
-        if (updating) {
-            AppActivityIndicator(modifier = Modifier.size(18.dp))
-        }
-        AppToggle(
-            checked = checked,
-            enabled = enabled,
-            onCheckedChange = onCheckedChange,
-        )
-    }
+        },
+    )
 }
 
 @OptIn(ExperimentalSharedTransitionApi::class)

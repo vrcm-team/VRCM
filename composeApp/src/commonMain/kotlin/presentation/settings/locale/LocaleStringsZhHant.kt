@@ -739,6 +739,8 @@ internal object LocaleStringsZhHant : LocaleStrings() {
     override val groupJoin = "加入群組"
     override val groupJoined = "已加入"
     override val groupSettings = "群組設定"
+    override val groupRefreshInfo = "重新整理群組資訊"
+    override val groupReport = "檢舉群組"
     override val groupLeaveConfirmation = "確定要退出「%s」嗎？"
     override val groupRepresentationDescription = "在個人資料中顯示此群組"
     override val groupNotificationsDescription = "接收群組公告"

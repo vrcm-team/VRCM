@@ -780,6 +780,8 @@ sealed class LocaleStrings {
     open val groupJoin: String = "Join Group"
     open val groupJoined: String = "Joined"
     open val groupSettings: String = "Group settings"
+    open val groupRefreshInfo: String = "Refresh group info"
+    open val groupReport: String = "Report group"
     open val groupLeaveConfirmation: String = "Leave “%s”?"
     open val groupRepresentationDescription: String = "Show this group on your profile"
     open val groupNotificationsDescription: String = "Receive group announcements"

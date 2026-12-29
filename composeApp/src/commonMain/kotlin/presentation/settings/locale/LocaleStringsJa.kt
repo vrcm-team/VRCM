@@ -752,6 +752,8 @@ internal object LocaleStringsJa : LocaleStrings() {
     override val groupJoin = "グループに参加"
     override val groupJoined = "参加中"
     override val groupSettings = "グループ設定"
+    override val groupRefreshInfo = "グループ情報を更新"
+    override val groupReport = "グループを報告"
     override val groupLeaveConfirmation = "「%s」を退出しますか？"
     override val groupRepresentationDescription = "プロフィールにこのグループを表示"
     override val groupNotificationsDescription = "グループのお知らせを受け取る"
