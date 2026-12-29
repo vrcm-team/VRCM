@@ -200,43 +200,57 @@ class GroupProfileScreen(
         val busy = isLoading || groupState == null || isActionLoading ||
             isRepresentationUpdating || isNotificationPreferenceUpdating
         val canReport = group.ownerId != currentSession?.account?.userId
-        var actionSheetIsVisible by remember { mutableStateOf(false) }
-        val actionSheetState = rememberAppSheetState()
+        var actionSheetIsVisible by remember(group.groupId, currentSession?.token) { mutableStateOf(false) }
+        val actionSheetState = rememberAppSheetState(skipPartiallyExpanded = true)
         var showReportSheet by rememberSaveable(groupProfileVo.groupId) { mutableStateOf(false) }
         val actionScope = rememberCoroutineScope()
+        fun dismissActions(onDismissed: () -> Unit = {}) {
+            actionScope.launch {
+                actionSheetState.hide()
+                if (!actionSheetState.isVisible) {
+                    actionSheetIsVisible = false
+                    onDismissed()
+                }
+            }
+        }
         ABottomSheet(
             isVisible = actionSheetIsVisible,
             sheetState = actionSheetState,
             onDismissRequest = { actionSheetIsVisible = false },
         ) {
-            AppSheetActionGroup {
-                AppSheetAction(enabled = !busy, onClick = {
+            GroupProfileActions(
+                group = group,
+                busy = busy,
+                isLoading = isLoading,
+                isRepresentationUpdating = isRepresentationUpdating,
+                isNotificationPreferenceUpdating = isNotificationPreferenceUpdating,
+                groupSettingsAvailable = currentSession?.token?.let(group::hasActiveMembership) == true,
+                onRefresh = {
                     screenModel.refreshGroupData()
-                    actionScope.launch {
-                        actionSheetState.hide()
-                        if (!actionSheetState.isVisible) actionSheetIsVisible = false
-                    }
-                }) {
-                    AppIcon(AppIcons.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                    AppText(strings.refresh)
-                }
-                if (canReport) {
-                    AppSheetAction(
-                        role = AppButtonRole.Destructive,
-                        onClick = {
-                            actionScope.launch {
-                                actionSheetState.hide()
-                                if (!actionSheetState.isVisible) {
-                                    actionSheetIsVisible = false
-                                    showReportSheet = true
-                                }
-                            }
-                        },
-                    ) {
-                        AppText(strings.report)
-                    }
-                }
-            }
+                    dismissActions()
+                },
+                onReport = if (canReport) {
+                    { dismissActions { showReportSheet = true } }
+                } else null,
+                onLeave = {
+                    actionSheetIsVisible = false
+                    screenModel.leaveGroup()
+                },
+                onRepresentationChange = { isRepresenting ->
+                    screenModel.updateRepresentation(
+                        isRepresenting = isRepresenting,
+                        failureMessage = representationUpdateFailedMessage,
+                        sessionChangedMessage = representationSessionChangedMessage,
+                    )
+                },
+                onNotificationPreferenceChange = { enabled ->
+                    screenModel.updateNotificationPreference(
+                        enabled = enabled,
+                        failureMessage = notificationPreferenceUpdateFailedMessage,
+                        sessionChangedMessage = notificationPreferenceSessionChangedMessage,
+                    )
+                },
+            )
         }
         if (showReportSheet && canReport) {
             ContentReportSheet(
@@ -300,27 +314,9 @@ class GroupProfileScreen(
                                 modifier = Modifier.onSizeChanged { infoHeight = it.height },
                                 busy = busy,
                                 isActionLoading = isActionLoading,
-                                isRepresentationUpdating = isRepresentationUpdating,
-                                isNotificationPreferenceUpdating = isNotificationPreferenceUpdating,
-                                groupSettingsAvailable = currentSession?.token?.let(group::hasActiveMembership) == true,
                                 onRefresh = screenModel::refreshGroupData,
                                 onMembers = { selectTab(2) },
-                                onJoin = { screenModel.joinGroup() },
-                                onLeave = { screenModel.leaveGroup() },
-                                onRepresentationChange = { isRepresenting ->
-                                    screenModel.updateRepresentation(
-                                        isRepresenting = isRepresenting,
-                                        failureMessage = representationUpdateFailedMessage,
-                                        sessionChangedMessage = representationSessionChangedMessage,
-                                    )
-                                },
-                                onNotificationPreferenceChange = { enabled ->
-                                    screenModel.updateNotificationPreference(
-                                        enabled = enabled,
-                                        failureMessage = notificationPreferenceUpdateFailedMessage,
-                                        sessionChangedMessage = notificationPreferenceSessionChangedMessage,
-                                    )
-                                },
+                                onJoin = screenModel::joinGroup,
                             )
                             GroupProfileTabs(
                                 selectedTabIndex = selectedTabIndex,
@@ -371,17 +367,10 @@ class GroupProfileScreen(
                                         id = group.groupId,
                                     )
                                     AppIconButton(onClick = { actionSheetIsVisible = true }) {
-                                        if (isLoading) {
-                                            AppActivityIndicator(
-                                                modifier = Modifier.size(22.dp),
-                                                color = LocalContentColor.current,
-                                            )
-                                        } else {
-                                            AppIcon(
-                                                imageVector = AppIcons.More,
-                                                contentDescription = strings.groupProfileMoreActions,
-                                            )
-                                        }
+                                        AppIcon(
+                                            imageVector = AppIcons.More,
+                                            contentDescription = strings.groupProfileMoreActions,
+                                        )
                                     }
                                 },
                             )
@@ -452,15 +441,9 @@ private fun GroupHeaderInfo(
     modifier: Modifier,
     busy: Boolean,
     isActionLoading: Boolean,
-    isRepresentationUpdating: Boolean,
-    isNotificationPreferenceUpdating: Boolean,
-    groupSettingsAvailable: Boolean,
     onRefresh: () -> Unit,
     onMembers: () -> Unit,
     onJoin: () -> Unit,
-    onLeave: () -> Unit,
-    onRepresentationChange: (Boolean) -> Unit,
-    onNotificationPreferenceChange: (Boolean) -> Unit,
 ) {
     val membershipStatus = group.membershipStatus.lowercase()
     val joinState = group.joinState.lowercase()
@@ -473,7 +456,6 @@ private fun GroupHeaderInfo(
     val actionLabel = when {
         unknown -> strings.retry
         isBlocked -> strings.groupClosed
-        isMember -> strings.groupJoined
         isRequested -> strings.groupRequested
         isInvited -> strings.groupJoin
         joinState == "request" -> strings.groupRequestToJoin
@@ -481,11 +463,8 @@ private fun GroupHeaderInfo(
         joinState == "closed" -> strings.groupClosed
         else -> strings.groupJoin
     }
-    // 可以先打开已知的成员菜单；写操作仍需等本人详情校验结束。
-    val actionEnabled = if (isMember) !isActionLoading else {
-        !busy && !isRequested && !isBlocked && (unknown || isInvited || joinState == "open" || joinState == "request")
-    }
-    var showSettings by remember(group.groupId, isMember) { mutableStateOf(false) }
+    val actionEnabled = !busy && !isRequested && !isBlocked &&
+        (unknown || isInvited || joinState == "open" || joinState == "request")
     FlowRow(
         modifier = modifier.fillMaxWidth().padding(horizontal = AppSpacing.page, vertical = AppSpacing.xs),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -506,25 +485,25 @@ private fun GroupHeaderInfo(
                 StatPill(icon = AppIcons.CheckCircle, text = strings.groupVerifiedLabel)
             }
         }
-        AppButton(
-            onClick = {
-                when {
-                    isMember -> showSettings = true
-                    unknown -> onRefresh()
-                    else -> onJoin()
-                }
-            },
-            enabled = actionEnabled,
-            style = if (isMember || !actionEnabled) AppButtonStyle.Gray else AppButtonStyle.Prominent,
-            contentColor = if (isMember || !actionEnabled) AppTheme.colors.label else Color.Unspecified,
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = AppSpacing.xs),
-        ) {
-            if (isActionLoading || (unknown && busy)) {
-                AppActivityIndicator(Modifier.size(18.dp), color = LocalContentColor.current)
+        if (isMember) {
+            if (isActionLoading) {
+                AppActivityIndicator(Modifier.size(18.dp))
             } else {
-                if (isMember) AppIcon(AppIcons.Check, null, Modifier.size(16.dp))
-                AppText(actionLabel)
-                if (isMember) AppIcon(AppIcons.ExpandMore, null, Modifier.size(16.dp))
+                StatPill(icon = AppIcons.Check, text = strings.groupJoined)
+            }
+        } else {
+            AppButton(
+                onClick = if (unknown) onRefresh else onJoin,
+                enabled = actionEnabled,
+                style = if (actionEnabled) AppButtonStyle.Prominent else AppButtonStyle.Gray,
+                contentColor = if (actionEnabled) Color.Unspecified else AppTheme.colors.label,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = AppSpacing.xs),
+            ) {
+                if (isActionLoading || (unknown && busy)) {
+                    AppActivityIndicator(Modifier.size(18.dp), color = LocalContentColor.current)
+                } else {
+                    AppText(actionLabel)
+                }
             }
         }
         if (group.badges.isNotEmpty()) {
@@ -539,18 +518,30 @@ private fun GroupHeaderInfo(
             }
         }
     }
+}
 
-    ABottomSheet(
-        isVisible = showSettings && isMember,
-        sheetState = rememberAppSheetState(skipPartiallyExpanded = true),
-        onDismissRequest = { showSettings = false },
+@Composable
+private fun GroupProfileActions(
+    group: GroupProfileVo,
+    busy: Boolean,
+    isLoading: Boolean,
+    isRepresentationUpdating: Boolean,
+    isNotificationPreferenceUpdating: Boolean,
+    groupSettingsAvailable: Boolean,
+    onRefresh: () -> Unit,
+    onReport: (() -> Unit)?,
+    onLeave: () -> Unit,
+    onRepresentationChange: (Boolean) -> Unit,
+    onNotificationPreferenceChange: (Boolean) -> Unit,
+) {
+    val isMember = group.membershipStatus.equals("member", ignoreCase = true)
+    var confirmLeave by remember(groupSettingsAvailable) { mutableStateOf(false) }
+    Column(
+        modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = AppSpacing.m),
+        verticalArrangement = Arrangement.spacedBy(AppSpacing.m),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        var confirmLeave by remember { mutableStateOf(false) }
-        Column(
-            modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = AppSpacing.m),
-            verticalArrangement = Arrangement.spacedBy(AppSpacing.m),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
+        if (isMember) {
             AppText(strings.groupSettings, style = AppTheme.type.headline)
             if (groupSettingsAvailable) {
                 AppGroup(modifier = Modifier.padding(horizontal = AppSpacing.page)) {
@@ -576,11 +567,24 @@ private fun GroupHeaderInfo(
                         onCheckedChange = onNotificationPreferenceChange,
                     )
                 }
-            } else if (busy) {
-                AppActivityIndicator()
-            } else {
-                AppSheetAction(onClick = onRefresh) { AppText(strings.retry) }
             }
+        }
+        AppSheetActionGroup {
+            AppSheetAction(enabled = !busy, onClick = onRefresh) {
+                if (isLoading) {
+                    AppActivityIndicator(Modifier.size(18.dp), color = LocalContentColor.current)
+                } else {
+                    AppIcon(AppIcons.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                }
+                AppText(if (isMember && !groupSettingsAvailable && !busy) strings.retry else strings.refresh)
+            }
+            if (onReport != null) {
+                AppSheetAction(role = AppButtonRole.Destructive, onClick = onReport) {
+                    AppText(strings.report)
+                }
+            }
+        }
+        if (isMember) {
             AppSheetAction(
                 onClick = { confirmLeave = true },
                 enabled = groupSettingsAvailable && !busy,
@@ -589,24 +593,21 @@ private fun GroupHeaderInfo(
                 AppText(strings.groupLeave)
             }
         }
-        if (confirmLeave) {
-            AppAlert(
-                onDismissRequest = { confirmLeave = false },
-                title = { AppText(strings.groupLeave) },
-                text = { AppText(strings.groupLeaveConfirmation.formatPlaceholder(group.name.ifBlank { strings.unknown })) },
-                confirmButton = {
-                    AppButton(
-                        role = AppButtonRole.Destructive,
-                        enabled = groupSettingsAvailable && !busy,
-                        onClick = {
-                            showSettings = false
-                            onLeave()
-                        },
-                    ) { AppText(strings.groupLeave) }
-                },
-                dismissButton = { AppButton(text = strings.cancel, onClick = { confirmLeave = false }) },
-            )
-        }
+    }
+    if (confirmLeave) {
+        AppAlert(
+            onDismissRequest = { confirmLeave = false },
+            title = { AppText(strings.groupLeave) },
+            text = { AppText(strings.groupLeaveConfirmation.formatPlaceholder(group.name.ifBlank { strings.unknown })) },
+            confirmButton = {
+                AppButton(
+                    role = AppButtonRole.Destructive,
+                    enabled = groupSettingsAvailable && !busy,
+                    onClick = onLeave,
+                ) { AppText(strings.groupLeave) }
+            },
+            dismissButton = { AppButton(text = strings.cancel, onClick = { confirmLeave = false }) },
+        )
     }
 }
 
