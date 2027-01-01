@@ -60,10 +60,11 @@ class RewardCodeScreenModelTest : MainDispatcherTest() {
     @Test
     fun duplicateSubmissionIsIgnoredAndAnotherCodeCanBeRedeemedAfterSuccess() = runBlocking {
         val fixture = fixture()
+        val inventoryChanges = mutableListOf<String>()
         fixture.model.updateCode("first-code")
 
-        fixture.model.submit()
-        fixture.model.submit()
+        fixture.model.submit { inventoryChanges += it }
+        fixture.model.submit { inventoryChanges += it }
         val first = fixture.redeemer.requests.receive()
         assertTrue(fixture.redeemer.requests.tryReceive().isFailure)
         first.complete(successResponse(first.token, "badge"))
@@ -75,20 +76,22 @@ class RewardCodeScreenModelTest : MainDispatcherTest() {
 
         fixture.model.updateCode("second-code")
         assertNull(fixture.model.state.value.rewards)
-        fixture.model.submit()
+        fixture.model.submit { inventoryChanges += it }
         val second = fixture.redeemer.requests.receive()
         second.complete(successResponse(second.token, "item"))
         yield()
 
         assertEquals(listOf("first-code", "second-code"), fixture.redeemer.codes)
+        assertEquals(listOf(first.token.userId, second.token.userId), inventoryChanges)
         assertEquals("item", fixture.model.state.value.rewards?.single()?.type)
     }
 
     @Test
     fun failedRequestKeepsTheCodeAvailableForRetry() = runBlocking {
         val fixture = fixture()
+        val inventoryChanges = mutableListOf<String>()
         fixture.model.updateCode("retry-code")
-        fixture.model.submit()
+        fixture.model.submit { inventoryChanges += it }
         val request = fixture.redeemer.requests.receive()
 
         request.complete(
@@ -102,6 +105,7 @@ class RewardCodeScreenModelTest : MainDispatcherTest() {
         val state = fixture.model.state.value
         assertEquals("retry-code", state.code)
         assertEquals(RewardCodeFailure.RequestFailed, state.failure)
+        assertTrue(inventoryChanges.isEmpty())
         assertFalse(state.isSubmitting)
     }
 
@@ -165,8 +169,9 @@ class RewardCodeScreenModelTest : MainDispatcherTest() {
     fun unrelatedOldTokenResponseEndsLoadingAndKeepsCodeForRetry() = runBlocking {
         val tokenA = AccountSessionToken("usr_a", 1)
         val fixture = fixture(tokenA)
+        val inventoryChanges = mutableListOf<String>()
         fixture.model.updateCode("retry-after-renewal")
-        fixture.model.submit()
+        fixture.model.submit { inventoryChanges += it }
         val request = fixture.redeemer.requests.receive()
 
         val unrelatedToken = AccountSessionToken("usr_a", 2)
@@ -177,6 +182,7 @@ class RewardCodeScreenModelTest : MainDispatcherTest() {
 
         val state = fixture.model.state.value
         assertEquals(unrelatedToken, state.sessionToken)
+        assertTrue(inventoryChanges.isEmpty())
         assertEquals("retry-after-renewal", state.code)
         assertNull(state.rewards)
         assertNull(state.failure)

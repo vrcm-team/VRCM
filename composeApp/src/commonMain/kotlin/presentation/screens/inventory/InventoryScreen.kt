@@ -186,7 +186,7 @@ private fun InventoryScreenContent(
         RewardCodeDialog(
             state = rewardCodeState,
             onCodeChange = rewardCodeModel::updateCode,
-            onSubmit = rewardCodeModel::submit,
+            onSubmit = { rewardCodeModel.submit(onRedeemed = model::requestInventoryRefresh) },
             onDismiss = {
                 showRewardCodeDialog = false
                 rewardCodeModel.reset()

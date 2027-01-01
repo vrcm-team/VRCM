@@ -5,6 +5,7 @@ import io.github.vrcmteam.vrcm.network.api.inventory.data.InventoryData
 import io.github.vrcmteam.vrcm.network.api.inventory.data.InventoryItemData
 import io.github.vrcmteam.vrcm.network.api.inventory.data.InventoryTemplateData
 import io.github.vrcmteam.vrcm.network.api.inventory.data.RewardRedemptionRequestData
+import io.github.vrcmteam.vrcm.network.api.inventory.data.RewardRedemptionResponse
 import io.github.vrcmteam.vrcm.network.api.inventory.data.RewardRedemptionResult
 import io.github.vrcmteam.vrcm.network.extensions.checkSuccess
 import io.ktor.client.HttpClient
@@ -74,7 +75,7 @@ class InventoryApi(private val client: HttpClient) {
         client.post("reward/redeem") {
             contentType(ContentType.Application.Json)
             setBody(RewardRedemptionRequestData(code))
-        }.checkSuccess()
+        }.checkSuccess<RewardRedemptionResponse>().results
 
     /** Opens an unopened inventory bundle (`PUT /inventory/{id}/consume`) so its contents enter usable inventory. */
     suspend fun consumeBundle(inventoryItemId: String): InventoryConsumeResultData {
