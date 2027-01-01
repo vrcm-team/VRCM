@@ -30,7 +30,7 @@ import vrcm.composeapp.generated.resources.logo
 internal const val AuthHomeSharedSuffixKey = "auth-home"
 
 /** 登录表单、第三方登录入口和条款说明按舒适间距排开需要的高度。 */
-private val AuthCardPreferredHeight = 440.dp
+internal val AuthCardPreferredHeight = 440.dp
 
 /** 卡片上方至少留给头像的高度：128dp 头像，加上状态栏和上下留白。 */
 private val AuthIconAreaMinHeight = 220.dp
@@ -46,6 +46,7 @@ fun authCardHeight(maxHeight: Dp): Dp =
 /** 头像相对屏幕中心的纵向偏移，让头像落在卡片上方空白区域的正中间。 */
 fun authIconYOffset(maxHeight: Dp): Dp = -authCardHeight(maxHeight) / 2
 
+/** [formOnly] 用于键盘展开后空间不足的窗口，让表单占满可用区域并避开系统栏。 */
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun AuthFold(
@@ -58,10 +59,14 @@ fun AuthFold(
     cardHeightDp: Dp,
     shapeDp: Dp = 30.dp,
     backgroundColor: Color = AppTheme.colors.tintSoft,
+    formOnly: Boolean = false,
     cardContext: @Composable () -> Unit = {},
 ) {
-    // 底部栏高度
-    val bottomPadding = getInsetPadding(WindowInsets::getBottom)
+    val cardHeight = if (formOnly) {
+        Modifier.fillMaxHeight()
+    } else {
+        Modifier.height(cardHeightDp + getInsetPadding(WindowInsets::getBottom))
+    }
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -72,13 +77,15 @@ fun AuthFold(
                 .fillMaxWidth()
                 .offset(y = cardYOffset)
                 .alpha(cardAlpha)
-                .height(cardHeightDp + bottomPadding)
+                .then(cardHeight)
                 .align(Alignment.BottomCenter),
             color = AppTheme.colors.secondaryGroupedBackground,
             shape = RoundedCornerShape(topStart = shapeDp, topEnd = shapeDp),
         ) {
             Box(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().enableIf(formOnly) {
+                    windowInsetsPadding(WindowInsets.safeDrawing)
+                },
                 contentAlignment = Alignment.Center,
             ) {
                 Box(
@@ -91,6 +98,7 @@ fun AuthFold(
                 }
             }
         }
+        if (formOnly) return@Box
         val iconModifier = Modifier
             .offset(y = iconYOffset)
             .size(128.dp)
