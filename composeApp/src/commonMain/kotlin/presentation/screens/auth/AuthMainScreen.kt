@@ -15,6 +15,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.vrcmteam.vrcm.presentation.designsystem.*
 import io.github.vrcmteam.vrcm.presentation.navigation.AppRoute
+import io.github.vrcmteam.vrcm.presentation.navigation.HandleBackNavigation
 import org.koin.compose.viewmodel.koinViewModel
 import io.github.vrcmteam.vrcm.presentation.animations.fadeSlideHorizontally
 import io.github.vrcmteam.vrcm.presentation.compoments.ABottomSheet
@@ -66,6 +67,10 @@ private fun AuthContent(accountLogin: AccountLoginScreen? = null) {
         }
     }
     val authUIState = authScreenModel.uiState
+    HandleBackNavigation(
+        enabled = authUIState.cardState == AuthCardPage.QrLogin,
+        onBack = authScreenModel::returnToLogin,
+    )
     val localeStrings = strings
     // 登录网页的弹窗挂在整个页面上，卡片切换（例如进入两步验证）时不会被提前收起
     val authBrowser = rememberAuthBrowser(onReturn = authScreenModel::onBrowserReturned)
