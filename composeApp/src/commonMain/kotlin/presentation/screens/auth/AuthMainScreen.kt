@@ -3,6 +3,7 @@ package io.github.vrcmteam.vrcm.presentation.screens.auth
 import androidx.compose.animation.*
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
@@ -11,6 +12,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.vrcmteam.vrcm.presentation.designsystem.*
@@ -18,6 +22,7 @@ import io.github.vrcmteam.vrcm.presentation.navigation.AppRoute
 import org.koin.compose.viewmodel.koinViewModel
 import io.github.vrcmteam.vrcm.presentation.animations.fadeSlideHorizontally
 import io.github.vrcmteam.vrcm.presentation.compoments.ABottomSheet
+import io.github.vrcmteam.vrcm.presentation.compoments.AuthCardPreferredHeight
 import io.github.vrcmteam.vrcm.presentation.compoments.AuthFold
 import io.github.vrcmteam.vrcm.presentation.compoments.authCardHeight
 import io.github.vrcmteam.vrcm.presentation.compoments.authIconYOffset
@@ -72,9 +77,17 @@ private fun AuthContent(accountLogin: AccountLoginScreen? = null) {
     val browserUrl = authUIState.browserLogin?.browserUrl
     LaunchedEffect(browserUrl) { if (browserUrl != null) authBrowser.open(browserUrl) else authBrowser.close() }
     DisposableEffect(authBrowser) { onDispose { authBrowser.close() } }
+    val focusManager = LocalFocusManager.current
     BoxWithConstraints(
+        // 在计算卡片高度前让出键盘区域。iOS 数字键盘没有完成键，点空白处也能收起。
+        modifier = Modifier
+            .windowInsetsPadding(WindowInsets.ime)
+            .pointerInput(focusManager) { detectTapGestures { focusManager.clearFocus() } },
         contentAlignment = Alignment.Center,
     ) {
+        // 小屏或横屏下优先给可滚动的表单留空间，避免头像覆盖输入框。
+        val formOnly = maxHeight < AuthCardPreferredHeight &&
+            WindowInsets.ime.getBottom(LocalDensity.current) > 0
         AuthFold(
             authUIState = authUIState,
             clickIcon = if (authUIState.cardState == AuthCardPage.Login && !authUIState.btnIsLoading)
@@ -82,6 +95,7 @@ private fun AuthContent(accountLogin: AccountLoginScreen? = null) {
             ,
             iconYOffset = authIconYOffset(maxHeight),
             cardHeightDp = authCardHeight(maxHeight),
+            formOnly = formOnly,
         ) {
             AuthCard(
                 cardState = authUIState.cardState,
