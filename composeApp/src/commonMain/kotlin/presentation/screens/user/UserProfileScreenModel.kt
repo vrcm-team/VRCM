@@ -49,6 +49,7 @@ import io.github.vrcmteam.vrcm.presentation.screens.home.data.HomeInstanceVo
 import io.github.vrcmteam.vrcm.presentation.screens.home.pager.FriendLocationPagerModel
 import io.github.vrcmteam.vrcm.presentation.screens.user.data.UserProfileVo
 import io.github.vrcmteam.vrcm.service.AuthService
+import io.github.vrcmteam.vrcm.service.loadUserGroupsWithMemberships
 import io.github.vrcmteam.vrcm.service.FriendService
 import io.github.vrcmteam.vrcm.service.FriendActivityEvent
 import io.github.vrcmteam.vrcm.service.FriendActivityService
@@ -1571,7 +1572,7 @@ class UserProfileScreenModel internal constructor(
 
     private suspend fun loadUserGroups(userId: String): Boolean {
         val groupsResult = authService.reTryAuthCatching {
-            usersApi.getUserGroups(userId)
+            usersApi.loadUserGroupsWithMemberships(userId)
         }
         val groups = groupsResult.getOrNull()
         if (groups == null) {

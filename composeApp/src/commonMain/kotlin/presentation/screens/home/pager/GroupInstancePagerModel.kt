@@ -11,6 +11,7 @@ import io.github.vrcmteam.vrcm.network.api.instances.data.InstanceData
 import io.github.vrcmteam.vrcm.network.api.users.UsersApi
 import io.github.vrcmteam.vrcm.presentation.screens.home.data.HomeInstanceVo
 import io.github.vrcmteam.vrcm.service.AuthService
+import io.github.vrcmteam.vrcm.service.loadUserGroupsWithMemberships
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
@@ -117,7 +118,7 @@ class GroupInstancePagerModel(
     ): Map<String, String> {
         if (instances.isEmpty()) return emptyMap()
         return try {
-            usersApi.getUserGroups(userId)
+            usersApi.loadUserGroupsWithMemberships(userId)
                 .filter { it.groupId.isNotBlank() && it.name.isNotBlank() }
                 .associate { it.groupId to it.name }
         } catch (cancelled: CancellationException) {

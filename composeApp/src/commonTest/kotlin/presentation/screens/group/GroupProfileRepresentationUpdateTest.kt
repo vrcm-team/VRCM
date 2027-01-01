@@ -31,10 +31,143 @@ import org.koin.core.logger.EmptyLogger
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class GroupProfileRepresentationUpdateTest : MainDispatcherTest() {
+    @Test
+    fun membershipIsVisibleWhileRepresentationIsStillLoading() = runBlocking {
+        SharedFlowCentre.emitAuthenticated(AccountDto(REPRESENTATION_USER_ID, username = "slow-representation"))
+        val lookupStarted = CompletableDeferred<Unit>()
+        val releaseLookup = CompletableDeferred<Unit>()
+        val fixture = createFixture(SimpleGroupProfileCacheStore()) { request ->
+            when (request.url.encodedPath) {
+                "/groups/$REPRESENTATION_GROUP_ID" -> respondJson(representationGroupJson(false))
+                "/users/$REPRESENTATION_USER_ID/groups/represented" -> {
+                    lookupStarted.complete(Unit)
+                    releaseLookup.await()
+                    respondJson("""{"groupId":"$REPRESENTATION_GROUP_ID"}""")
+                }
+                else -> respondJson("[]")
+            }
+        }
+        try {
+            fixture.model.loadGroupData(GroupProfileVo(groupId = REPRESENTATION_GROUP_ID))
+            withTimeout(3_000) { lookupStarted.await() }
+            assertEquals("member", fixture.model.groupProfileState.value?.membershipStatus)
+            releaseLookup.complete(Unit)
+            awaitUntil { fixture.model.groupProfileState.value?.myMember?.isRepresenting == true }
+        } finally {
+            releaseLookup.complete(Unit)
+            fixture.close()
+            SharedFlowCentre.emitLogout()
+        }
+    }
+
+    @Test
+    fun sessionMembershipWinsOverFreshDiskCacheUntilGroupResponds() = runBlocking {
+        SharedFlowCentre.emitAuthenticated(AccountDto(REPRESENTATION_USER_ID, username = "warm"))
+        val session = checkNotNull(SharedFlowCentre.currentSession.value)
+        session.groupMemberships.record(REPRESENTATION_GROUP_ID, "member")
+        val cache = SimpleGroupProfileCacheStore(
+            GroupProfileCache(
+                group = GroupData(id = REPRESENTATION_GROUP_ID, membershipStatus = "inactive", name = "cached"),
+                cachedAtEpochMilliseconds = Long.MAX_VALUE,
+                viewerId = session.token.userId,
+            )
+        )
+        val started = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val fixture = createFixture(cache) { request ->
+            if (request.url.encodedPath == "/groups/$REPRESENTATION_GROUP_ID") {
+                started.complete(Unit)
+                release.await()
+                respondJson("""{"id":"$REPRESENTATION_GROUP_ID","membershipStatus":"requested"}""")
+            } else respondJson("[]")
+        }
+        try {
+            val route = GroupProfileVo(groupId = REPRESENTATION_GROUP_ID)
+            assertEquals("member", fixture.model.initialProfile(route).membershipStatus)
+            fixture.model.loadGroupData(route)
+            withTimeout(3_000) { started.await() }
+            val warm = checkNotNull(fixture.model.groupProfileState.value)
+            assertEquals("cached", warm.name)
+            assertEquals("member", warm.membershipStatus)
+            assertNull(warm.myMember)
+            release.complete(Unit)
+            awaitUntil { fixture.model.groupProfileState.value?.membershipStatus == "requested" }
+            assertEquals("requested", fixture.model.initialProfile(route).membershipStatus)
+        } finally {
+            release.complete(Unit)
+            fixture.close()
+            SharedFlowCentre.emitLogout()
+        }
+    }
+
+    @Test
+    fun joinRequestIsSharedWithoutWaitingForTheFollowingRefresh() = runBlocking {
+        SharedFlowCentre.emitAuthenticated(AccountDto(REPRESENTATION_USER_ID, username = "request"))
+        val joined = CompletableDeferred<Unit>()
+        val refreshing = CompletableDeferred<Unit>()
+        val fixture = createFixture(SimpleGroupProfileCacheStore()) { request ->
+            when (request.url.encodedPath) {
+                "/groups/$REPRESENTATION_GROUP_ID/join" -> {
+                    joined.complete(Unit)
+                    respondJson(
+                        """{"groupId":"$REPRESENTATION_GROUP_ID","userId":"$REPRESENTATION_USER_ID","membershipStatus":"requested"}"""
+                    )
+                }
+                "/groups/$REPRESENTATION_GROUP_ID" -> {
+                    if (joined.isCompleted) {
+                        refreshing.complete(Unit)
+                        awaitCancellation()
+                    }
+                    respondJson("""{"id":"$REPRESENTATION_GROUP_ID","joinState":"request","membershipStatus":"inactive"}""")
+                }
+                else -> respondJson("[]")
+            }
+        }
+        try {
+            val route = GroupProfileVo(groupId = REPRESENTATION_GROUP_ID)
+            fixture.model.loadGroupData(route)
+            awaitUntil { fixture.model.groupProfileState.value?.joinState == "request" && !fixture.model.isLoading.value }
+            fixture.model.joinGroup()
+            withTimeout(3_000) { refreshing.await() }
+            awaitUntil { fixture.model.groupProfileState.value?.membershipStatus == "requested" }
+            assertEquals("requested", fixture.model.initialProfile(route).membershipStatus)
+            assertNull(fixture.model.groupProfileState.value?.myMember)
+        } finally {
+            fixture.close()
+            SharedFlowCentre.emitLogout()
+        }
+    }
+
+    @Test
+    fun changingAccountDoesNotReusePreviousMembershipOrMemberSettings() = runBlocking {
+        SharedFlowCentre.emitAuthenticated(AccountDto(REPRESENTATION_USER_ID, username = "old"))
+        checkNotNull(SharedFlowCentre.currentSession.value).groupMemberships.record(REPRESENTATION_GROUP_ID, "member")
+        val cache = SimpleGroupProfileCacheStore(
+            GroupProfileCache(Json.decodeFromString<GroupData>(representationGroupJson(true)), Long.MAX_VALUE)
+        )
+        SharedFlowCentre.emitAuthenticated(AccountDto("usr_other", username = "new"))
+        val started = CompletableDeferred<Unit>()
+        val fixture = createFixture(cache) {
+            started.complete(Unit)
+            awaitCancellation()
+        }
+        try {
+            fixture.model.loadGroupData(GroupProfileVo(groupId = REPRESENTATION_GROUP_ID))
+            withTimeout(3_000) { started.await() }
+            val profile = checkNotNull(fixture.model.groupProfileState.value)
+            assertEquals("", profile.membershipStatus)
+            assertNull(profile.myMember)
+        } finally {
+            fixture.close()
+            SharedFlowCentre.emitLogout()
+        }
+    }
+
     @Test
     fun groupProfileUsesTheRepresentedGroupEndpointForRepresentationState() = runBlocking {
         val account = AccountDto(REPRESENTATION_USER_ID, username = "representation-source")
@@ -358,8 +491,10 @@ private class BlockingGroupProfileCacheStore(
     override suspend fun clearAll() = Unit
 }
 
-private class SimpleGroupProfileCacheStore : GroupProfileCacheStore {
-    override suspend fun load(groupId: String): GroupProfileCache? = null
+private class SimpleGroupProfileCacheStore(
+    private val cached: GroupProfileCache? = null,
+) : GroupProfileCacheStore {
+    override suspend fun load(groupId: String): GroupProfileCache? = cached
     override suspend fun save(cache: GroupProfileCache) = Unit
     override suspend fun delete(groupId: String) = Unit
     override suspend fun clearAll() = Unit

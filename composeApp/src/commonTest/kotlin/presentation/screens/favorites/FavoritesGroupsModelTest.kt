@@ -44,6 +44,34 @@ import kotlin.test.assertTrue
 @OptIn(ExperimentalCoroutinesApi::class)
 class FavoritesGroupsModelTest : MainDispatcherTest() {
     @Test
+    fun listThatStartedBeforeLeavingCannotRestoreMembership() = runBlocking {
+        val account = AccountDto(userId = "usr_a", username = "a")
+        SharedFlowCentre.emitAuthenticated(account)
+        val memberships = checkNotNull(SharedFlowCentre.currentSession.value).groupMemberships
+        memberships.record("grp_left", "member")
+        val started = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val fixture = createFixture(account) {
+            started.complete(Unit)
+            release.await()
+            jsonResponse(userGroupsJson("grp_left"))
+        }
+        try {
+            fixture.model.loadIfNeeded()
+            withTimeout(3_000) { started.await() }
+            memberships.record("grp_left", "inactive")
+            release.complete(Unit)
+            awaitUntil { fixture.model.state.value.hasLoaded }
+            assertEquals("inactive", memberships.state.value["grp_left"])
+            assertTrue(fixture.model.state.value.groups.isEmpty())
+        } finally {
+            release.complete(Unit)
+            fixture.close()
+            SharedFlowCentre.emitLogout()
+        }
+    }
+
+    @Test
     fun accountSwitchClearsLoadedGroupsBeforeNewAccountFinishes() = runBlocking {
         val accountA = AccountDto(userId = "usr_a", username = "a")
         val accountB = AccountDto(userId = "usr_b", username = "b")
@@ -182,6 +210,8 @@ class FavoritesGroupsModelTest : MainDispatcherTest() {
         try {
             fixture.model.loadIfNeeded()
             awaitUntil { fixture.model.state.value.groups.size == 2 }
+            val memberships = checkNotNull(SharedFlowCentre.currentSession.value).groupMemberships.state
+            assertEquals("member", memberships.value["grp_ok"])
 
             fixture.model.beginGroupSelection("grp_ok")
             fixture.model.toggleGroupSelection("grp_failed")
@@ -194,6 +224,8 @@ class FavoritesGroupsModelTest : MainDispatcherTest() {
 
             assertEquals(listOf("grp_ok", "grp_failed"), leaveRequests)
             assertEquals(listOf("grp_failed"), fixture.model.state.value.groups.map { it.groupId })
+            assertEquals("inactive", memberships.value["grp_ok"])
+            assertEquals("member", memberships.value["grp_failed"])
             val removal = fixture.model.removalState.value
             assertTrue(removal.selectionMode)
             assertEquals(setOf("grp_failed"), removal.selectedIds)

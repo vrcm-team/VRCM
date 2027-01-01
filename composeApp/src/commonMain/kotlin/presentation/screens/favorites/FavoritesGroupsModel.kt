@@ -11,6 +11,7 @@ import io.github.vrcmteam.vrcm.network.api.users.data.LimitedUserGroup
 import io.github.vrcmteam.vrcm.presentation.compoments.ToastText
 import io.github.vrcmteam.vrcm.presentation.settings.locale.LocaleStrings
 import io.github.vrcmteam.vrcm.service.AuthService
+import io.github.vrcmteam.vrcm.service.loadUserGroupsWithMemberships
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
@@ -99,12 +100,13 @@ class FavoritesGroupsModel(
             _state.value = _state.value.copy(isLoading = true, error = null)
             try {
                 val result = authService.reTryAuthCatching {
-                    usersApi.getUserGroups(sessionToken.userId)
+                    usersApi.loadUserGroupsWithMemberships(sessionToken.userId)
                 }
                 if (!accepts(sessionToken, generation)) return@launch
                 result.onSuccess { groups ->
+                    val statuses = SharedFlowCentre.currentSession.value?.groupMemberships?.state?.value.orEmpty()
                     val loadedGroups = groups
-                        .filter { it.groupId.isNotBlank() }
+                        .filter { it.groupId.isNotBlank() && statuses[it.groupId] == "member" }
                         .distinctBy { it.groupId }
                         .sortedBy { it.name.lowercase() }
                     _state.value = _state.value.copy(
@@ -268,6 +270,8 @@ class FavoritesGroupsModel(
                             ?: if (response.result.isFailure) "Request failed" else null,
                     )
                     if (result.succeeded) {
+                        SharedFlowCentre.currentSession.value?.takeIf { it.token == currentToken }
+                            ?.groupMemberships?.record(groupId, "inactive")
                         _state.update { current ->
                             current.copy(groups = current.groups.filterNot { it.groupId == groupId })
                         }

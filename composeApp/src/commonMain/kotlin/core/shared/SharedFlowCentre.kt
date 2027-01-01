@@ -2,6 +2,7 @@ package io.github.vrcmteam.vrcm.core.shared
 
 import io.github.vrcmteam.vrcm.network.websocket.data.WebSocketEvent
 import io.github.vrcmteam.vrcm.presentation.compoments.ToastText
+import io.github.vrcmteam.vrcm.service.GroupMemberships
 import io.github.vrcmteam.vrcm.service.data.AccountDto
 import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
@@ -21,7 +22,9 @@ data class AccountSessionToken(
 data class AuthenticatedAccount(
     val account: AccountDto,
     val token: AccountSessionToken,
-)
+) {
+    internal val groupMemberships = GroupMemberships()
+}
 
 data class AccountWebSocketEvent(
     val token: AccountSessionToken,

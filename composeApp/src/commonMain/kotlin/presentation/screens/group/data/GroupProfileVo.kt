@@ -102,8 +102,9 @@ data class GroupProfileVo(
         createdAt = group.createdAt,
     )
 
-    constructor(group: LimitedUserGroup) : this(
+    constructor(group: LimitedUserGroup, isSelf: Boolean = false) : this(
         groupId = group.groupId,
+        membershipStatus = if (isSelf || group.mutualGroup) "member" else "",
         name = group.name,
         shortCode = group.shortCode,
         description = group.description,

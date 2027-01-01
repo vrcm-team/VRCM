@@ -1208,7 +1208,7 @@ private fun ColumnScope.ProfileContent(
         animateEntrance = animateGroupEntrance,
         onGroupClick = { group ->
             navigator push GroupProfileScreen(
-                groupProfileVo = GroupProfileVo(group),
+                groupProfileVo = GroupProfileVo(group, isSelf = currentUser.isSelf),
                 sharedSuffixKey = sharedSuffixKey
             )
         }
