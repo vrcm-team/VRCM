@@ -14,6 +14,8 @@ internal const val FRIENDS_API_PREFIX = "friends"
 
 internal const val GROUPS_API_PREFIX = "groups"
 
+internal const val CALENDAR_API_PREFIX = "calendar"
+
 internal const val FILES_API_PREFIX = "files"
 
 internal const val FILE_API_PREFIX = "file"
