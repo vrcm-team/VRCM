@@ -78,7 +78,7 @@ internal class RewardCodeScreenModel(
         _state.value = RewardCodeUiState(sessionToken = sessions.value?.token)
     }
 
-    fun submit() {
+    fun submit(onRedeemed: (userId: String) -> Unit = {}) {
         val current = _state.value
         if (current.isSubmitting) return
 
@@ -113,7 +113,7 @@ internal class RewardCodeScreenModel(
                         )
                     }
                 }
-                applyResponse(response)
+                applyResponse(response, onRedeemed)
             } finally {
                 if (submissionGeneration == requestGeneration) {
                     _state.update { state ->
@@ -124,12 +124,14 @@ internal class RewardCodeScreenModel(
         }
     }
 
-    private fun applyResponse(response: AuthenticatedRewardRedemptionResponse?) {
+    private fun applyResponse(
+        response: AuthenticatedRewardRedemptionResponse?,
+        onRedeemed: (String) -> Unit,
+    ) {
         response ?: return
-        if (sessions.value?.token != response.sessionToken) return
 
         _state.update { current ->
-            if (sessions.value?.token != response.sessionToken) return@update current
+            if (sessions.value?.token != response.sessionToken) return
             response.result.fold(
                 onSuccess = { redemptions ->
                     current.copy(
@@ -150,5 +152,6 @@ internal class RewardCodeScreenModel(
                 },
             )
         }
+        if (response.result.isSuccess) onRedeemed(response.sessionToken.userId)
     }
 }

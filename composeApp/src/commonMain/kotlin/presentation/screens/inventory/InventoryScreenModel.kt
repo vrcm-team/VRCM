@@ -264,11 +264,7 @@ class InventoryScreenModel internal constructor(
             source.sessionTokens.distinctUntilChanged().collect(::onSessionChanged)
         }
         viewModelScope.launch {
-            inventoryChangedUserIds.collect { changedUserId ->
-                if (activeToken?.userId == changedUserId) {
-                    requestInventoryRefresh()
-                }
-            }
+            inventoryChangedUserIds.collect(::requestInventoryRefresh)
         }
     }
 
@@ -393,7 +389,7 @@ class InventoryScreenModel internal constructor(
                             return@fold
                         }
                         _bundleActionEvents.tryEmit(InventoryBundleActionEvent.Consumed)
-                        requestInventoryRefresh()
+                        requestInventoryRefresh(response.sessionToken.userId)
                     },
                     onFailure = {
                         _bundleActionEvents.tryEmit(InventoryBundleActionEvent.Failed)
@@ -602,7 +598,9 @@ class InventoryScreenModel internal constructor(
         job.start()
     }
 
-    private fun requestInventoryRefresh() {
+    /** 库存变更可能发生在翻页或首屏加载期间，当前请求完成后再统一刷新。 */
+    internal fun requestInventoryRefresh(userId: String) {
+        if (activeToken?.userId != userId) return
         if (activeRequest?.isActive == true) {
             pendingInventoryRefresh = true
             return

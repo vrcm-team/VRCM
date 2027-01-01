@@ -12,6 +12,7 @@ import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.content.OutgoingContent
 import io.ktor.http.headersOf
+import io.ktor.serialization.JsonConvertException
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
@@ -110,6 +111,47 @@ class InventoryApiTest {
             assertNull(rewards[2].data.item)
         } finally {
             client.close()
+        }
+    }
+
+    @Test
+    fun redeemRewardAcceptsASingleRedemptionWithoutResubmittingTheCode() = runBlocking {
+        var requests = 0
+        val client = testClient {
+            requests++
+            """{
+                "redeemedRewards":[
+                    {"type":"item","data":{"item":{"name":"Launch pack","itemType":"bundle"}}},
+                    {"type":"badge","data":{"badge":{"name":"Explorer"}}}
+                ],
+                "redemptionCode":"test-code",
+                "errors":[]
+            }"""
+        }
+
+        try {
+            val rewards = InventoryApi(client).redeemReward("test-code").single().redeemedRewards
+            assertEquals("Launch pack", rewards[0].data.item?.name)
+            assertEquals("Explorer", rewards[1].data.badge?.name)
+            assertEquals(1, requests)
+        } finally {
+            client.close()
+        }
+    }
+
+    @Test
+    fun redeemRewardDoesNotTreatAnErrorOrUnknownResponseAsSuccess() = runBlocking {
+        for (body in listOf(
+            """{"error":{"message":"Invalid code"}}""",
+            """{"redeemedRewards":[],"errors":[{"message":"Already used"}]}""",
+            """[{"unexpected":true}]""",
+        )) {
+            val client = testClient { body }
+            try {
+                assertFailsWith<JsonConvertException> { InventoryApi(client).redeemReward("test-code") }
+            } finally {
+                client.close()
+            }
         }
     }
 
