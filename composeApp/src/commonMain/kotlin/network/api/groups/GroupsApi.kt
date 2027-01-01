@@ -1,7 +1,10 @@
 package io.github.vrcmteam.vrcm.network.api.groups
 
+import io.github.vrcmteam.vrcm.network.api.attributes.CALENDAR_API_PREFIX
 import io.github.vrcmteam.vrcm.network.api.attributes.GROUPS_API_PREFIX
 import io.github.vrcmteam.vrcm.network.api.attributes.USERS_API_PREFIX
+import io.github.vrcmteam.vrcm.network.api.groups.data.GroupCalendarEvent
+import io.github.vrcmteam.vrcm.network.api.groups.data.GroupCalendarPage
 import io.github.vrcmteam.vrcm.network.api.groups.data.GroupData
 import io.github.vrcmteam.vrcm.network.api.groups.data.GroupGalleryImage
 import io.github.vrcmteam.vrcm.network.api.groups.data.GroupInstancesResponse
@@ -15,6 +18,7 @@ import io.github.vrcmteam.vrcm.network.extensions.checkSuccess
 import io.ktor.client.*
 import io.ktor.client.request.*
 import io.ktor.http.*
+import kotlinx.datetime.LocalDate
 
 class GroupsApi(private val client: HttpClient) {
 
@@ -116,4 +120,25 @@ class GroupsApi(private val client: HttpClient) {
         client.get("$USERS_API_PREFIX/$userId/instances/groups")
             .checkSuccess()
 
+    /** /calendar 按 UTC 月返回已加入群组的活动，按实际收到的记录数翻页。 */
+    internal suspend fun getUserCalendarEvents(date: LocalDate): List<GroupCalendarEvent> {
+        val pageSize = 100
+        val events = mutableMapOf<Pair<String, String>, GroupCalendarEvent>()
+        var offset = 0
+        do {
+            val page = client.get(CALENDAR_API_PREFIX) {
+                parameter("date", "${date}T00:00:00Z")
+                parameter("n", pageSize)
+                parameter("offset", offset)
+            }.checkSuccess<GroupCalendarPage>()
+            if (page.results.isEmpty()) break
+            val previousSize = events.size
+            // 同一系列可能沿用 ID，不能把不同开始时间的场次合并。
+            page.results.forEach { events[it.id to it.startsAt] = it }
+            offset += page.results.size
+            val more = page.hasNext ?: page.totalCount?.let { offset < it } ?: (page.results.size == pageSize)
+            check(!more || events.size > previousSize) { "Calendar pagination did not advance" }
+        } while (more)
+        return events.values.toList()
+    }
 }

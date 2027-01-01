@@ -2,9 +2,11 @@ package io.github.vrcmteam.vrcm.presentation.screens.home.pager
 
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -17,22 +19,26 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import io.github.vrcmteam.vrcm.core.shared.SharedFlowCentre
+import io.github.vrcmteam.vrcm.getAppPlatform
 import io.github.vrcmteam.vrcm.presentation.adaptive.AppWindowWidthClass
 import io.github.vrcmteam.vrcm.presentation.adaptive.LocalAppWindowWidthClass
 import io.github.vrcmteam.vrcm.presentation.compoments.InviteSelf
 import io.github.vrcmteam.vrcm.presentation.compoments.ListStateOverlay
 import io.github.vrcmteam.vrcm.presentation.compoments.LocationCard
 import io.github.vrcmteam.vrcm.presentation.compoments.RefreshBox
+import io.github.vrcmteam.vrcm.presentation.compoments.ToastText
 import io.github.vrcmteam.vrcm.presentation.compoments.withContentTopInset
 import io.github.vrcmteam.vrcm.presentation.extensions.animateScrollToFirst
 import io.github.vrcmteam.vrcm.presentation.extensions.currentNavigator
 import io.github.vrcmteam.vrcm.presentation.extensions.getInsetPadding
+import io.github.vrcmteam.vrcm.presentation.extensions.openUrl
 import io.github.vrcmteam.vrcm.presentation.screens.home.data.FriendLocation
 import io.github.vrcmteam.vrcm.presentation.screens.world.WorldProfileScreen
 import io.github.vrcmteam.vrcm.presentation.screens.world.data.WorldProfileVo
@@ -41,7 +47,7 @@ import kotlinx.coroutines.launch
 import org.koin.compose.viewmodel.koinViewModel
 
 /**
- * 首页群组标签，按群组分段显示自己加入的群组目前开启的房间。
+ * 首页群组标签，上方按群组显示房间，下方浏览已加入群组的活动。
  * 卡片沿用好友位置的 [LocationCard]：点图片进入世界，点信息区展开房间操作。
  */
 @OptIn(ExperimentalSharedTransitionApi::class)
@@ -51,6 +57,11 @@ fun GroupInstancePager(
     model: GroupInstancePagerModel = koinViewModel(),
 ) {
     val state by model.state.collectAsState()
+    val calendar by model.calendar.collectAsState()
+    var listView by rememberSaveable { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val linkFailed = strings.officialLinkOpenFailed
+    val platform = getAppPlatform()
     val lazyListState = rememberLazyListState()
     val currentIsActive by rememberUpdatedState(isActive)
     val navigator = currentNavigator
@@ -90,7 +101,7 @@ fun GroupInstancePager(
 
     RefreshBox(
         refreshContainerOffsetY = 12.dp,
-        isRefreshing = state.isLoading,
+        isRefreshing = state.isLoading || calendar.isLoading,
         doRefresh = { model.refresh() },
     ) {
         LazyColumn(
@@ -102,6 +113,21 @@ fun GroupInstancePager(
                 bottom = bottomPadding,
             ).withContentTopInset(),
         ) {
+            if (state.instances.isEmpty() || state.error != null) {
+                // 空房间和请求失败只占列表中的一行，避免全屏状态层盖住日历。
+                item(key = "group-room-status") {
+                    Box(Modifier.fillMaxWidth()) {
+                        ListStateOverlay(
+                            isEmpty = state.instances.isEmpty(),
+                            isLoading = state.isLoading,
+                            emptyMessage = strings.groupInstancesEmpty.takeIf { state.hasLoaded },
+                            errorMessage = strings.groupInstancesLoadFailed.takeIf { state.error != null },
+                            onRetry = model::refreshRooms,
+                            bottomPadding = 0.dp,
+                        )
+                    }
+                }
+            }
             roomsByGroup.forEach { (groupId, rooms) ->
                 item(key = "group-instance-title-$groupId") {
                     LocationTitle("${rooms.first().groupName}(${rooms.size})")
@@ -117,16 +143,19 @@ fun GroupInstancePager(
                     )
                 }
             }
+            groupCalendarItems(
+                state = calendar,
+                listView = listView,
+                onListViewChange = { listView = it },
+                onMonthChange = model::showMonth,
+                onRetry = model::refreshCalendar,
+                onOpenEvent = { url ->
+                    runCatching { platform.openUrl(url) }.onFailure {
+                        scope.launch { SharedFlowCentre.toastText.emit(ToastText.Error(linkFailed)) }
+                    }
+                },
+            )
         }
-        ListStateOverlay(
-            isEmpty = state.instances.isEmpty(),
-            isLoading = state.isLoading,
-            // 第一次加载出结果前不说"没有房间"，那会儿只是还没查
-            emptyMessage = strings.groupInstancesEmpty.takeIf { state.hasLoaded },
-            errorMessage = strings.groupInstancesLoadFailed.takeIf { state.error != null },
-            onRetry = model::refresh,
-            bottomPadding = bottomPadding,
-        )
     }
 }
 
